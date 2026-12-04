@@ -7,7 +7,7 @@
 3. **Register an environment.** If the current directory is a git repo, Grimoire offers it. Otherwise the user enters a path. Grimoire then:
    - creates `<repo>/.grimoire/` with `project.yaml`, `memory/`, and `tasks/`,
    - adds `.grimoire/` to `.git/info/exclude`, after showing the change and asking for approval.
-4. **Connect Jira (optional).** The user enters the site URL, email, and API token. The token goes into the Keychain. Grimoire runs a connectivity test, then the user chooses which Jira project keys map to this environment.
+4. **Connect Jira (optional).** The user enters the site URL and email. Grimoire opens the Atlassian API-token page in the browser, and the user pastes the new token. Grimoire runs a connectivity test, then saves the token to `~/.grimoire/secrets.yaml` (0600). The user then chooses which Jira project keys map to this environment. See [integrations.md § Jira setup flow](../architecture/integrations.md#jira-setup-flow-guided).
 5. The user lands on the main workspace.
 
 ## J2 — Ticket to session (primary)

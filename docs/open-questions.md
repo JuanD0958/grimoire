@@ -19,3 +19,5 @@ Don't silently resolve these. Answer each one here, and link an ADR if the answe
 | Q-13 | Grimoire name/logo glyph and exact palette tuning | M1 | `✦` + palette in tui-spec | Open |
 | Q-14 | Should task artifacts ever be committable (e.g. a `docs/tasks/` export) for team sharing? | post-MVP | No | Deferred |
 | Q-15 | Branch naming when the ticket type is unknown or the title is non-ASCII | M3 | `task/<key>-<ascii-slug>` | Open |
+| Q-16 | Should secrets ever move to an OS keystore (Keychain backend behind `ports.Secrets`), e.g. for team or enterprise use? | post-MVP | No: plaintext file per [ADR-0012](decisions/0012-credentials-in-config-files.md) | Deferred |
+| Q-17 | Offer "Sign in with Atlassian" (OAuth through Atlassian's MCP server) in addition to API tokens, e.g. if a company blocks API tokens? | post-MVP | API token only in MVP | Deferred |

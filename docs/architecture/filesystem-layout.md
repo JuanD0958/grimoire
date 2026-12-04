@@ -10,6 +10,7 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
 │   ├── settings.yaml          # app settings (theme, prefix key, worktree root, …)
 │   ├── repositories.yaml      # environment registry
 │   └── integrations.yaml      # integration endpoints + secret *references*
+├── secrets.yaml               # API tokens (mode 0600; kept out of config/ on purpose, ADR-0012)
 ├── workflows/                 # global workflows (seeded from built-ins on first run)
 │   ├── software-development/
 │   ├── bug-fix/
@@ -100,9 +101,17 @@ jira:
   - id: work
     site: https://acme.atlassian.net
     email: juan@acme.com
-    token_ref: keychain:grimoire/jira/work     # secret lives in Keychain
+    token_ref: secrets:jira/work     # resolved from ~/.grimoire/secrets.yaml (or env:VAR_NAME)
 linear: []
 github: []
+```
+
+### `secrets.yaml`
+
+```yaml
+version: 1                  # file mode must be 0600; Grimoire refuses to read it otherwise
+secrets:
+  jira/work: "ATATT3xFfGF0…"
 ```
 
 ### `<repo>/.grimoire/project.yaml`

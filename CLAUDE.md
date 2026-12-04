@@ -14,7 +14,7 @@ Grimoire is a Go TUI (Bubble Tea) that hosts real Claude Code sessions in embedd
 - No business logic in `internal/tui`. All I/O happens in `tea.Cmd`s.
 - Persistence is YAML/Markdown on disk only. No databases.
 - Never write to a repo's `CLAUDE.md`, `.gitignore`, or `.claude/`. Writes go through `fsstore.SafeJoin`.
-- Secrets go only through `ports.Secrets` (Keychain), and are never logged.
+- Secrets go only through `ports.Secrets`, which is backed by `~/.grimoire/secrets.yaml` (0600) or `env:` refs (ADR-0012). Never put secrets in any other file, log, argument, or prompt.
 
 ## Commands
 (to be filled in during M1: `make build`, `make test`, `make lint`, `make run`)

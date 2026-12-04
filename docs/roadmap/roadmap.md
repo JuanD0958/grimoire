@@ -43,13 +43,13 @@ M0 Spikes ─▶ M1 Foundation ─▶ M2 Embedded sessions ─▶ M3 Jira & task
 
 ## M3 — Jira & tasks
 
-- `adapters/keychain`, Settings → Integrations (add, test, remove Jira).
+- `adapters/filesecrets` (`secrets:` and `env:` refs, 0600 enforcement), Settings → Integrations (add, test, rotate, remove Jira) with the guided token setup.
 - `adapters/jira`: list assigned tickets, get issue, ADF→Markdown, cache.
 - Tickets tab: list, filter, detail panel, refresh, stale/offline states.
 - `app/tasks`: preflight checklist, create/resume task, `task.yaml` + `ticket.md`, branch naming from issue type, the J2 resume dialog.
 - Manual tasks (`LOCAL-n`) replace the M2 scratch action.
 
-**Acceptance:** with a real Jira Cloud site, assigned tickets for the configured project keys appear in under 3 s (cold). `Enter` produces `tasks/<KEY>/`, a worktree on a correctly named branch, and a live session. Re-selecting the ticket offers resume. The token is in the Keychain and appears nowhere on disk or in logs.
+**Acceptance:** with a real Jira Cloud site, assigned tickets for the configured project keys appear in under 3 s (cold). `Enter` produces `tasks/<KEY>/`, a worktree on a correctly named branch, and a live session. Re-selecting the ticket offers resume. The token exists only in `~/.grimoire/secrets.yaml` (mode 0600) and nowhere else on disk or in logs. Loosening the file to 0644 makes Grimoire refuse it with a clear fix. Inside a Grimoire session, asking Claude to read `secrets.yaml` is denied.
 
 ## M4 — Workflows & skills
 

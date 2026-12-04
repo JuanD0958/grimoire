@@ -86,10 +86,13 @@ Write your findings to `$GRIMOIRE_TASK_DIR/research.md` using the structure belo
 
 ## Hooks (status + gating)
 
-`settings.json` passed through `--settings` contains **only** hooks:
+`settings.json` passed through `--settings` contains **only** hooks and deny rules that keep Grimoire's secrets file out of reach of Claude's file tools ([ADR-0012](../decisions/0012-credentials-in-config-files.md)). The real path is written in, since `~` may not be expanded (verify in M0):
 
 ```json
 {
+  "permissions": {
+    "deny": ["Read(/Users/juan/.grimoire/secrets.yaml)", "Edit(/Users/juan/.grimoire/secrets.yaml)"]
+  },
   "hooks": {
     "SessionStart":     [{ "hooks": [{ "type": "command", "command": "grimoire hook session-start" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "grimoire hook prompt" }] }],

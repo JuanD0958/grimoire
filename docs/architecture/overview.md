@@ -33,7 +33,7 @@
 ├──────────────────────────────────────────────────────────┤
 │ ports          internal/ports       interfaces            │  Runtime, Tracker, Store, Git, Secrets, PTY
 ├──────────────────────────────────────────────────────────┤
-│ adapters       internal/adapters/…  claude, jira, fsstore, git, keychain, pty, vt │
+│ adapters       internal/adapters/…  claude, jira, fsstore, git, filesecrets, pty, vt │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -77,7 +77,7 @@ grimoire/
 │   │   ├── jira/                   # Tracker impl
 │   │   ├── linear/                 # Tracker impl (M6)
 │   │   ├── github/                 # (M6)
-│   │   └── keychain/               # Secrets impl (zalando/go-keyring)
+│   │   └── filesecrets/            # Secrets impl: ~/.grimoire/secrets.yaml (0600) + env: refs
 │   ├── tui/
 │   │   ├── root.go                 # root model, mode (NAV/TERM), routing, layout
 │   │   ├── layout/                 # responsive split computation
@@ -173,7 +173,7 @@ type Secrets interface { Get(ref string) (string, error); Set(ref, value string)
 | VT emulator | **Chosen in the M0 spike**: candidates `github.com/charmbracelet/x/vt`, `github.com/hinshun/vt10x` | [Q-01](../open-questions.md) |
 | YAML | `gopkg.in/yaml.v3` (or `goccy/go-yaml`) | Must keep comments when round-tripping user-edited files? → [Q-08](../open-questions.md) |
 | Schema validation | `github.com/santhosh-tekuri/jsonschema/v6` | Schemas in `/schemas`, embedded |
-| Secrets | `github.com/zalando/go-keyring` | Keychain on macOS. Leaves the door open for other OSes. |
+| Secrets | Local file `~/.grimoire/secrets.yaml` (0600) + `env:` refs | [ADR-0012](../decisions/0012-credentials-in-config-files.md). A Keychain backend can be added behind `ports.Secrets` later. |
 | FS watching | `github.com/fsnotify/fsnotify` | |
 | Markdown render | `github.com/charmbracelet/glamour` | Plan tab artifact viewer |
 | Git | `git` CLI via `os/exec` | Not go-git; worktree support has to match real git |

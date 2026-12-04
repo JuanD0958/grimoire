@@ -84,7 +84,7 @@ A third-party Claude Code plugin from a marketplace. Grimoire discovers, inspect
 
 ## Integration
 
-A native Grimoire connector (Jira, Linear, GitHub) that Grimoire itself uses, e.g. to list tickets. Credentials are kept in the macOS Keychain and only referenced from YAML.
+A native Grimoire connector (Jira, Linear, GitHub) that Grimoire itself uses, e.g. to list tickets. Credentials are kept in `~/.grimoire/secrets.yaml` (mode 0600) and only referenced from the other YAML files ([ADR-0012](../decisions/0012-credentials-in-config-files.md)).
 
 ## Memory
 

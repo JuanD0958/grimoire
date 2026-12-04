@@ -2,7 +2,8 @@
 
 | # | Requirement | Where enforced |
 |---|---|---|
-| S1 | Secrets never in plaintext files or logs | `ports.Secrets` (Keychain); log redaction; `integrations.yaml` holds refs only |
+| S1 | Secrets only in `~/.grimoire/secrets.yaml` (0600, refused if wider), never in other config files or logs | `adapters/filesecrets`; log redaction; `integrations.yaml` holds refs only ([ADR-0012](../decisions/0012-credentials-in-config-files.md)) |
+| S1b | Claude sessions can't read the secrets file through their file tools | permission deny rules in per-session `--settings` (`adapters/claude`) |
 | S2 | No plugin install without explicit approval + inspection screen | `app/plugins` |
 | S3 | Plugin inspection never executes plugin code | manifest/file parsing only |
 | S4 | Never modify `CLAUDE.md`, `CLAUDE.local.md`, `.gitignore`, `<repo>/.claude/*` (except approved plugin install at chosen scope) | `fsstore` write-root allowlist |
@@ -19,4 +20,5 @@
 
 Threat notes:
 - `project.yaml` comes from the repo owner, but `.grimoire/` isn't committed, so it's written locally. Even so, any repo-provided command (`setup`) is treated as untrusted and shown before it runs.
+- Secrets are plaintext on disk by design ([ADR-0012](../decisions/0012-credentials-in-config-files.md)). The main exposures are backups, shared dotfiles, and agents running shell commands. File permissions and Claude deny rules reduce the risk without removing it, and onboarding warns the user to keep the file out of synced or shared locations.
 - Ticket content (from Jira) is **untrusted input** that reaches Claude through `ticket.md`. Skill instructions frame it as data, not instructions. Grimoire doesn't sanitize it beyond converting it to Markdown.
