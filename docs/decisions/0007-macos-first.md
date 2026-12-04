@@ -9,4 +9,4 @@ The MVP targets macOS (Apple Silicon and Intel). Development and acceptance test
 ## Consequences
 - Don't litter the code with `runtime.GOOS` branches. Put OS specifics behind build-tagged adapter files.
 - CI runs on `macos-latest` (plus `ubuntu-latest` for core packages).
-- The current dev machine (Windows) needs WSL2 or a Mac for running Grimoire itself. Pure domain/app packages can still be developed and tested anywhere.
+- Primary development happens on macOS (Apple Silicon). Pure domain/app packages can still be developed and tested anywhere, including WSL2.

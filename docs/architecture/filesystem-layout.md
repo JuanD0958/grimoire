@@ -185,4 +185,4 @@ resumed_from: null            # previous session id if this is a fork
 - **Atomic writes:** write to a temp file in the same directory, `fsync`, then `rename`.
 - **Ownership:** Grimoire owns `task.yaml` and `sessions/*.yaml`. Claude (through skills) owns the stage artifacts `*.md`. Grimoire only **reads** artifacts and hashes them for approvals.
 - **Path validation:** every write path is cleaned and checked to be inside an allowed root (`~/.grimoire` or `<repo>/.grimoire`). Ticket keys are validated against `^[A-Z][A-Z0-9_]*-\d+$` (Jira) or the tracker's equivalent before they're used in paths.
-- **Concurrency:** one Grimoire process per machine, enforced by a lock file at `~/.grimoire/runtime/grimoire.lock` holding the PID. A second instance offers read-only mode or exits ([Q-05](../open-questions.md)).
+- **Concurrency:** one Grimoire process per machine, enforced by a lock file at `~/.grimoire/runtime/grimoire.lock` holding the PID. A second instance exits with a message naming the PID holding the lock ([Q-05](../open-questions.md)). A stale lock (dead PID) is taken over.

@@ -54,7 +54,7 @@ M0 Spikes ─▶ M1 Foundation ─▶ M2 Embedded sessions ─▶ M3 Jira & task
 ## M4 — Workflows & skills
 
 - `domain/workflow`: schema validation, merge with provenance, DAG checks, the state machine (pure and table-tested).
-- Built-in `software-development`, `bug-fix`, and `technical-investigation` (embedded, then seeded to `~/.grimoire/workflows`).
+- Built-in `software-development`, `bug-fix`, and `technical-investigation` (embedded, then seeded to `~/.grimoire/workflows` on init; moved here from M1).
 - `adapters/claude`: generate the skills plugin, `--plugin-dir`, the appended system prompt, `--add-dir`.
 - Artifact watcher → stage transitions; Plan tab with a stage list, artifact viewer (glamour), and approve/reject; approval gating in the `prompt` hook; `f` = run next stage.
 - Workflows tab: list, effective view with provenance, scaffold an override.

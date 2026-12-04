@@ -18,12 +18,12 @@ claude \
   --plugin-dir ~/.grimoire/runtime/claude/<env>/grimoire    # generated skills plugin → /grimoire:*
   --settings ~/.grimoire/runtime/sessions/<id>/settings.json # hooks only (merged on top of user/project settings)
   --add-dir <repo>/.grimoire/tasks/<KEY>                    # allow reading/writing task artifacts
-  --append-system-prompt "$(cat …/system-prompt.md)"        # task context (short)
+  --append-system-prompt-file …/system-prompt.md           # task context (short); avoids argv quoting/length issues
   [settings.runtime.claude.extra_args...]
 ```
 
 - **cwd** = the task's worktree.
-- **Resume:** `claude --resume <uuid>` plus the same `--plugin-dir`, `--settings`, `--add-dir`, and `--append-system-prompt`.
+- **Resume:** `claude --resume <uuid>` plus the same `--plugin-dir`, `--settings`, `--add-dir`, and `--append-system-prompt-file`.
 - For cross-repo research, each `research_sources` environment's **main checkout** is added as an extra `--add-dir`, and the generated instructions tell Claude to treat those directories as read-only ([Q-09](../open-questions.md) covers enforcement).
 
 ## Appended system prompt (generated)
@@ -86,20 +86,24 @@ Write your findings to `$GRIMOIRE_TASK_DIR/research.md` using the structure belo
 
 ## Hooks (status + gating)
 
-`settings.json` passed through `--settings` contains **only** hooks and deny rules that keep Grimoire's secrets file out of reach of Claude's file tools ([ADR-0012](../decisions/0012-credentials-in-config-files.md)). The real path is written in, since `~` may not be expanded (verify in M0):
+`settings.json` passed through `--settings` contains **only** hooks and deny rules that keep Grimoire's secrets file out of reach of Claude's file tools ([ADR-0012](../decisions/0012-credentials-in-config-files.md)).
+
+**Path syntax in permission rules:** in Claude Code, `Read(/x)` is relative to the *settings file's directory*. An absolute path needs a double slash, `Read(//Users/juan/…)`, or the home form `Read(~/…)`. The generator writes the `//` absolute form (verify in M0).
+
+**Hook command path:** the generator writes the **absolute path** of the running binary (`os.Executable()`), not a bare `grimoire`, so hooks work during development (`go run`, binaries not on `PATH`) and always call the same version that launched the session.
 
 ```json
 {
   "permissions": {
-    "deny": ["Read(/Users/juan/.grimoire/secrets.yaml)", "Edit(/Users/juan/.grimoire/secrets.yaml)"]
+    "deny": ["Read(//Users/juan/.grimoire/secrets.yaml)", "Edit(//Users/juan/.grimoire/secrets.yaml)"]
   },
   "hooks": {
-    "SessionStart":     [{ "hooks": [{ "type": "command", "command": "grimoire hook session-start" }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "grimoire hook prompt" }] }],
-    "PreToolUse":       [{ "matcher": "*", "hooks": [{ "type": "command", "command": "grimoire hook pre-tool" }] }],
-    "Stop":             [{ "hooks": [{ "type": "command", "command": "grimoire hook stop" }] }],
-    "Notification":     [{ "hooks": [{ "type": "command", "command": "grimoire hook notification" }] }],
-    "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "grimoire hook session-end" }] }]
+    "SessionStart":     [{ "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook session-start" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook prompt" }] }],
+    "PreToolUse":       [{ "matcher": "*", "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook pre-tool" }] }],
+    "Stop":             [{ "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook stop" }] }],
+    "Notification":     [{ "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook notification" }] }],
+    "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook session-end" }] }]
   }
 }
 ```

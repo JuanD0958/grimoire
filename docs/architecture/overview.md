@@ -168,7 +168,7 @@ type Secrets interface { Get(ref string) (string, error); Set(ref, value string)
 | Concern | Choice | Notes |
 |---|---|---|
 | Language | Go (latest stable) | [ADR-0001](../decisions/0001-go-bubbletea.md) |
-| TUI | Bubble Tea + Lip Gloss + Bubbles | Prefer v2 if stable at project start (better key/keyboard-enhancement handling) |
+| TUI | Bubble Tea v2 + Lip Gloss v2 + Bubbles v2 | v2 is stable; its keyboard enhancements are needed for faithful key forwarding (Shift+Enter etc.) |
 | PTY | `github.com/creack/pty` | macOS/Linux |
 | VT emulator | **Chosen in the M0 spike**: candidates `github.com/charmbracelet/x/vt`, `github.com/hinshun/vt10x` | [Q-01](../open-questions.md) |
 | YAML | `gopkg.in/yaml.v3` (or `goccy/go-yaml`) | Must keep comments when round-tripping user-edited files? → [Q-08](../open-questions.md) |

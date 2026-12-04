@@ -8,7 +8,7 @@
 2. **Import-boundary test:** fails if `domain` imports I/O packages, `app` imports `adapters`, or `tui` imports `adapters`.
 3. **`buildinfo`:** version via `-ldflags`. `grimoire --version` is the only flag besides the hidden `hook`.
 4. **`adapters/fsstore`:** atomic YAML write/read, `SafeJoin`, schema validation (embed `/schemas`), the single-instance lock.
-5. **Global init:** create `~/.grimoire/` tree, default `settings.yaml`, `repositories.yaml`, and seed built-in workflows (copied only; the engine comes in M4).
+5. **Global init:** create `~/.grimoire/` tree (0700), default `settings.yaml`, `repositories.yaml`. Seeding built-in workflows moves to M4, where their content is defined.
 6. **`app/environments`:**
    - register: validate git repo with `git rev-parse --show-toplevel`, reject duplicates, create `<repo>/.grimoire/` from templates, and ask for approval before adding to `.git/info/exclude`
    - list
