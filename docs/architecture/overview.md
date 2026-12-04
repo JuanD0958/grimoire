@@ -170,7 +170,7 @@ type Secrets interface { Get(ref string) (string, error); Set(ref, value string)
 | Language | Go (latest stable) | [ADR-0001](../decisions/0001-go-bubbletea.md) |
 | TUI | Bubble Tea v2 + Lip Gloss v2 + Bubbles v2 | v2 is stable; its keyboard enhancements are needed for faithful key forwarding (Shift+Enter etc.) |
 | PTY | `github.com/creack/pty` | macOS/Linux |
-| VT emulator | **Chosen in the M0 spike**: candidates `github.com/charmbracelet/x/vt`, `github.com/hinshun/vt10x` | [Q-01](../open-questions.md) |
+| VT emulator | `charm.land/cvt` (successor of the deprecated `x/vt`), leaning per M0; fallback `github.com/hinshun/vt10x` | [Q-01](../open-questions.md), [M0-report](../roadmap/M0-report.md) |
 | YAML | `gopkg.in/yaml.v3` (or `goccy/go-yaml`) | Must keep comments when round-tripping user-edited files? → [Q-08](../open-questions.md) |
 | Schema validation | `github.com/santhosh-tekuri/jsonschema/v6` | Schemas in `/schemas`, embedded |
 | Secrets | Local file `~/.grimoire/secrets.yaml` (0600) + `env:` refs | [ADR-0012](../decisions/0012-credentials-in-config-files.md). A Keychain backend can be added behind `ports.Secrets` later. |

@@ -42,7 +42,7 @@ The emulator must handle what Claude Code (Ink/React) actually emits:
 - Mouse reporting modes. Forwarding mouse events is **not** required for the MVP (Q-03).
 - Scrollback buffer for Grimoire's own scroll view (prefix + `[`, à la tmux copy mode) is **M2 stretch**.
 
-Candidates are evaluated in M0: `charmbracelet/x/vt`, `hinshun/vt10x`. If neither passes, the fallback is to vendor and extend one of them ([Q-01](../open-questions.md)).
+Candidates are evaluated in M0: `charm.land/cvt` (successor of `charmbracelet/x/vt`), `hinshun/vt10x`. See [M0-report](../roadmap/M0-report.md) for the gaps found in cvt and the workarounds. If neither passes, the fallback is to vendor and extend one of them ([Q-01](../open-questions.md)).
 
 ## Rendering cost
 

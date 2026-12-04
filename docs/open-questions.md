@@ -4,7 +4,7 @@ Don't silently resolve these. Answer each one here, and link an ADR if the answe
 
 | ID | Question | Needed by | Default / leaning | Status |
 |---|---|---|---|---|
-| Q-01 | Which Go VT emulator (`charmbracelet/x/vt` vs `hinshun/vt10x` vs fork)? | M0 | Try `x/vt` first | Open |
+| Q-01 | Which Go VT emulator (`charmbracelet/x/vt` vs `hinshun/vt10x` vs fork)? | M0 | `x/vt` is deprecated → `charm.land/cvt` v1.0.0 + small patches (M0-report) | Leaning cvt; final after interactive Spike A |
 | Q-02 | Default prefix key that doesn't collide with Claude Code or common terminals | M0 | `Ctrl+]` | Open |
 | Q-03 | Forward mouse events to the PTY (Claude Code mouse support) or keep mouse for Grimoire UI? | M2 | Not forwarded in MVP | Open |
 | Q-04 | Allow >1 live session per task (e.g. a second "reviewer" session read-only)? | M2 | No, 1 per task | Open |
@@ -13,7 +13,7 @@ Don't silently resolve these. Answer each one here, and link an ADR if the answe
 | Q-07 | Workflow/skill changes mid-session: tell the user to restart, or auto-resume (`--resume`) the session with the new plugin? | M4 | Show "skills changed, resume to apply" badge | Open |
 | Q-08 | Must YAML round-trips keep user comments (users edit `project.yaml` by hand)? | M1 | Yes for user-edited files → use yaml.v3 Node API or `goccy/go-yaml` | **Answered 2026-12-04:** yes, preserve comments in user-edited files using the `yaml.v3` Node API |
 | Q-09 | Can "read-only" cross-repo research be enforced (e.g. a `PreToolUse` hook denying Write/Edit outside cwd + task dir), or only instructed? | M8 | Enforce with PreToolUse hook | Open |
-| Q-10 | How do generated skills reference the task folder: env var, absolute paths (per-task plugin), or system-prompt reference? | M0 | System-prompt reference, per-env plugin | Open |
+| Q-10 | How do generated skills reference the task folder: env var, absolute paths (per-task plugin), or system-prompt reference? | M0 | System-prompt reference, per-env plugin | **Answered 2026-12-04 (M0):** system-prompt reference + per-env plugin works (Spike B2) |
 | Q-11 | Need Jira Server/Data Center (PAT auth) support? | M3 | Cloud only | Open |
 | Q-12 | Future: daemon so sessions survive Grimoire quitting? | post-MVP | Not in MVP ([ADR-0010](decisions/0010-session-lifetime-and-resume.md)) | Deferred |
 | Q-13 | Grimoire name/logo glyph and exact palette tuning | M1 | `✦` + palette in tui-spec | **Answered 2026-12-04:** `✦` with the tui-spec palette; tune later if needed |
@@ -21,3 +21,4 @@ Don't silently resolve these. Answer each one here, and link an ADR if the answe
 | Q-15 | Branch naming when the ticket type is unknown or the title is non-ASCII | M3 | `task/<key>-<ascii-slug>` | Open |
 | Q-16 | Should secrets ever move to an OS keystore (Keychain backend behind `ports.Secrets`), e.g. for team or enterprise use? | post-MVP | No: plaintext file per [ADR-0012](decisions/0012-credentials-in-config-files.md) | Deferred |
 | Q-17 | Offer "Sign in with Atlassian" (OAuth through Atlassian's MCP server) in addition to API tokens, e.g. if a company blocks API tokens? | post-MVP | API token only in MVP | Deferred |
+| Q-18 | Claude Code shows a "trust this folder" dialog the first time it starts in a new path, so every new worktree shows it once. Accept that, or guide the user to trust the worktree root once (if Claude supports parent-directory trust)? Grimoire must not write Claude's config itself. | M2 | Accept the dialog inside the PTY; investigate parent trust in M2 | Open |

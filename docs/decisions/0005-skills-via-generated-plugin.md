@@ -1,6 +1,6 @@
 # ADR-0005: Grimoire skills are delivered as a generated local plugin via `--plugin-dir`
 
-- **Status:** Proposed (verify CLI behavior in M0)
+- **Status:** Accepted (verified in M0 against Claude Code 2.1.326, see [M0-report](../roadmap/M0-report.md))
 - **Date:** 2026-12-04
 
 ## Context
@@ -12,4 +12,4 @@ For each environment, generate a plugin named `grimoire` at `~/.grimoire/runtime
 ## Consequences
 - Nothing is written to `~/.claude` or `<repo>/.claude`.
 - Changes to workflows only take effect at the next session launch or resume (Q-07).
-- Depends on the `--plugin-dir`, `--settings`, `--add-dir`, `--session-id`, `--resume`, and `--append-system-prompt` flags. The minimum Claude Code version is recorded after M0.
+- Depends on the `--plugin-dir`, `--settings`, `--add-dir`, `--session-id`, `--resume`, and `--append-system-prompt` flags. Minimum Claude Code version: **2.1.326**. Uses `--append-system-prompt-file` rather than `--append-system-prompt`.

@@ -1,6 +1,6 @@
 # ADR-0006: Session activity via Claude Code hooks → JSONL events
 
-- **Status:** Proposed (verify in M0)
+- **Status:** Accepted (verified in M0, see [M0-report](../roadmap/M0-report.md); real payloads in `spikes/hooks/samples/`)
 - **Date:** 2026-12-04
 
 ## Context
