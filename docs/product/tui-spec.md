@@ -1,0 +1,129 @@
+# TUI Specification
+
+This spec merges the navigation from the original spec with the command-center layout from the UI appendix of `idea.md`. The **workspace** (sidebar + terminal) is the home screen and is scoped to the current environment. Global management screens are reached from the sidebar tabs.
+
+## Layout
+
+```text
+┌─ ✦ GRIMOIRE · AI Development Command Center ──── esm-api ⎇ feat/esm-123 ── v0.1 ● ┐
+├──────────────────────────────┬─────────────────────────────────────────────────────┤
+│ Tickets  Sessions  Workflows │ ESM-123 · Add retry policy        Claude ● working  │
+│ Plugins  Settings            │ [Terminal] Plan  Context  Changes  Activity         │
+│──────────────────────────────│─────────────────────────────────────────────────────│
+│ / filter                     │                                                     │
+│ ▌ESM-123 Add retry policy    │        (live Claude Code PTY renders here)          │
+│   In Progress · High · api   │                                                     │
+│  ESM-130 Fix pagination bug  │                                                     │
+│   To Do · Medium · api       │                                                     │
+│──────────────────────────────│                                                     │
+│ SESSIONS                     │                                                     │
+│ ● ESM-123 claude feat/esm-123│                                                     │
+│ ◆ ESM-130 claude fix/esm-130 │                                                     │
+├──────────────────────────────┴─────────────────────────────────────────────────────┤
+│ NAV  ↑↓ move  ⏎ start/open  tab focus  w sessions  f workflow  e env  ? help  q quit│
+└────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Header** (1–2 rows): logo glyph `✦` (or `✧`/`⌖`, decided in M1), name, subtitle (hidden when narrow), environment, branch of the focused session (otherwise the main repo branch), version, and a health dot (runtime and integration status).
+- **Sidebar** (~40%, minimum 32 cols): tabs, the active tab's list, and a **Sessions** mini-list that is always visible.
+- **Workspace** (~60%): context header and tabs `Terminal | Plan | Context | Changes | Activity`.
+- **Status bar** (1 row): current mode (`NAV` / `TERM`), context-sensitive shortcuts, and transient notices.
+
+### Sidebar tabs
+
+| Tab | Content |
+|---|---|
+| Tickets | Assigned tickets for the current environment, with filter and search |
+| Sessions | All sessions in the environment (live, suspended, exited), grouped by task |
+| Workflows | Effective workflows (global and local), override scaffolding, effective-view preview |
+| Plugins | Installed and enabled plugins, recommendations, marketplace browser |
+| Settings | Environment settings, global settings, integrations, memory files, environments list |
+
+The **environment switcher** (`e`) is a modal list of registered environments plus "Register new…".
+
+### Workspace tabs (for the selected session/task)
+
+| Tab | Content |
+|---|---|
+| Terminal | The live PTY. The primary view. |
+| Plan | Workflow stages with states, artifact status, approve/reject actions, and a rendered artifact viewer (`research.md`, `plan.md`, …) |
+| Context | Ticket details, memory files offered to Claude, and the launch command or flags (for transparency) |
+| Changes | `git status` and the diff of the worktree against the base branch (read-only in the MVP) |
+| Activity | Timeline of hook events (prompts, tool uses, stops, notifications) and Grimoire actions |
+
+If no session is selected, the workspace shows the selected ticket's details and a **Start work** action.
+
+## Input modes
+
+The TUI hosts a live interactive program, so keys have to be routed without ambiguity. There are two modes ([ADR-0011](../decisions/0011-input-modes-and-prefix-key.md)).
+
+| Mode | Where keys go | Enter | Leave |
+|---|---|---|---|
+| **NAV** | The Grimoire UI. Single-letter shortcuts are active. | default | `Enter`/`t` on a session → TERM |
+| **TERM** | **Every key goes to the PTY** except the prefix key | `t`, `Enter` on a session | prefix, then `Esc` |
+
+**Prefix key:** default `Ctrl+]`, configurable in `settings.yaml`. In TERM mode, prefix + key gives:
+
+| Chord | Action |
+|---|---|
+| `prefix Esc` | Back to NAV mode (the session keeps running) |
+| `prefix n` / `prefix p` | Next / previous session |
+| `prefix 1..9` | Jump to session N |
+| `prefix z` | Zoom: hide the sidebar, terminal goes full width |
+| `prefix P` / `C` / `D` / `A` | Show Plan / Context / Changes (Diff) / Activity tab, in NAV mode (uppercase so they don't collide with `n`/`p`) |
+| `prefix prefix` | Send a literal prefix byte to the PTY |
+
+> The default prefix must not clash with Claude Code's own keybindings. Validate it in the M0 spike ([Q-02](../open-questions.md)).
+
+## NAV mode keybindings
+
+| Key | Action |
+|---|---|
+| `↑/↓`, `j/k` | Move in lists |
+| `Enter` | Start work on a ticket, or open a session (goes to TERM) |
+| `Tab` / `Shift+Tab` | Cycle focus: sidebar ↔ workspace tabs |
+| `1..5` | Switch sidebar tab |
+| `t` | Toggle terminal focus (TERM mode) |
+| `w` | Session switcher (modal, fuzzy) |
+| `f` | Run workflow stage: picks the next stage and types `/grimoire:<skill>` into the session (Claude Code itself submits it) |
+| `a` / `r` | Approve / reject the stage awaiting approval (Plan tab) |
+| `e` | Environment switcher |
+| `/` | Filter the current list |
+| `R` | Refresh tickets |
+| `x` | Terminate the focused session (confirm) |
+| `?` | Help overlay with all bindings |
+| `Esc` | Close modal or panel, go back |
+| `q` | Quit (confirm if sessions are live) |
+
+## Visual identity
+
+Lip Gloss adaptive colors. Truecolor with ANSI-256 fallback.
+
+| Token | Use | Truecolor |
+|---|---|---|
+| `bg` | Background (terminal default where possible) | `#0B0B10` |
+| `fg` | Primary text | `#E6E6EF` |
+| `muted` | Secondary text, borders | `#6B6B80` |
+| `accent` | Selection, focus, logo | `#A78BFA` (violet) |
+| `accent2` | Links, info, active tab | `#60A5FA` (electric blue) |
+| `ok` | Running, healthy, done | `#34D399` |
+| `warn` | High priority, needs attention | `#FBBF24` |
+| `err` | Errors, blocked, crashed | `#F87171` |
+
+Rules:
+- Thin rounded borders in `muted`. The focused pane's border is `accent`.
+- Selection uses a left bar `▌` in `accent` plus a subtle background tint.
+- Activity glyphs: `●` working (ok, pulses gently), `○` idle, `◆` needs attention (warn), `✕` crashed (err), `◌` suspended (muted).
+- No gradients beyond the logo, no big ASCII-art banners on the main screen, no animations except the activity pulse and spinners.
+
+## Responsive behavior
+
+| Width | Behavior |
+|---|---|
+| ≥ 120 cols | Full layout, 40/60 split |
+| 90–119 | Sidebar fixed at 34 cols, header subtitle hidden |
+| 60–89 | Sidebar collapses to a drawer (`Tab` toggles). The workspace is full width. |
+| < 60 or < 20 rows | A "Terminal too small" notice. Live sessions keep running. |
+
+- The PTY is resized (`TIOCSWINSZ`) whenever the terminal pane's inner size changes, including zoom and drawer toggles.
+- There is never horizontal overflow: text truncates with `…`.

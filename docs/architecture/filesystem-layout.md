@@ -1,0 +1,179 @@
+# Filesystem Layout & Schemas
+
+The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesystem-only-persistence.md)). Every YAML file has a JSON Schema in `/schemas` and a `version:` field so it can be migrated later.
+
+## Global: `~/.grimoire/`
+
+```text
+~/.grimoire/
+├── config/
+│   ├── settings.yaml          # app settings (theme, prefix key, worktree root, …)
+│   ├── repositories.yaml      # environment registry
+│   └── integrations.yaml      # integration endpoints + secret *references*
+├── workflows/                 # global workflows (seeded from built-ins on first run)
+│   ├── software-development/
+│   ├── bug-fix/
+│   └── technical-investigation/
+├── plugins/
+│   ├── catalog.yaml           # cached marketplace index (regenerable)
+│   └── recommendations.yaml   # last analysis results per environment (regenerable)
+├── knowledge/                 # global Markdown knowledge offered to all envs
+├── worktrees/
+│   └── <env-id>/<TICKET-KEY>/ # git worktrees, one per task
+├── runtime/                   # regenerable runtime state; safe to delete when Grimoire is closed
+│   ├── claude/
+│   │   └── <env-id>/grimoire/ # generated Claude Code plugin (skills) for this env
+│   └── sessions/<session-id>/
+│       ├── settings.json      # hooks-only settings passed via --settings
+│       ├── system-prompt.md   # task context appended via --append-system-prompt
+│       └── events.jsonl       # hook events (append-only)
+├── cache/                     # ticket cache, etc.
+└── logs/grimoire.log
+```
+
+## Repository: `<repo>/.grimoire/` (main checkout only)
+
+```text
+<repo>/.grimoire/
+├── project.yaml
+├── workflows/                 # local workflows and overrides
+│   └── software-development/workflow.yaml   # extends: global:software-development
+├── memory/
+│   ├── architecture.md
+│   ├── conventions.md
+│   └── decisions.md
+└── tasks/
+    └── ESM-123/
+        ├── task.yaml          # task + workflow state (Grimoire-owned)
+        ├── ticket.md          # snapshot of the ticket at start (refreshable)
+        ├── validation.md      # stage artifacts (written by Claude via skills)
+        ├── research.md
+        ├── plan.md
+        ├── implementation.md
+        ├── verification.md
+        ├── review.md
+        ├── feedback.md
+        └── sessions/
+            └── 6f1c…e2.yaml   # one file per session
+```
+
+- `.grimoire/` is added to `.git/info/exclude` (shared by all worktrees, since `info/exclude` lives in the common git dir), after approval. Grimoire never touches `.gitignore`.
+- Worktrees **do not** contain `.grimoire/`. Claude reaches the task folder through `--add-dir` and absolute paths ([claude-adapter.md](claude-adapter.md)).
+
+## Schemas (by example)
+
+### `settings.yaml`
+
+```yaml
+version: 1
+ui:
+  theme: dark            # dark | light | auto
+  prefix_key: "ctrl+]"
+  fps: 30
+sessions:
+  worktree_root: ~/.grimoire/worktrees
+  terminate_timeout: 5s
+  scrollback_lines: 5000
+runtime:
+  default: claude
+  claude:
+    binary: claude       # or absolute path
+    extra_args: []       # appended to every launch (e.g. ["--model", "opus"])
+```
+
+### `repositories.yaml`
+
+```yaml
+version: 1
+environments:
+  - id: esm-api
+    path: /Users/juan/code/esm-api
+    registered_at: 2026-12-04T10:00:00Z
+last_used: esm-api
+```
+
+### `integrations.yaml`
+
+```yaml
+version: 1
+jira:
+  - id: work
+    site: https://acme.atlassian.net
+    email: juan@acme.com
+    token_ref: keychain:grimoire/jira/work     # secret lives in Keychain
+linear: []
+github: []
+```
+
+### `<repo>/.grimoire/project.yaml`
+
+```yaml
+version: 1
+id: esm-api
+name: ESM API
+default_branch: main
+default_workflow: software-development
+tickets:
+  source: jira:work                 # integration id
+  projects: [ESM]                   # tickets from these projects map to this env
+  jql_extra: 'component = "api"'    # optional extra filter
+worktrees:
+  branch_prefix: { feature: feat/, bug: fix/, default: task/ }
+  base: origin/main                 # base ref for new branches
+setup:                              # optional commands run in a new worktree (after approval, once)
+  - npm ci
+research_sources: [esm-web, esm-infra]   # other env ids readable for cross-repo research
+```
+
+### `task.yaml`
+
+```yaml
+version: 1
+key: ESM-123
+source: jira:work
+title: Add retry policy to outbound webhooks
+status: active                       # new | active | paused | done | abandoned
+created_at: 2026-12-04T10:05:00Z
+worktree:
+  path: /Users/juan/.grimoire/worktrees/esm-api/ESM-123
+  branch: feat/esm-123-add-retry-policy
+  base: origin/main
+workflow:
+  id: software-development
+  resolved_hash: sha256:9a1f…        # hash of the effective workflow at task start
+  stages:
+    validation:     { state: done }
+    research:       { state: done }
+    planning:
+      state: approved
+      approval: { by: juan, at: 2026-12-04T11:20:00Z, artifact_sha256: "c0ffee…" }
+    implementation: { state: in-progress }
+    verification:   { state: pending }
+    review:         { state: pending }
+    feedback:       { state: pending }
+last_session: 6f1c…e2
+```
+
+### `sessions/<id>.yaml`
+
+```yaml
+version: 1
+id: 6f1c4b2a-…-e2           # == Claude Code --session-id
+task: ESM-123
+runtime: claude
+runtime_version: 2.x.y
+cwd: /Users/juan/.grimoire/worktrees/esm-api/ESM-123
+started_at: 2026-12-04T10:06:00Z
+last_activity_at: 2026-12-04T12:41:13Z
+ended_at: null
+process_state: running        # starting | running | exited | crashed | suspended
+exit_code: null
+resumed_from: null            # previous session id if this is a fork
+```
+
+## Write rules
+
+- **Atomic writes:** write to a temp file in the same directory, `fsync`, then `rename`.
+- **Ownership:** Grimoire owns `task.yaml` and `sessions/*.yaml`. Claude (through skills) owns the stage artifacts `*.md`. Grimoire only **reads** artifacts and hashes them for approvals.
+- **Path validation:** every write path is cleaned and checked to be inside an allowed root (`~/.grimoire` or `<repo>/.grimoire`). Ticket keys are validated against `^[A-Z][A-Z0-9_]*-\d+$` (Jira) or the tracker's equivalent before they're used in paths.
+- **Concurrency:** one Grimoire process per machine, enforced by a lock file at `~/.grimoire/runtime/grimoire.lock` holding the PID. A second instance offers read-only mode or exits ([Q-05](../open-questions.md)).

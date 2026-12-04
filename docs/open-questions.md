@@ -1,0 +1,21 @@
+# Open Questions
+
+Don't silently resolve these. Answer each one here, and link an ADR if the answer is architectural.
+
+| ID | Question | Needed by | Default / leaning | Status |
+|---|---|---|---|---|
+| Q-01 | Which Go VT emulator (`charmbracelet/x/vt` vs `hinshun/vt10x` vs fork)? | M0 | Try `x/vt` first | Open |
+| Q-02 | Default prefix key that doesn't collide with Claude Code or common terminals | M0 | `Ctrl+]` | Open |
+| Q-03 | Forward mouse events to the PTY (Claude Code mouse support) or keep mouse for Grimoire UI? | M2 | Not forwarded in MVP | Open |
+| Q-04 | Allow >1 live session per task (e.g. a second "reviewer" session read-only)? | M2 | No, 1 per task | Open |
+| Q-05 | Second Grimoire instance: exit, or read-only mode? | M1 | Exit with message | Open |
+| Q-06 | Untracked local files (`CLAUDE.local.md`, `.claude/settings.local.json`, `.env`) are missing in worktrees. Copy, symlink, or ignore? Affects `local`-scope plugin installs. | M2 / M7 | Offer opt-in `worktrees.copy: [...]` list in `project.yaml`, symlink by default for `CLAUDE.local.md` | Open |
+| Q-07 | Workflow/skill changes mid-session: tell the user to restart, or auto-resume (`--resume`) the session with the new plugin? | M4 | Show "skills changed, resume to apply" badge | Open |
+| Q-08 | Must YAML round-trips keep user comments (users edit `project.yaml` by hand)? | M1 | Yes for user-edited files → use yaml.v3 Node API or `goccy/go-yaml` | Open |
+| Q-09 | Can "read-only" cross-repo research be enforced (e.g. a `PreToolUse` hook denying Write/Edit outside cwd + task dir), or only instructed? | M8 | Enforce with PreToolUse hook | Open |
+| Q-10 | How do generated skills reference the task folder: env var, absolute paths (per-task plugin), or system-prompt reference? | M0 | System-prompt reference, per-env plugin | Open |
+| Q-11 | Need Jira Server/Data Center (PAT auth) support? | M3 | Cloud only | Open |
+| Q-12 | Future: daemon so sessions survive Grimoire quitting? | post-MVP | Not in MVP ([ADR-0010](decisions/0010-session-lifetime-and-resume.md)) | Deferred |
+| Q-13 | Grimoire name/logo glyph and exact palette tuning | M1 | `✦` + palette in tui-spec | Open |
+| Q-14 | Should task artifacts ever be committable (e.g. a `docs/tasks/` export) for team sharing? | post-MVP | No | Deferred |
+| Q-15 | Branch naming when the ticket type is unknown or the title is non-ASCII | M3 | `task/<key>-<ascii-slug>` | Open |
