@@ -1,0 +1,25 @@
+name: ci
+on:
+  push:
+    branches: [main, "milestone/**"]
+  pull_request:
+
+jobs:
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go build ./...
+      - run: go test ./...          # includes internal/archtest (import boundaries)
+      - uses: golangci/golangci-lint-action@v8
+        with: { version: v2.15.0 }
+
+  test-core-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go test ./internal/domain/... ./internal/app/... ./internal/archtest/... ./internal/tui/...

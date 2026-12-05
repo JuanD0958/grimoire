@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "project.yaml",
+  "type": "object",
+  "required": ["version", "id"],
+  "properties": {
+    "version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+    "name": { "type": "string" },
+    "default_branch": { "type": "string" },
+    "default_workflow": { "type": "string" },
+    "tickets": {
+      "type": "object",
+      "properties": {
+        "source": { "type": "string" },
+        "projects": { "type": ["array", "null"], "items": { "type": "string" } },
+        "jql_extra": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "worktrees": {
+      "type": "object",
+      "properties": {
+        "branch_prefix": {
+          "type": "object",
+          "properties": {
+            "feature": { "type": "string" },
+            "bug": { "type": "string" },
+            "default": { "type": "string" }
+          },
+          "additionalProperties": { "type": "string" }
+        },
+        "base": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "setup": { "type": ["array", "null"], "items": { "type": "string" } },
+    "research_sources": { "type": ["array", "null"], "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}
