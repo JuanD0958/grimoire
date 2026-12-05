@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "settings.yaml",
+  "type": "object",
+  "required": ["version", "ui", "sessions", "runtime"],
+  "properties": {
+    "version": { "const": 1 },
+    "ui": {
+      "type": "object",
+      "required": ["prefix_key"],
+      "properties": {
+        "theme": { "enum": ["dark", "light", "auto"] },
+        "prefix_key": { "type": "string", "minLength": 1 },
+        "fps": { "type": "integer", "minimum": 1, "maximum": 120 }
+      },
+      "additionalProperties": false
+    },
+    "sessions": {
+      "type": "object",
+      "properties": {
+        "worktree_root": { "type": "string", "minLength": 1 },
+        "terminate_timeout": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?(ms|s|m)$" },
+        "scrollback_lines": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "runtime": {
+      "type": "object",
+      "required": ["default"],
+      "properties": { "default": { "type": "string", "minLength": 1 } },
+      "additionalProperties": { "type": "object" }
+    }
+  },
+  "additionalProperties": false
+}

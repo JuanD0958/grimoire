@@ -1,0 +1,58 @@
+package environment
+
+// ProjectVersion is the current schema version of <repo>/.grimoire/project.yaml.
+const ProjectVersion = 1
+
+// ProjectConfig is <repo>/.grimoire/project.yaml.
+type ProjectConfig struct {
+	Version         int             `yaml:"version"`
+	ID              string          `yaml:"id"`
+	Name            string          `yaml:"name"`
+	DefaultBranch   string          `yaml:"default_branch"`
+	DefaultWorkflow string          `yaml:"default_workflow"`
+	Tickets         TicketsConfig   `yaml:"tickets"`
+	Worktrees       WorktreesConfig `yaml:"worktrees"`
+	Setup           []string        `yaml:"setup"`
+	ResearchSources []string        `yaml:"research_sources"`
+}
+
+// TicketsConfig binds tracker projects to this environment.
+type TicketsConfig struct {
+	Source   string   `yaml:"source"`
+	Projects []string `yaml:"projects"`
+	JQLExtra string   `yaml:"jql_extra,omitempty"`
+}
+
+// WorktreesConfig controls branch naming and the base ref for task worktrees.
+type WorktreesConfig struct {
+	BranchPrefix BranchPrefix `yaml:"branch_prefix"`
+	Base         string       `yaml:"base"`
+}
+
+// BranchPrefix maps ticket types to branch prefixes.
+type BranchPrefix struct {
+	Feature string `yaml:"feature"`
+	Bug     string `yaml:"bug"`
+	Default string `yaml:"default"`
+}
+
+// DefaultProject returns the project.yaml written at registration.
+func DefaultProject(id, name, defaultBranch string) ProjectConfig {
+	if defaultBranch == "" {
+		defaultBranch = "main"
+	}
+	return ProjectConfig{
+		Version:         ProjectVersion,
+		ID:              id,
+		Name:            name,
+		DefaultBranch:   defaultBranch,
+		DefaultWorkflow: "software-development",
+		Tickets:         TicketsConfig{Projects: []string{}},
+		Worktrees: WorktreesConfig{
+			BranchPrefix: BranchPrefix{Feature: "feat/", Bug: "fix/", Default: "task/"},
+			Base:         "origin/" + defaultBranch,
+		},
+		Setup:           []string{},
+		ResearchSources: []string{},
+	}
+}

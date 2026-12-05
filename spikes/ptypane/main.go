@@ -45,6 +45,7 @@ var (
 	flagSnapshot = flag.Duration("snapshot", 0, "headless mode: run for this long, print the screen, exit")
 	flagCols     = flag.Int("cols", 100, "headless mode: columns")
 	flagRows     = flag.Int("rows", 40, "headless mode: rows")
+	flagSend     = flag.String("send", "", `headless mode: scripted input, e.g. "1s=\r;2s=n" (delay since start = text)`)
 )
 
 // session couples a PTY child with its emulator. The emulator is guarded by mu:
@@ -485,6 +486,18 @@ func snapshot(argv []string, rec io.Writer) int {
 		return 1
 	}
 	defer s.close()
+	if *flagSend != "" {
+		for _, step := range strings.Split(*flagSend, ";") {
+			at, text, _ := strings.Cut(step, "=")
+			d, err := time.ParseDuration(at)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "bad -send step:", step)
+				return 1
+			}
+			text = strings.NewReplacer(`\r`, "\r", `\e`, "\x1b").Replace(text)
+			time.AfterFunc(d, func() { _, _ = s.ptmx.Write([]byte(text)) })
+		}
+	}
 	var firstOutput time.Duration
 	deadline := time.Now().Add(*flagSnapshot)
 	for time.Now().Before(deadline) && !s.exited.Load() {
