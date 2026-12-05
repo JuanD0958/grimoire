@@ -33,6 +33,8 @@ type fakeSessions struct {
 	finished   []tasks.FinishOptions
 	wheels     []string
 	scroll     ports.ScrollState
+	pr         *ports.PullRequest
+	prErr      error
 }
 
 func newFakeSessions() *fakeSessions {
@@ -224,6 +226,11 @@ func (f fakeTasks) Changes(_ context.Context, _ environment.Environment, key str
 		Diff:   "diff --git a/api/retry.go b/api/retry.go\n@@ -1,2 +1,3 @@\n package api\n+// Retry retries.\n-old line\n",
 		Branch: ports.BranchState{Exists: true, Unmerged: 2}}, nil
 }
+func (f fakeTasks) PullRequest(context.Context, environment.Environment, string) (*ports.PullRequest, error) {
+	f.s.mu.Lock()
+	defer f.s.mu.Unlock()
+	return f.s.pr, f.s.prErr
+}
 func (f fakeTasks) FinishInfo(_ context.Context, _ environment.Environment, key string) (tasks.FinishInfo, error) {
 	info := tasks.FinishInfo{Task: f.get(key), WorktreeExists: true, Branch: ports.BranchState{Exists: true, Unmerged: 2}}
 	for _, v := range f.s.LiveViews() {
@@ -319,6 +326,22 @@ func (f *fakeIntegrations) ImportLegacy(ctx context.Context, id string) (string,
 	return f.AddJira(ctx, id, "acme.atlassian.net", "ana@acme.com", "x")
 }
 func (f *fakeIntegrations) OpenTokenPage() error { return nil }
+func (f *fakeIntegrations) AddLinear(_ context.Context, id, _ string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_ = f.cfg.PutLinear(integration.Linear{ID: id, TokenRef: integration.LinearTokenRef(id)})
+	return "Ana", nil
+}
+func (f *fakeIntegrations) RotateLinear(context.Context, string, string) (string, error) {
+	return "Ana", nil
+}
+func (f *fakeIntegrations) RemoveLinear(context.Context, string) error          { return nil }
+func (f *fakeIntegrations) CheckLinear(context.Context, string) (string, error) { return "Ana", nil }
+func (f *fakeIntegrations) LegacyLinear() bool                                  { return true }
+func (f *fakeIntegrations) ImportLegacyLinear(ctx context.Context, id string) (string, error) {
+	return f.AddLinear(ctx, id, "")
+}
+func (f *fakeIntegrations) OpenLinearKeyPage() error { return nil }
 
 // fakeWorkflows runs the real domain state machine in memory.
 type fakeWorkflows struct {

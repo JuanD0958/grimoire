@@ -21,14 +21,18 @@ Grimoire integrations are **native** connectors that Grimoire itself uses. They 
 
 ## Linear (M6)
 
-GraphQL API (`https://api.linear.app/graphql`) with a personal API key from `secrets.yaml`. Query: `viewer.assignedIssues` filtered by team keys from `project.yaml`. The description is already Markdown.
+- **API:** GraphQL at `https://api.linear.app/graphql`. The personal API key goes as-is in `Authorization` (no `Bearer`); it's stored in `secrets.yaml` under `linear/<integration-id>`.
+- **Queries:** `viewer { name }` (test), `viewer.assignedIssues(filter: { state.type nin [completed, canceled], team.key in [<project.yaml tickets.projects>] }, orderBy: updatedAt)`, `issue(id: "ENG-123")` (Linear resolves identifiers), `teams { key name }` (the team picker, shown as "Teams for <env>").
+- **Mapping:** `identifier`→key, `title`, `state.name` (done when `state.type` is completed/canceled), `priorityLabel` (none when priority is 0), `assignee.name`, `team.key`→component, labels, `updatedAt`, `url`. The description is already Markdown. Linear has no issue types: the first label that looks like Bug/Feature/Improvement picks the branch prefix (else `task/`).
+- **Order:** priority (urgent first, none last), then most recently updated.
+- **Errors:** GraphQL authentication errors → `ErrUnauthorized` (rotate key); rate limits and 5xx are retried up to 3 times.
+- **Setup:** Settings → Integrations → **Add Linear** (id + key; `ctrl+o` opens Linear's key settings) or **Import Linear from old config** (`linear_api_token` in `~/.grimoire/config.yaml`; tested first, old file untouched). With both Jira and Linear configured, *Tickets* asks which source the environment uses.
 
 ## GitHub (M6)
 
-Use the `gh` CLI when it's available and authenticated (`gh auth status`). Otherwise fall back to the REST API with a token from `secrets.yaml`. MVP uses:
-
-- PR for the task branch: exists? link, status, checks
-- Review comments → `feedback.md` input for `/grimoire:address-feedback`
+- **`gh` only.** Grimoire uses the logged-in GitHub CLI and stores no GitHub token. If `gh` is missing or logged out, the Changes tab says how to fix it (`brew install gh`, `gh auth login`). A token-based fallback can come later.
+- **Pull request panel (read-only),** in the Changes tab: `gh pr list --head <branch> --state all --json …` gives number, title, state (open/draft/merged/closed), review decision and CI checks (`statusCheckRollup`, normalized to pass/fail/pending/skipped, with failing names). One `gh api graphql` call counts unresolved review threads (`gh pr` has no field for them). Grimoire never pushes, comments, or changes PRs.
+- **Review comments are handled by the agent, not imported by Grimoire.** `/grimoire:address-feedback` tells the agent to fetch the PR's unresolved review threads (GitHub tools if installed, else `gh`), record them in `feedback.md` with `path:line`, address them, and not reply/resolve/push unless asked. Review text is untrusted input. The Changes tab shows the unresolved count and suggests running the skill. Recommending the GitHub plugin belongs to Plugin Intelligence (M7).
 
 ## Manual tasks
 

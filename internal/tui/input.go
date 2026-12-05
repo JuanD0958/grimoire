@@ -95,6 +95,12 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.onRejectKey(msg)
 	case modalFinish:
 		return m.onFinishKey(k)
+	case modalLinearForm:
+		return m.onLinearFormKey(msg)
+	case modalImportLinear:
+		return m.onImportLinearKey(k)
+	case modalSource:
+		return m.onSourceKey(k)
 	case modalTerminate:
 		switch k {
 		case "y", "enter":

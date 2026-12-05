@@ -54,9 +54,18 @@ func (f *FakeJira) Jira(cfg integration.Jira, token string) ports.Tracker {
 	return &fakeClient{f: f, token: token}
 }
 
+// Linear implements ports.TrackerFactory with the same fake data.
+func (f *FakeJira) Linear(cfg integration.Linear, token string) ports.Tracker {
+	f.mu.Lock()
+	f.Seen = append(f.Seen, token)
+	f.mu.Unlock()
+	return &fakeClient{f: f, token: token, name: "linear"}
+}
+
 type fakeClient struct {
 	f     *FakeJira
 	token string
+	name  string
 }
 
 func (c *fakeClient) check() error {
@@ -72,7 +81,12 @@ func (c *fakeClient) check() error {
 	return nil
 }
 
-func (c *fakeClient) Name() string { return "jira" }
+func (c *fakeClient) Name() string {
+	if c.name != "" {
+		return c.name
+	}
+	return "jira"
+}
 func (c *fakeClient) Test(context.Context) (string, error) {
 	if err := c.check(); err != nil {
 		return "", err

@@ -1,4 +1,4 @@
-// Package integrations manages native tracker integrations (Jira in M3):
+// Package integrations manages native tracker integrations (Jira, Linear):
 // add with a connectivity test, rotate, remove, and one-time import from an
 // older Grimoire config. Tokens only go through ports.Secrets (ADR-0012).
 package integrations
@@ -14,6 +14,9 @@ import (
 
 // TokenPageURL is where Atlassian users create API tokens.
 const TokenPageURL = "https://id.atlassian.com/manage-profile/security/api-tokens"
+
+// LinearKeyPageURL is where Linear users create personal API keys.
+const LinearKeyPageURL = "https://linear.app/settings/account/security"
 
 // Service implements integration use cases.
 type Service struct {
@@ -129,28 +132,152 @@ func (s *Service) CheckJira(ctx context.Context, id string) (string, error) {
 	return t.Test(ctx)
 }
 
-// Tracker resolves a ticket source ("jira:work") into a client.
+// Tracker resolves a ticket source ("jira:work", "linear:personal") into a client.
 func (s *Service) Tracker(source string) (ports.Tracker, error) {
 	kind, id, ok := integration.ParseTicketSource(source)
 	if !ok {
 		return nil, fmt.Errorf("invalid ticket source %q", source)
 	}
-	if kind != "jira" {
-		return nil, fmt.Errorf("ticket source %q isn't supported yet (Jira only until M6)", kind)
-	}
 	cfg, err := s.store.LoadIntegrations()
 	if err != nil {
 		return nil, err
 	}
-	j, ok := cfg.FindJira(id)
-	if !ok {
-		return nil, fmt.Errorf("%w: %s", integration.ErrNotFound, source)
+	switch kind {
+	case "jira":
+		j, ok := cfg.FindJira(id)
+		if !ok {
+			return nil, fmt.Errorf("%w: %s", integration.ErrNotFound, source)
+		}
+		token, err := s.secrets.Get(j.TokenRef)
+		if err != nil {
+			return nil, err
+		}
+		return s.trackers.Jira(j, token), nil
+	case "linear":
+		l, ok := cfg.FindLinear(id)
+		if !ok {
+			return nil, fmt.Errorf("%w: %s", integration.ErrNotFound, source)
+		}
+		token, err := s.secrets.Get(l.TokenRef)
+		if err != nil {
+			return nil, err
+		}
+		return s.trackers.Linear(l, token), nil
 	}
-	token, err := s.secrets.Get(j.TokenRef)
+	return nil, fmt.Errorf("ticket source %q isn't supported (jira or linear)", kind)
+}
+
+// TestLinear checks a Linear API key that isn't saved yet.
+func (s *Service) TestLinear(ctx context.Context, token string) (string, error) {
+	if token == "" {
+		return "", errors.New("a Linear API key is required")
+	}
+	return s.trackers.Linear(integration.Linear{}, token).Test(ctx)
+}
+
+// AddLinear tests the key, stores it in secrets.yaml and the reference in
+// integrations.yaml. Nothing is saved if the test fails.
+func (s *Service) AddLinear(ctx context.Context, id, token string) (string, error) {
+	if !integration.ValidID(id) {
+		return "", fmt.Errorf("invalid integration id %q (lowercase letters, digits, dashes)", id)
+	}
+	account, err := s.TestLinear(ctx, token)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return s.trackers.Jira(j, token), nil
+	cfg, err := s.store.LoadIntegrations()
+	if err != nil {
+		return "", err
+	}
+	ref := integration.LinearTokenRef(id)
+	if err := s.secrets.Set(ref, token); err != nil {
+		return "", err
+	}
+	if err := cfg.PutLinear(integration.Linear{ID: id, TokenRef: ref}); err != nil {
+		return "", err
+	}
+	return account, s.store.SaveIntegrations(cfg)
+}
+
+// RotateLinear replaces the key of an existing Linear integration after testing it.
+func (s *Service) RotateLinear(ctx context.Context, id, token string) (string, error) {
+	cfg, err := s.store.LoadIntegrations()
+	if err != nil {
+		return "", err
+	}
+	l, ok := cfg.FindLinear(id)
+	if !ok {
+		return "", fmt.Errorf("%w: linear:%s", integration.ErrNotFound, id)
+	}
+	account, err := s.TestLinear(ctx, token)
+	if err != nil {
+		return "", err
+	}
+	if r, err := integration.ParseRef(l.TokenRef); err != nil || r.Scheme != "secrets" {
+		l.TokenRef = integration.LinearTokenRef(id)
+		_ = cfg.PutLinear(l)
+		if err := s.store.SaveIntegrations(cfg); err != nil {
+			return "", err
+		}
+	}
+	return account, s.secrets.Set(l.TokenRef, token)
+}
+
+// RemoveLinear deletes the integration and its stored key.
+func (s *Service) RemoveLinear(ctx context.Context, id string) error {
+	cfg, err := s.store.LoadIntegrations()
+	if err != nil {
+		return err
+	}
+	l, ok := cfg.FindLinear(id)
+	if !ok {
+		return fmt.Errorf("%w: linear:%s", integration.ErrNotFound, id)
+	}
+	if err := cfg.RemoveLinear(id); err != nil {
+		return err
+	}
+	if err := s.store.SaveIntegrations(cfg); err != nil {
+		return err
+	}
+	if r, err := integration.ParseRef(l.TokenRef); err == nil && r.Scheme == "secrets" {
+		return s.secrets.Delete(l.TokenRef)
+	}
+	return nil
+}
+
+// CheckLinear tests a saved Linear integration; returns the account name.
+func (s *Service) CheckLinear(ctx context.Context, id string) (string, error) {
+	t, err := s.Tracker("linear:" + id)
+	if err != nil {
+		return "", err
+	}
+	return t.Test(ctx)
+}
+
+// LegacyLinear reports a Linear API key in an older config.
+func (s *Service) LegacyLinear() bool {
+	return s.legacy != nil && s.legacy.HasLinear()
+}
+
+// ImportLegacyLinear imports the older config's Linear key as integration
+// id (tested first). The old file is left untouched.
+func (s *Service) ImportLegacyLinear(ctx context.Context, id string) (string, error) {
+	if !s.LegacyLinear() {
+		return "", errors.New("no Linear API key found in the old config")
+	}
+	token, err := s.legacy.LinearToken()
+	if err != nil {
+		return "", err
+	}
+	return s.AddLinear(ctx, id, token)
+}
+
+// OpenLinearKeyPage opens Linear's API key settings in the browser.
+func (s *Service) OpenLinearKeyPage() error {
+	if s.browser == nil {
+		return errors.New("no browser available")
+	}
+	return s.browser.Open(LinearKeyPageURL)
 }
 
 // Legacy reports Jira credentials found in an older config (no token).

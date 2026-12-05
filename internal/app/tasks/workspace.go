@@ -204,3 +204,19 @@ func (s *Service) Finish(ctx context.Context, env environment.Environment, key s
 func (s *Service) record(env environment.Environment, key string, kind task.ActivityKind, detail string) {
 	_ = s.d.Tasks.AppendActivity(env.Path, key, task.ActivityEntry{At: s.d.Now().UTC(), Kind: kind, Detail: detail})
 }
+
+// ErrNoCodeHost means pull request status isn't configured.
+var ErrNoCodeHost = errors.New("pull request status isn't available")
+
+// PullRequest returns the task branch's pull request (nil when there's none).
+func (s *Service) PullRequest(ctx context.Context, env environment.Environment, key string) (*ports.PullRequest, error) {
+	if s.d.CodeHost == nil {
+		return nil, ErrNoCodeHost
+	}
+	t, err := s.d.Tasks.GetTask(env.Path, key)
+	if err != nil {
+		return nil, err
+	}
+	dir := env.Path // any checkout works; the worktree may be gone
+	return s.d.CodeHost.PullRequestFor(ctx, dir, t.Worktree.Branch)
+}

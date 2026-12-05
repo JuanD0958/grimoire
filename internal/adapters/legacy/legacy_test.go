@@ -16,6 +16,9 @@ func TestLegacy(t *testing.T) {
 	if tok, err := (Config{Path: p}).JiraToken(); err != nil || tok != "tok" {
 		t.Errorf("%q %v", tok, err)
 	}
+	if tok, err := (Config{Path: p}).LinearToken(); err != nil || tok != "lin" || !(Config{Path: p}).HasLinear() {
+		t.Errorf("linear %q %v", tok, err)
+	}
 	if _, ok := (Config{Path: "/nope"}).Jira(); ok {
 		t.Error("missing file")
 	}

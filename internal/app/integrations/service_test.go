@@ -107,3 +107,55 @@ func TestImportLegacy(t *testing.T) {
 		t.Error("old config modified")
 	}
 }
+
+func TestLinearAddImportRotateRemove(t *testing.T) {
+	ctx := context.Background()
+	base := apptest.TempDir(t)
+	home, _ := fsstore.NewHome(filepath.Join(base, ".grimoire"), config.Defaults("rt", nil))
+	if _, err := home.Init(); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(base, "old-config.yaml")
+	_ = os.WriteFile(old, []byte("linear_api_token: good-token\n"), 0o600)
+	fj := &apptest.FakeJira{Token: "good-token"}
+	svc := integrations.New(home, filesecrets.New(home.SecretsPath()), fj, legacy.Config{Path: old}, nil)
+
+	if _, err := svc.AddLinear(ctx, "personal", "bad-token"); !errors.Is(err, ports.ErrUnauthorized) {
+		t.Fatalf("bad key: %v", err)
+	}
+	if !svc.LegacyLinear() {
+		t.Fatal("legacy key not detected")
+	}
+	if acct, err := svc.ImportLegacyLinear(ctx, "personal"); err != nil || acct != "Test User" {
+		t.Fatalf("import: %q %v", acct, err)
+	}
+	cfg, _ := svc.List(ctx)
+	if l, ok := cfg.FindLinear("personal"); !ok || l.TokenRef != "secrets:linear/personal" {
+		t.Errorf("config %+v", cfg)
+	}
+	tr, err := svc.Tracker("linear:personal")
+	if err != nil || tr.Name() != "linear" {
+		t.Fatalf("tracker %v", err)
+	}
+	if hits := grepTree(t, home.Root, "good-token"); len(hits) != 1 || hits[0] != home.SecretsPath() {
+		t.Errorf("key copies: %v", hits)
+	}
+	if b, _ := os.ReadFile(old); string(b) != "linear_api_token: good-token\n" {
+		t.Error("old config modified")
+	}
+	if _, err := svc.RotateLinear(ctx, "personal", "bad-token"); err == nil {
+		t.Error("rotated to a bad key")
+	}
+	if acct, err := svc.CheckLinear(ctx, "personal"); err != nil || acct != "Test User" {
+		t.Errorf("check %v", err)
+	}
+	if err := svc.RemoveLinear(ctx, "personal"); err != nil {
+		t.Fatal(err)
+	}
+	if hits := grepTree(t, home.Root, "good-token"); len(hits) != 0 {
+		t.Errorf("key left after remove: %v", hits)
+	}
+	if _, err := svc.Tracker("github:x"); err == nil {
+		t.Error("unknown source accepted")
+	}
+}

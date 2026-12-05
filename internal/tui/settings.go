@@ -25,6 +25,13 @@ type Integrations interface {
 	Legacy() (ports.LegacyJira, bool)
 	ImportLegacy(ctx context.Context, id string) (string, error)
 	OpenTokenPage() error
+	AddLinear(ctx context.Context, id, token string) (string, error)
+	RotateLinear(ctx context.Context, id, token string) (string, error)
+	RemoveLinear(ctx context.Context, id string) error
+	CheckLinear(ctx context.Context, id string) (string, error)
+	LegacyLinear() bool
+	ImportLegacyLinear(ctx context.Context, id string) (string, error)
+	OpenLinearKeyPage() error
 }
 
 type setRowKind int
@@ -33,12 +40,27 @@ const (
 	setJira setRowKind = iota
 	setAddJira
 	setImport
+	setLinear
+	setAddLinear
+	setImportLinear
 	setBinding
 )
 
 type setRow struct {
-	kind setRowKind
-	jira integration.Jira
+	kind   setRowKind
+	jira   integration.Jira
+	linear integration.Linear
+}
+
+// source is the row's ticket source ("jira:work"), "" for action rows.
+func (r setRow) source() string {
+	switch r.kind {
+	case setJira:
+		return integration.TicketSource("jira", r.jira.ID)
+	case setLinear:
+		return integration.TicketSource("linear", r.linear.ID)
+	}
+	return ""
 }
 
 type jiraStatus struct {
@@ -51,9 +73,18 @@ type settingsState struct {
 	cfg     integration.Config
 	legacy  ports.LegacyJira
 	hasLeg  bool
+	legLin  bool // old config has a Linear key
 	binding tickets.Binding
-	status  map[string]jiraStatus
+	status  map[string]jiraStatus // by ticket source
 	idx     int
+
+	// Linear add / rotate form (id, key)
+	lin      [2]textinput.Model
+	linFocus int
+
+	// source picker (more than one integration)
+	sources []string
+	srcIdx  int
 
 	// add / rotate form
 	inputs [4]textinput.Model // id, site, email, token
@@ -83,6 +114,10 @@ func newSettingsState() settingsState {
 	s.inputs[3].EchoMode = textinput.EchoPassword
 	s.inputs[3].EchoCharacter = '•'
 	s.status = map[string]jiraStatus{}
+	s.lin[0], s.lin[1] = textinput.New(), textinput.New()
+	s.lin[0].Prompt, s.lin[1].Prompt = "Id   › ", "Key  › "
+	s.lin[0].Placeholder, s.lin[1].Placeholder = "personal", "lin_api_…"
+	s.lin[1].EchoMode, s.lin[1].EchoCharacter = textinput.EchoPassword, '•'
 	return s
 }
 
@@ -94,6 +129,13 @@ func (m *Model) settingsRows() []setRow {
 	rows = append(rows, setRow{kind: setAddJira})
 	if m.set.hasLeg && !m.legacyImported() {
 		rows = append(rows, setRow{kind: setImport})
+	}
+	for _, l := range m.set.cfg.Linear {
+		rows = append(rows, setRow{kind: setLinear, linear: l})
+	}
+	rows = append(rows, setRow{kind: setAddLinear})
+	if m.set.legLin && len(m.set.cfg.Linear) == 0 {
+		rows = append(rows, setRow{kind: setImportLinear})
 	}
 	if m.hasEnv {
 		rows = append(rows, setRow{kind: setBinding})
@@ -120,6 +162,7 @@ type settingsMsg struct {
 	cfg     integration.Config
 	legacy  ports.LegacyJira
 	hasLeg  bool
+	legLin  bool
 	binding tickets.Binding
 	status  map[string]jiraStatus
 	err     error
@@ -150,16 +193,24 @@ func (m *Model) settingsCmd() tea.Cmd {
 		cfg, err := integ.List(ctx)
 		msg := settingsMsg{cfg: cfg, err: err, status: map[string]jiraStatus{}}
 		msg.legacy, msg.hasLeg = integ.Legacy()
+		msg.legLin = integ.LegacyLinear()
 		if hasEnv && tick != nil {
 			msg.binding, _ = tick.Binding(env)
 		}
-		for _, j := range cfg.Jira {
-			acct, err := integ.CheckJira(ctx, j.ID)
+		status := func(source, acct string, err error) {
 			st := jiraStatus{account: acct}
 			if err != nil {
 				st.err = shortErr(err)
 			}
-			msg.status[j.ID] = st
+			msg.status[source] = st
+		}
+		for _, j := range cfg.Jira {
+			acct, err := integ.CheckJira(ctx, j.ID)
+			status(integration.TicketSource("jira", j.ID), acct, err)
+		}
+		for _, l := range cfg.Linear {
+			acct, err := integ.CheckLinear(ctx, l.ID)
+			status(integration.TicketSource("linear", l.ID), acct, err)
 		}
 		return msg
 	}
@@ -192,6 +243,7 @@ func (m *Model) bindCmd(source string, projects []string) tea.Cmd {
 func (m *Model) onSettingsMsg(msg settingsMsg) {
 	m.set.loaded = true
 	m.set.cfg, m.set.legacy, m.set.hasLeg, m.set.binding, m.set.status = msg.cfg, msg.legacy, msg.hasLeg, msg.binding, msg.status
+	m.set.legLin = msg.legLin
 	if msg.err != nil {
 		m.setNotice(msg.err.Error(), true)
 	}
@@ -203,7 +255,7 @@ func (m *Model) onSettingsMsg(msg settingsMsg) {
 func (m *Model) onIntegrationDone(msg integrationDoneMsg) tea.Cmd {
 	m.busy = ""
 	if msg.err != nil {
-		if m.modal == modalJiraForm {
+		if m.modal == modalJiraForm || m.modal == modalLinearForm {
 			m.set.err = shortErr(msg.err)
 			return nil
 		}
@@ -248,20 +300,40 @@ func (m *Model) activateSettingsRow() tea.Cmd {
 		return m.openJiraForm("")
 	case setImport:
 		m.modal = modalImport
+	case setAddLinear:
+		return m.openLinearForm("")
+	case setImportLinear:
+		m.modal = modalImportLinear
 	case setBinding:
-		src := m.set.binding.Source
-		if src == "" && len(m.set.cfg.Jira) > 0 {
-			src = integration.TicketSource("jira", m.set.cfg.Jira[0].ID)
+		var sources []string
+		for _, r := range rows {
+			if src := r.source(); src != "" {
+				sources = append(sources, src)
+			}
 		}
-		if src == "" {
-			m.setNotice("Add a Jira integration first", true)
+		switch {
+		case len(sources) == 0:
+			m.setNotice("Add a Jira or Linear integration first", true)
 			return nil
+		case len(sources) == 1:
+			return m.projectsCmd(sources[0])
 		}
-		return m.projectsCmd(src)
+		m.set.sources, m.set.srcIdx = sources, 0
+		for i, src := range sources {
+			if src == m.set.binding.Source {
+				m.set.srcIdx = i
+			}
+		}
+		m.modal = modalSource
 	case setJira:
 		return m.integrationCmd("Testing "+row.jira.ID+"…", func() (string, error) {
 			acct, err := m.opts.Integrations.CheckJira(m.ctx, row.jira.ID)
 			return "jira:" + row.jira.ID + " OK · " + acct, err
+		}, "")
+	case setLinear:
+		return m.integrationCmd("Testing "+row.linear.ID+"…", func() (string, error) {
+			acct, err := m.opts.Integrations.CheckLinear(m.ctx, row.linear.ID)
+			return "linear:" + row.linear.ID + " OK · " + acct, err
 		}, "")
 	}
 	return nil
@@ -275,11 +347,14 @@ func (m *Model) onSettingsKey(k string) (tea.Model, tea.Cmd) {
 	}
 	switch k {
 	case "r":
-		if row.kind == setJira {
+		switch row.kind {
+		case setJira:
 			return m, m.openJiraForm(row.jira.ID)
+		case setLinear:
+			return m, m.openLinearForm(row.linear.ID)
 		}
 	case "d":
-		if row.kind == setJira {
+		if row.kind == setJira || row.kind == setLinear {
 			m.modal = modalRemoveJira
 		}
 	case "t":
@@ -385,12 +460,23 @@ func (m *Model) onRemoveKey(k string) (tea.Model, tea.Cmd) {
 	rows := m.settingsRows()
 	switch k {
 	case "y":
-		if m.set.idx < len(rows) && rows[m.set.idx].kind == setJira {
-			id := rows[m.set.idx].jira.ID
-			integ, ctx := m.opts.Integrations, m.ctx
+		if m.set.idx >= len(rows) {
+			return m, nil
+		}
+		row := rows[m.set.idx]
+		integ, ctx := m.opts.Integrations, m.ctx
+		switch row.kind {
+		case setJira:
+			id := row.jira.ID
 			m.modal = modalNone
 			return m, m.integrationCmd("Removing…", func() (string, error) {
 				return "Removed jira:" + id + " and its token", integ.RemoveJira(ctx, id)
+			}, "")
+		case setLinear:
+			id := row.linear.ID
+			m.modal = modalNone
+			return m, m.integrationCmd("Removing…", func() (string, error) {
+				return "Removed linear:" + id + " and its key", integ.RemoveLinear(ctx, id)
 			}, "")
 		}
 	case "n", "esc":
@@ -449,7 +535,7 @@ func (m *Model) settingsList(w int) []string {
 		sel := i == m.set.idx
 		switch r.kind {
 		case setJira:
-			st := m.set.status[r.jira.ID]
+			st := m.set.status[r.source()]
 			state := theme.Good.Render("✓ " + st.account)
 			if st.err != "" {
 				state = theme.Bad.Render("✕ " + st.err)
@@ -460,6 +546,18 @@ func (m *Model) settingsList(w int) []string {
 			out = append(out, selectRow(sel, theme.Info.Render("+ Add Jira")))
 		case setImport:
 			out = append(out, selectRow(sel, theme.Info.Render("↓ Import Jira from old config")))
+		case setLinear:
+			st := m.set.status[r.source()]
+			state := theme.Good.Render("✓ " + st.account)
+			if st.err != "" {
+				state = theme.Bad.Render("✕ " + st.err)
+			}
+			out = append(out, selectRow(sel, theme.Text.Render("linear:"+r.linear.ID)+" "+theme.Dim.Render("api.linear.app")))
+			out = append(out, "    "+state)
+		case setAddLinear:
+			out = append(out, selectRow(sel, theme.Info.Render("+ Add Linear")))
+		case setImportLinear:
+			out = append(out, selectRow(sel, theme.Info.Render("↓ Import Linear from old config")))
 		case setBinding:
 			if !envHeader {
 				out = append(out, "", theme.Dim.Render("THIS ENVIRONMENT"))
@@ -512,18 +610,22 @@ func (m *Model) importView() string {
 
 func (m *Model) removeView() string {
 	rows := m.settingsRows()
-	id := ""
+	src := ""
 	if m.set.idx < len(rows) {
-		id = rows[m.set.idx].jira.ID
+		src = rows[m.set.idx].source()
 	}
-	return theme.Modal().Render(theme.Title.Render("Remove jira:"+id+"?") + "\n\n" +
+	return theme.Modal().Render(theme.Title.Render("Remove "+src+"?") + "\n\n" +
 		theme.Dim.Render("Deletes the integration and its token from secrets.yaml.") + "\n\n" +
 		theme.KeyHint.Render("y") + theme.Dim.Render(" remove · ") + theme.KeyHint.Render("n") + theme.Dim.Render(" cancel"))
 }
 
 func (m *Model) projectsView() string {
 	var b strings.Builder
-	b.WriteString(theme.Title.Render("Projects for "+m.env.ID) + theme.Dim.Render("  ("+m.set.source+")") + "\n\n")
+	title := "Projects for "
+	if strings.HasPrefix(m.set.source, "linear:") {
+		title = "Teams for "
+	}
+	b.WriteString(theme.Title.Render(title+m.env.ID) + theme.Dim.Render("  ("+m.set.source+")") + "\n\n")
 	maxRows := max(m.h-14, 5)
 	start := max(0, m.set.pickIdx-maxRows+1)
 	for i := start; i < len(m.set.projects) && i < start+maxRows; i++ {

@@ -476,6 +476,12 @@ func (m *Model) modalView() string {
 		return m.rejectView()
 	case modalFinish:
 		return m.finishView()
+	case modalLinearForm:
+		return m.linearFormView()
+	case modalImportLinear:
+		return m.importLinearView()
+	case modalSource:
+		return m.sourceView()
 	case modalJiraForm:
 		return m.jiraFormView()
 	case modalImport:
