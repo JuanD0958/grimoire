@@ -20,12 +20,18 @@ type Jira struct {
 	TokenRef string `yaml:"token_ref"`
 }
 
+// Linear is one Linear workspace, reached with a personal API key.
+type Linear struct {
+	ID       string `yaml:"id"`
+	TokenRef string `yaml:"token_ref"`
+}
+
 // Config is ~/.grimoire/config/integrations.yaml.
 type Config struct {
-	Version int    `yaml:"version"`
-	Jira    []Jira `yaml:"jira"`
-	Linear  []any  `yaml:"linear"`
-	GitHub  []any  `yaml:"github"`
+	Version int      `yaml:"version"`
+	Jira    []Jira   `yaml:"jira"`
+	Linear  []Linear `yaml:"linear"`
+	GitHub  []any    `yaml:"github"`
 }
 
 var (
@@ -128,6 +134,48 @@ func ParseRef(ref string) (SecretRef, error) {
 }
 
 func (r SecretRef) String() string { return r.Scheme + ":" + r.Name }
+
+// FindLinear returns the Linear integration with id.
+func (c Config) FindLinear(id string) (Linear, bool) {
+	for _, l := range c.Linear {
+		if l.ID == id {
+			return l, true
+		}
+	}
+	return Linear{}, false
+}
+
+// PutLinear adds or replaces a Linear integration.
+func (c *Config) PutLinear(l Linear) error {
+	if !ValidID(l.ID) {
+		return fmt.Errorf("invalid integration id %q", l.ID)
+	}
+	if c.Version == 0 {
+		c.Version = Version
+	}
+	for i := range c.Linear {
+		if c.Linear[i].ID == l.ID {
+			c.Linear[i] = l
+			return nil
+		}
+	}
+	c.Linear = append(c.Linear, l)
+	return nil
+}
+
+// RemoveLinear removes a Linear integration.
+func (c *Config) RemoveLinear(id string) error {
+	for i := range c.Linear {
+		if c.Linear[i].ID == id {
+			c.Linear = append(c.Linear[:i], c.Linear[i+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: linear:%s", ErrNotFound, id)
+}
+
+// LinearTokenRef is the default secrets.yaml reference for a Linear integration.
+func LinearTokenRef(id string) string { return "secrets:linear/" + id }
 
 // JiraTokenRef is the default secrets.yaml reference for a Jira integration.
 func JiraTokenRef(id string) string { return "secrets:jira/" + id }

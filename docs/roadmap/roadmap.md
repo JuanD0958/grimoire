@@ -129,8 +129,21 @@ Notes from M5:
 
 ## M6 — Linear & GitHub
 
+> **Status: Implemented on `milestone/m6-linear-github`, 2026-12-04.**
+
 - Linear `Tracker`. One environment can use either Jira or Linear.
-- GitHub (via `gh`): PR for the branch, checks status in the Changes tab, and review comments imported into `feedback.md` for `/grimoire:address-feedback`.
+- GitHub (via `gh`): PR for the branch and checks status in the Changes tab. *(Changed 2026-12-04: review comments are no longer imported by Grimoire; `/grimoire:address-feedback` has the agent fetch unresolved threads itself, see [integrations.md](../architecture/integrations.md#github-m6).)*
+
+Decisions (user, 2026-12-04): import the Linear key from the old config like Jira; `gh` only (no token fallback yet); review threads handled by the agent in the skill; GitHub verified with fakes only (no real PR used).
+
+Results (2026-12-04):
+- [x] Linear against the real API: imported `linear_api_token` from the old config through Settings (tested first; old file untouched). The team picker listed 18 teams. The Tickets tab showed assigned issues ordered Urgent → High → Medium with status and team, and the detail pane rendered the Markdown description. The scratch copy of the key was deleted afterwards.
+- [x] Settings: add/rotate/remove/import Linear, status per integration, source picker when Jira and Linear both exist (`TestImportLinearThenBindTeams`, `TestSourcePickerWithTwoIntegrations`).
+- [x] PR panel with a fake `gh`: state, review decision, checks (pass/fail/pending/skipped with failing names), unresolved-thread count and the address-feedback hint; "no PR yet", "run `gh auth login`" and "no GitHub remote" states (`internal/adapters/github`, `TestPullRequestPanel*`).
+- [ ] Real GitHub check: not run (fakes only, by choice).
+
+Notes from M6:
+- Built-in workflows are seeded once per workflow folder and never overwritten, so existing homes keep the old `address-feedback` text until the user updates `~/.grimoire/workflows/software-development/stages/feedback/instructions.md` (or deletes that workflow folder to reseed it).
 
 ## M7 — Plugin Intelligence
 

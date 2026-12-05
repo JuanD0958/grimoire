@@ -29,6 +29,7 @@ type Tasks interface {
 	Changes(ctx context.Context, env environment.Environment, key string) (tasks.Changes, error)
 	FinishInfo(ctx context.Context, env environment.Environment, key string) (tasks.FinishInfo, error)
 	Finish(ctx context.Context, env environment.Environment, key string, o tasks.FinishOptions) (string, error)
+	PullRequest(ctx context.Context, env environment.Environment, key string) (*ports.PullRequest, error)
 }
 
 // Tickets is the subset of the tickets service the TUI uses.

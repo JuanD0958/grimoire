@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -35,6 +36,8 @@ type wsState struct {
 	hasLaunch bool
 	ticket    string // rendered ticket.md
 	changes   tasks.Changes
+	pr        *ports.PullRequest
+	prErr     error
 	timeline  []sessions.TimelineEntry
 	loaded    map[int]bool
 	err       map[int]string
@@ -53,6 +56,8 @@ type wsMsg struct {
 	hasLnch  bool
 	ticket   string
 	changes  tasks.Changes
+	pr       *ports.PullRequest
+	prErr    error
 	timeline []sessions.TimelineEntry
 	err      error
 }
@@ -88,7 +93,8 @@ func (m *Model) wsTabCmd() tea.Cmd {
 	case tabChanges:
 		return func() tea.Msg {
 			c, err := svc.Changes(ctx, env, key)
-			return wsMsg{key: key, tab: tab, changes: c, err: err}
+			pr, prErr := svc.PullRequest(ctx, env, key)
+			return wsMsg{key: key, tab: tab, changes: c, err: err, pr: pr, prErr: prErr}
 		}
 	default:
 		if sess == nil {
@@ -126,7 +132,7 @@ func (m *Model) onWsMsg(msg wsMsg) {
 	case tabContext:
 		m.ws.ctx, m.ws.launch, m.ws.hasLaunch, m.ws.ticket = msg.ctx, msg.launch, msg.hasLnch, msg.ticket
 	case tabChanges:
-		m.ws.changes = msg.changes
+		m.ws.changes, m.ws.pr, m.ws.prErr = msg.changes, msg.pr, msg.prErr
 	case tabActivity:
 		m.ws.timeline = msg.timeline
 	}
@@ -324,6 +330,7 @@ func (m *Model) changesBody(w int) []string {
 	var out []string
 	branch := theme.Info.Render(c.Task.Worktree.Branch)
 	out = append(out, branch+theme.Dim.Render(" · ")+branchState(b, c.Task.Worktree.Base, c.Base))
+	out = append(out, m.prLines(w)...)
 	if c.Missing {
 		return append(out, "", theme.Dim.Render("The worktree was removed (task finished?). Nothing to show."))
 	}
@@ -471,4 +478,78 @@ func activityLine(e sessions.TimelineEntry, at time.Time, w int) string {
 		line += " " + theme.Dim.Render(truncRight(detail, max(room, 4)))
 	}
 	return line
+}
+
+// prLines is the read-only pull request summary in the Changes tab.
+func (m *Model) prLines(w int) []string {
+	pr, err := m.ws.pr, m.ws.prErr
+	switch {
+	case errors.Is(err, tasks.ErrNoCodeHost), errors.Is(err, ports.ErrNoCodeHostRemote):
+		return []string{theme.Dim.Render("No GitHub remote · pull request status unavailable")}
+	case errors.Is(err, ports.ErrCodeHostCLI):
+		return wrap(theme.Warning.Render("Pull request status: "+err.Error()), w)
+	case err != nil:
+		return wrap(theme.Bad.Render("Pull request status: "+err.Error()), w)
+	case pr == nil:
+		return []string{theme.Dim.Render("No pull request for this branch yet")}
+	}
+	state := strings.ToLower(pr.State)
+	if pr.Draft && pr.State == "OPEN" {
+		state = "draft"
+	}
+	parts := []string{prStateStyle(pr).Render(state)}
+	switch pr.ReviewDecision {
+	case "APPROVED":
+		parts = append(parts, theme.Good.Render("approved"))
+	case "CHANGES_REQUESTED":
+		parts = append(parts, theme.Warning.Render("changes requested"))
+	case "REVIEW_REQUIRED":
+		parts = append(parts, theme.Dim.Render("review required"))
+	}
+	if pr.UnresolvedThreads > 0 {
+		parts = append(parts, theme.Warning.Render(fmt.Sprintf("%d unresolved thread(s)", pr.UnresolvedThreads)))
+	}
+	sep := theme.Dim.Render(" · ")
+	out := []string{theme.Text.Bold(true).Render(fmt.Sprintf("PR #%d", pr.Number)) + " " + truncRight(pr.Title, max(w/2, 10)) + sep + strings.Join(parts, sep)}
+	if len(pr.Checks) > 0 {
+		count := map[ports.CheckState]int{}
+		var failing []string
+		for _, ch := range pr.Checks {
+			count[ch.State]++
+			if ch.State == ports.CheckFail {
+				failing = append(failing, ch.Name)
+			}
+		}
+		line := theme.Dim.Render("  checks ") + theme.Good.Render(fmt.Sprintf("✓ %d", count[ports.CheckPass]))
+		if n := count[ports.CheckFail]; n > 0 {
+			line += "  " + theme.Bad.Render(fmt.Sprintf("✕ %d", n))
+		}
+		if n := count[ports.CheckPending]; n > 0 {
+			line += "  " + theme.Warning.Render(fmt.Sprintf("◌ %d", n))
+		}
+		if n := count[ports.CheckSkipped]; n > 0 {
+			line += "  " + theme.Dim.Render(fmt.Sprintf("– %d", n))
+		}
+		if len(failing) > 0 {
+			line += theme.Dim.Render("  failing: ") + theme.Bad.Render(truncRight(strings.Join(failing, ", "), max(w-30, 10)))
+		}
+		out = append(out, line)
+	}
+	out = append(out, "  "+theme.Dim.Render(truncRight(pr.URL, w-2)))
+	if pr.UnresolvedThreads > 0 && pr.State == "OPEN" {
+		out = append(out, "  "+theme.Info.Render("Run /grimoire:address-feedback to work through the review threads"))
+	}
+	return out
+}
+
+func prStateStyle(pr *ports.PullRequest) lipgloss.Style {
+	switch {
+	case pr.State == "MERGED":
+		return lipgloss.NewStyle().Foreground(theme.Accent)
+	case pr.State == "CLOSED":
+		return theme.Bad
+	case pr.Draft:
+		return theme.Dim
+	}
+	return theme.Good
 }

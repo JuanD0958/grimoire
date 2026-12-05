@@ -25,8 +25,10 @@ import (
 	"github.com/JuanD0958/grimoire/internal/adapters/filesecrets"
 	"github.com/JuanD0958/grimoire/internal/adapters/fsstore"
 	"github.com/JuanD0958/grimoire/internal/adapters/git"
+	"github.com/JuanD0958/grimoire/internal/adapters/github"
 	"github.com/JuanD0958/grimoire/internal/adapters/jira"
 	"github.com/JuanD0958/grimoire/internal/adapters/legacy"
+	"github.com/JuanD0958/grimoire/internal/adapters/linear"
 	"github.com/JuanD0958/grimoire/internal/adapters/logfile"
 	"github.com/JuanD0958/grimoire/internal/adapters/pty"
 	"github.com/JuanD0958/grimoire/internal/adapters/vt"
@@ -39,8 +41,10 @@ import (
 	"github.com/JuanD0958/grimoire/internal/app/workflows"
 	"github.com/JuanD0958/grimoire/internal/buildinfo"
 	"github.com/JuanD0958/grimoire/internal/domain/config"
+	"github.com/JuanD0958/grimoire/internal/domain/integration"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
+	"github.com/JuanD0958/grimoire/internal/ports"
 	"github.com/JuanD0958/grimoire/internal/tui"
 )
 
@@ -155,10 +159,10 @@ func runTUI() error {
 	defer mgr.Shutdown() // safety net; normally done by the quit flow
 
 	secrets := filesecrets.New(home.SecretsPath())
-	integSvc := integrations.New(home, secrets, jira.Factory{}, legacy.Config{Path: filepath.Join(root, "config.yaml")}, browser.System{})
+	integSvc := integrations.New(home, secrets, trackerFactory{}, legacy.Config{Path: filepath.Join(root, "config.yaml")}, browser.System{})
 	ticketSvc := tickets.New(home, integSvc, home, nil)
 	taskSvc := tasks.New(tasks.Deps{
-		Git: g, Worktrees: g, Changes: g, Projects: home, Tasks: home, Sessions: home, Runtime: rt, Live: mgr,
+		Git: g, Worktrees: g, Changes: g, CodeHost: github.New(), Projects: home, Tasks: home, Sessions: home, Runtime: rt, Live: mgr,
 	}, worktreeRoot)
 
 	m := tui.New(tui.Options{
@@ -282,4 +286,18 @@ func selectModifier(termProgram, term string) string {
 		return "⇧"
 	}
 	return ""
+}
+
+// trackerFactory combines the tracker adapters into ports.TrackerFactory.
+type trackerFactory struct {
+	jira   jira.Factory
+	linear linear.Factory
+}
+
+func (f trackerFactory) Jira(cfg integration.Jira, token string) ports.Tracker {
+	return f.jira.Jira(cfg, token)
+}
+
+func (f trackerFactory) Linear(cfg integration.Linear, token string) ports.Tracker {
+	return f.linear.Linear(cfg, token)
 }

@@ -26,7 +26,7 @@ type TicketQuery struct {
 // TrackerProject is a project/team in a tracker.
 type TrackerProject struct{ Key, Name string }
 
-// Tracker is a ticket tracker client (Jira first, Linear in M6).
+// Tracker is a ticket tracker client (Jira, Linear).
 type Tracker interface {
 	Name() string
 	// Test checks connectivity and credentials; it returns the account name.
@@ -39,6 +39,7 @@ type Tracker interface {
 // TrackerFactory builds tracker clients from integration config + token.
 type TrackerFactory interface {
 	Jira(cfg integration.Jira, token string) Tracker
+	Linear(cfg integration.Linear, token string) Tracker
 }
 
 // Secrets resolves secret references (ADR-0012): "secrets:<name>" from
@@ -72,6 +73,9 @@ type LegacyJira struct {
 type LegacyConfig interface {
 	Jira() (LegacyJira, bool)
 	JiraToken() (string, error)
+	// HasLinear reports a Linear API key in the old config.
+	HasLinear() bool
+	LinearToken() (string, error)
 }
 
 // Browser opens URLs in the user's browser.

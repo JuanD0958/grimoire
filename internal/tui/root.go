@@ -118,6 +118,9 @@ const (
 	modalProjects
 	modalReject
 	modalFinish
+	modalLinearForm
+	modalImportLinear
+	modalSource
 )
 
 type focus int
@@ -484,6 +487,8 @@ func (m *Model) updateInputs(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.plan.note, cmd = m.plan.note.Update(msg)
 	case m.modal == modalJiraForm:
 		m.set.inputs[m.set.focus], cmd = m.set.inputs[m.set.focus].Update(msg)
+	case m.modal == modalLinearForm:
+		m.set.lin[m.set.linFocus], cmd = m.set.lin[m.set.linFocus].Update(msg)
 	case m.filtering:
 		m.filter, cmd = m.filter.Update(msg)
 	case m.screen == screenOnboarding && m.reg.step == regPath:

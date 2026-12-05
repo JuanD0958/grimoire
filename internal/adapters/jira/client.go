@@ -25,8 +25,6 @@ type Factory struct {
 	HTTP *http.Client // nil → default with timeout
 }
 
-var _ ports.TrackerFactory = Factory{}
-
 // Jira implements ports.TrackerFactory.
 func (f Factory) Jira(cfg integration.Jira, token string) ports.Tracker {
 	hc := f.HTTP

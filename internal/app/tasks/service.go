@@ -27,6 +27,7 @@ type Deps struct {
 	Git       ports.Git
 	Worktrees ports.Worktrees
 	Changes   ports.Changes
+	CodeHost  ports.CodeHost // nil = no pull request status
 	Projects  ports.EnvironmentStore
 	Tasks     ports.TaskStore
 	Sessions  ports.SessionStore

@@ -48,7 +48,7 @@ The **environment switcher** (`e`) is a modal list of registered environments pl
 | Terminal | The live PTY. The primary view. |
 | Plan | Workflow stages with states, artifact status, approve/reject actions, and a rendered artifact viewer (`research.md`, `plan.md`, …) |
 | Context | Task (branch, base, worktree, task folder, workflow, files), memory files offered to Claude, the last launch command one flag per line (argv, cwd, `GRIMOIRE_*` env from `launch.json`), then the rendered `ticket.md` |
-| Changes | Push/merge state of the branch, uncommitted files (`git status`, untracked included), and the diff against the merge-base with the base branch (committed + uncommitted; capped at 4000 lines). Read-only. Refreshes on `r` and when the agent stops |
+| Changes | Push/merge state of the branch; the branch's pull request (GitHub via `gh`: state, review decision, CI checks with failing names, unresolved review threads, link; read-only); uncommitted files (`git status`, untracked included), and the diff against the merge-base with the base branch (committed + uncommitted; capped at 4000 lines). Read-only. Refreshes on `r` and when the agent stops |
 | Activity | Timeline of hook events (prompts, tool uses, stops, notifications) merged with Grimoire actions from `activity.jsonl` (`✦`: task created, session started/resumed/ended, stage transitions, approvals, finish). Newest at the bottom; refreshes live |
 
 Context, Changes and Activity show the attached session's task, or the selected Tickets-tab row's task. With the workspace focused: `j/k` scroll, `pgdn/pgup`, `g/G` top/bottom, `r` refresh.
