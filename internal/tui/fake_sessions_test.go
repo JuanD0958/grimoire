@@ -2,6 +2,7 @@ package tui_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -30,6 +31,8 @@ type fakeSessions struct {
 	size       ports.Size
 	notices    chan sessions.Notice
 	finished   []tasks.FinishOptions
+	wheels     []string
+	scroll     ports.ScrollState
 }
 
 func newFakeSessions() *fakeSessions {
@@ -111,6 +114,14 @@ func (f *fakeSessions) Terminate(id string) error {
 	return nil
 }
 func (f *fakeSessions) Dismiss(string) {}
+func (f *fakeSessions) SendWheel(_ string, x, y int, up bool) {
+	f.mu.Lock()
+	f.wheels = append(f.wheels, fmt.Sprintf("%d,%d,%v", x, y, up))
+	f.mu.Unlock()
+}
+func (f *fakeSessions) RenderScrolled(_ string, off int) (string, bool) {
+	return fmt.Sprintf("SCROLLED %d", off), true
+}
 func (f *fakeSessions) Timeline(_ context.Context, _ environment.Environment, key string, _ int) ([]sessions.TimelineEntry, error) {
 	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.Local)
 	return []sessions.TimelineEntry{
@@ -144,7 +155,10 @@ func (f *fakeSessions) Paste(_ string, text string) {
 }
 func (f *fakeSessions) SetVisible(string) {}
 func (f *fakeSessions) Render(id string, force bool) (sessions.Frame, bool) {
-	return sessions.Frame{Content: "fake pty for " + id[:8] + "\n$ ", Cursor: ports.Cursor{X: 2, Y: 1, Visible: true}}, true
+	f.mu.Lock()
+	st := f.scroll
+	f.mu.Unlock()
+	return sessions.Frame{Content: "fake pty for " + id[:8] + "\n$ ", Cursor: ports.Cursor{X: 2, Y: 1, Visible: true}, Scroll: st}, true
 }
 
 func (f *fakeSessions) typed() string {

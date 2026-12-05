@@ -74,6 +74,7 @@ ui:
   theme: dark            # dark | light | auto
   prefix_key: "ctrl+]"
   fps: 30
+  mouse: true           # forward the wheel to sessions (false = never capture the mouse)
 sessions:
   worktree_root: ~/.grimoire/worktrees
   terminate_timeout: 5s

@@ -23,6 +23,9 @@ type UISettings struct {
 	Theme     string `yaml:"theme"`
 	PrefixKey string `yaml:"prefix_key"`
 	FPS       int    `yaml:"fps"`
+	// Mouse passes wheel scrolling to sessions (terminal text selection then
+	// needs Option/Shift-drag while a session captures the mouse).
+	Mouse bool `yaml:"mouse"`
 }
 
 // SessionSettings configures session hosting.
@@ -64,7 +67,7 @@ func (d *Duration) UnmarshalYAML(unmarshal func(any) error) error {
 func Defaults(runtimeName string, runtimeBlock map[string]any) Settings {
 	s := Settings{
 		Version: SettingsVersion,
-		UI:      UISettings{Theme: "dark", PrefixKey: "ctrl+]", FPS: 30},
+		UI:      UISettings{Theme: "dark", PrefixKey: "ctrl+]", FPS: 30, Mouse: true},
 		Sessions: SessionSettings{
 			WorktreeRoot:     "~/.grimoire/worktrees",
 			TerminateTimeout: Duration{5 * time.Second},

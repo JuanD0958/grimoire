@@ -103,7 +103,22 @@ type Terminal interface {
 	InSyncFrame() bool
 	SendKey(Key)
 	Paste(text string)
+	// SendWheel sends a wheel event at cell (x, y); nothing is sent unless
+	// the program enabled mouse reporting.
+	SendWheel(x, y int, up bool)
+	// Scroll reports what scrolling the program supports.
+	Scroll() ScrollState
+	// RenderScrolled renders the screen moved up by offset lines of
+	// main-screen scrollback (offset 0 = Render()).
+	RenderScrolled(offset int) string
 	Close() error
+}
+
+// ScrollState says how a session can be scrolled.
+type ScrollState struct {
+	Mouse      bool // the program enabled mouse reporting (it scrolls itself)
+	AltScreen  bool // the program draws on the alternate screen (no scrollback)
+	Scrollback int  // main-screen lines scrolled off the top
 }
 
 // TerminalFactory creates emulators.

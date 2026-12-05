@@ -55,3 +55,43 @@ func TestOSCFilter(t *testing.T) {
 		t.Errorf("titles %q", titles)
 	}
 }
+
+func TestScrollbackAndMouse(t *testing.T) {
+	term := Factory{}.NewTerminal(ports.Size{Cols: 20, Rows: 3})
+	defer term.Close()
+	for i := 1; i <= 6; i++ {
+		_, _ = term.Write([]byte("line" + string(rune('0'+i)) + "\r\n"))
+	}
+	st := term.Scroll()
+	if st.Mouse || st.AltScreen || st.Scrollback != 4 {
+		t.Fatalf("state %+v", st)
+	}
+	got := strings.Fields(ansi.Strip(term.RenderScrolled(2)))
+	if strings.Join(got, ",") != "line3,line4,line5" {
+		t.Errorf("scrolled 2: %v", got)
+	}
+	if got := strings.Fields(ansi.Strip(term.RenderScrolled(99))); got[0] != "line1" {
+		t.Errorf("clamped: %v", got)
+	}
+	// No mouse mode: wheel sends nothing.
+	term.SendWheel(1, 1, true)
+	// Alt screen + SGR mouse: the wheel is encoded for the program.
+	_, _ = term.Write([]byte("\x1b[?1049h\x1b[?1000h\x1b[?1006h"))
+	if st := term.Scroll(); !st.Mouse || !st.AltScreen {
+		t.Fatalf("state %+v", st)
+	}
+	done := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 64)
+		n, _ := term.Responses().Read(buf)
+		done <- string(buf[:n])
+	}()
+	term.SendWheel(4, 2, true)
+	if got := <-done; got != "\x1b[<64;5;3M" {
+		t.Errorf("wheel %q", got)
+	}
+	_, _ = term.Write([]byte("\x1b[?1000l\x1b[?1049l"))
+	if st := term.Scroll(); st.Mouse || st.AltScreen {
+		t.Errorf("after reset %+v", st)
+	}
+}

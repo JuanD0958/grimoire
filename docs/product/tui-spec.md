@@ -97,6 +97,7 @@ The TUI hosts a live interactive program, so keys have to be routed without ambi
 | `/` | Filter the current list |
 | `R` | Refresh tickets |
 | `x` | Terminate the focused session (confirm) |
+| wheel · `pgup/pgdn` · `shift+pgup/pgdn` | Scroll the Terminal tab. The wheel is forwarded to sessions that enabled mouse reporting (Claude Code scrolls its own full-screen UI; PgUp/PgDn, i.e. fn+↑/↓, work the same way). For programs drawing on the main screen, the wheel and `shift+pgup/pgdn` scroll Grimoire's scrollback ("↑ N lines up · esc returns"). The mouse is captured only while it's useful; then text selection needs ⌥/⇧-drag, which the status bar shows. `ui.mouse: false` turns capture off ([Q-03](../open-questions.md)) |
 | `d` | Finish the selected/attached task (J5): mark done, optionally remove the clean worktree, then optionally delete the branch, each with its own confirmation |
 | `?` | Help overlay with all bindings (scrolls with `j/k` when the terminal is short; shows the log file path) |
 | `Esc` | Close modal or panel, go back |

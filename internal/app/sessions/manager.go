@@ -667,6 +667,7 @@ type Frame struct {
 	Content string
 	Cursor  ports.Cursor
 	Title   string
+	Scroll  ports.ScrollState
 }
 
 // Render returns the screen of id if it changed since the last call (or
@@ -680,7 +681,25 @@ func (m *Manager) Render(id string, force bool) (Frame, bool) {
 		return Frame{}, false
 	}
 	l.dirty.Store(false)
-	return Frame{Content: l.term.Render(), Cursor: l.term.Cursor(), Title: l.term.Title()}, true
+	return Frame{Content: l.term.Render(), Cursor: l.term.Cursor(), Title: l.term.Title(), Scroll: l.term.Scroll()}, true
+}
+
+// RenderScrolled renders a session moved up by offset scrollback lines
+// (programs that don't scroll themselves).
+func (m *Manager) RenderScrolled(id string, offset int) (string, bool) {
+	l, ok := m.get(id)
+	if !ok {
+		return "", false
+	}
+	return l.term.RenderScrolled(offset), true
+}
+
+// SendWheel forwards a wheel event at pane cell (x, y) to a running session
+// that enabled mouse reporting.
+func (m *Manager) SendWheel(id string, x, y int, up bool) {
+	if l, ok := m.get(id); ok && !l.ended.Load() {
+		l.term.SendWheel(x, y, up)
+	}
 }
 
 // Dirty reports whether id has unrendered output.

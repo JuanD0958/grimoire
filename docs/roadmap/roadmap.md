@@ -124,6 +124,7 @@ Notes from M5:
 - The session's launch (`argv`, cwd, `GRIMOIRE_*` env only) is saved as `runtime/sessions/<id>/launch.json` for the Context tab. Grimoire actions go to `tasks/<KEY>/activity.jsonl`.
 - Memory files (`.grimoire/memory/*.md`) are now listed in the appended system prompt, as claude-adapter.md specifies.
 - The Changes diff is against the merge-base with the base, or with `<x>` when the base `origin/<x>` doesn't exist (a repo without a remote). Untracked files are listed but aren't in the diff.
+- **Scrolling (user report):** Claude Code draws a full-screen UI on the alternate screen, so the emulator has no scrollback; Claude scrolls itself on PgUp/PgDn and wheel events. Grimoire passed keys through but not the mouse, and terminals turned the trackpad into ↑/↓, which stepped through Claude's prompt history. The wheel is now forwarded when the session enabled mouse reporting; for main-screen programs Grimoire shows its own scrollback (Q-03 revised). Verified with real Claude: wheel over the pane scrolled a 150-line answer back to line 114.
 - Deleting a branch uses `git branch -D` only after the user confirms losing unmerged and unpushed commits. Removing a worktree never forces.
 
 ## M6 — Linear & GitHub

@@ -63,6 +63,8 @@ type Sessions interface {
 	Resize(size ports.Size)
 	SendKey(id string, k ports.Key)
 	Paste(id, text string)
+	SendWheel(id string, x, y int, up bool)
+	RenderScrolled(id string, offset int) (string, bool)
 	SetVisible(id string)
 	Render(id string, force bool) (sessions.Frame, bool)
 }
@@ -81,8 +83,13 @@ type Options struct {
 	Cwd          string
 	Version      string
 	LogPath      string // shown in the help overlay
-	PrefixKey    string // e.g. "ctrl+]"
-	FPS          int
+	// Mouse captures the wheel for sessions (settings ui.mouse).
+	Mouse bool
+	// SelectModifier is the key that bypasses mouse capture for text
+	// selection in the user's terminal, e.g. "⌥" or "⇧".
+	SelectModifier string
+	PrefixKey      string // e.g. "ctrl+]"
+	FPS            int
 }
 
 type screen int
@@ -217,6 +224,7 @@ type Model struct {
 	notice     string
 	noticeErr  bool
 	helpScroll int
+	scroll     scrollView
 }
 
 // New returns the root model.
@@ -454,6 +462,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
+
+	case tea.MouseWheelMsg:
+		return m, m.onWheel(msg)
+
+	case tea.MouseClickMsg, tea.MouseReleaseMsg, tea.MouseMotionMsg:
+		return m, nil // only the wheel is used (Q-03)
 	}
 	return m.updateInputs(msg)
 }
@@ -531,6 +545,7 @@ func (m *Model) refreshUnseen() {
 // attach makes id the visible session.
 func (m *Model) attach(id string) {
 	m.current = id
+	m.scroll = scrollView{}
 	m.workspaceTab = 0
 	m.opts.Sessions.SetVisible(id)
 	m.refreshLive()
@@ -544,6 +559,7 @@ func (m *Model) renderFrame(force bool) {
 	if f, ok := m.opts.Sessions.Render(m.current, force); ok {
 		m.frame = f
 		m.lastFrameAt = time.Now()
+		m.anchorScroll()
 	}
 }
 

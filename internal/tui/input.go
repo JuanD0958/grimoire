@@ -479,6 +479,23 @@ func (m *Model) onTermKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	// Grimoire's scrollback (programs that don't scroll themselves).
+	if st := m.frame.Scroll; !st.AltScreen && !st.Mouse {
+		switch k {
+		case "shift+pgup":
+			m.scrollBy(max(m.paneSize.Rows-2, 1))
+			return m, nil
+		case "shift+pgdown":
+			m.scrollBy(-max(m.paneSize.Rows-2, 1))
+			return m, nil
+		}
+	}
+	if m.scroll.off > 0 {
+		m.scroll = scrollView{} // any key returns to the live screen
+		if k == "esc" {
+			return m, nil
+		}
+	}
 	m.opts.Sessions.SendKey(m.current, toPortsKey(msg))
 	return m, nil
 }

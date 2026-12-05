@@ -44,5 +44,13 @@ var TERM = []Binding{
 	{"prefix", "send the prefix key itself", true},
 }
 
+// Scroll explains scrolling and selection in the Terminal tab.
+var Scroll = []Binding{
+	{"wheel", "scroll the session (full-screen agents scroll themselves)", true},
+	{"pgup/pgdn", "scroll inside the session (fn+↑/↓ on a Mac laptop)", true},
+	{"shift+pgup/dn", "Grimoire scrollback, for programs that don't scroll (esc returns)", true},
+	{"⌥/⇧-drag", "select text while a session captures the mouse (settings ui.mouse: false turns capture off)", true},
+}
+
 // StatusHints is the short hint list in the status bar (NAV).
 const StatusHints = "↑↓ move · ⏎ open · t terminal · f next stage · d finish · w sessions · ? help · q quit"

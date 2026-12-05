@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -161,19 +162,21 @@ func runTUI() error {
 	}, worktreeRoot)
 
 	m := tui.New(tui.Options{
-		Envs:         envSvc,
-		Onboarding:   onboarding.New(g, rt),
-		Sessions:     mgr,
-		Tasks:        taskSvc,
-		Tickets:      ticketSvc,
-		Integrations: integSvc,
-		Workflows:    wfSvc,
-		SkillPreview: claude.SkillMarkdown,
-		Cwd:          cwd,
-		Version:      buildinfo.Short(),
-		LogPath:      home.LogPath(),
-		PrefixKey:    settings.UI.PrefixKey,
-		FPS:          settings.UI.FPS,
+		Envs:           envSvc,
+		Onboarding:     onboarding.New(g, rt),
+		Sessions:       mgr,
+		Tasks:          taskSvc,
+		Tickets:        ticketSvc,
+		Integrations:   integSvc,
+		Workflows:      wfSvc,
+		SkillPreview:   claude.SkillMarkdown,
+		Cwd:            cwd,
+		Version:        buildinfo.Short(),
+		LogPath:        home.LogPath(),
+		Mouse:          settings.UI.Mouse,
+		SelectModifier: selectModifier(os.Getenv("TERM_PROGRAM"), os.Getenv("TERM")),
+		PrefixKey:      settings.UI.PrefixKey,
+		FPS:            settings.UI.FPS,
 	})
 	_, err = tea.NewProgram(m, tea.WithFPS(max(settings.UI.FPS, 30))).Run()
 	log.Info("exit", "err", err)
@@ -266,4 +269,17 @@ func currentUser() string {
 		return u.Username
 	}
 	return os.Getenv("USER")
+}
+
+// selectModifier is the key that bypasses mouse capture for text selection
+// in the user's terminal ("" when unknown).
+func selectModifier(termProgram, term string) string {
+	switch {
+	case termProgram == "iTerm.app":
+		return "⌥"
+	case termProgram == "ghostty", termProgram == "WezTerm",
+		strings.Contains(term, "kitty"), strings.Contains(term, "alacritty"):
+		return "⇧"
+	}
+	return ""
 }
