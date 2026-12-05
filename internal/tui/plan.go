@@ -509,6 +509,11 @@ func (m *Model) planLines(w, h int) []string {
 	}
 	lines = append(lines, fitRows(art, max(rest, 0))...)
 	hints := "j/k stage · a approve · r reject · s skip · f run next · pgdn scroll"
+	if open := workflow.OpenEvidence(v.Evidence); len(open) > 0 {
+		if st, ok := m.planStage(); ok && v.State.State(st.ID).State == workflow.AwaitingApproval {
+			hints = fmt.Sprintf("%d evidence request(s) still open · approving now skips them · a approve · r reject · f run next", len(open))
+		}
+	}
 	return append(lines, theme.Info.Render(hints))
 }
 

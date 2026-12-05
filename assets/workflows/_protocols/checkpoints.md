@@ -21,3 +21,5 @@ Also stop at an unplanned checkpoint when:
 - the scope looks wrong (much bigger or different than the ticket says).
 
 Don't ask questions you can answer yourself by reading the code, tests, git history or the task folder.
+
+**Stay in this stage.** When the stage's work is done, give its final summary, name the next step for the developer (for example "next: `/grimoire:plan`, or `f` in Grimoire"), and stop. Never start the next stage yourself, even if the developer's answer sounds like "continue": continue *this* stage. Moving between stages is always the developer's decision.

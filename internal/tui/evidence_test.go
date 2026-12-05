@@ -20,6 +20,16 @@ func TestWaitingForYou(t *testing.T) {
 	tm.Type("jj") // LOCAL-1
 	tm.Type("P")
 	waitAll(t, tm, "Waiting for you (1)", "E2")
+	wf.mu.Lock()
+	st := wf.st("LOCAL-1")
+	st.OnSkillPrompt(wf.eff, "research")
+	st.OnArtifact(wf.eff, "research.md", "a")
+	st.OnSkillPrompt(wf.eff, "plan")
+	st.OnArtifact(wf.eff, "plan.md", "b")
+	wf.mu.Unlock()
+	tm.Type("P") // reload the Plan tab
+	tm.Type("j") // select Planning (awaiting approval)
+	waitAll(t, tm, "approving now skips them")
 	frame := finalFrame(t, tm)
 	assertFrame(t, frame, 140, 44)
 }
