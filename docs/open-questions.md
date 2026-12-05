@@ -4,8 +4,8 @@ Don't silently resolve these. Answer each one here, and link an ADR if the answe
 
 | ID | Question | Needed by | Default / leaning | Status |
 |---|---|---|---|---|
-| Q-01 | Which Go VT emulator (`charmbracelet/x/vt` vs `hinshun/vt10x` vs fork)? | M0 | `x/vt` is deprecated → `charm.land/cvt` v1.0.0 + small patches (M0-report) | Leaning cvt; final after interactive Spike A |
-| Q-02 | Default prefix key that doesn't collide with Claude Code or common terminals | M0 | `Ctrl+]` | Open |
+| Q-01 | Which Go VT emulator (`charmbracelet/x/vt` vs `hinshun/vt10x` vs fork)? | M0 | `x/vt` is deprecated → `charm.land/cvt` v1.0.0 + small patches (M0-report) | **Answered 2026-12-04 (M0):** `charm.land/cvt` with small patches |
+| Q-02 | Default prefix key that doesn't collide with Claude Code or common terminals | M0 | `Ctrl+]` | **Answered 2026-12-04 (M0):** `Ctrl+]` |
 | Q-03 | Forward mouse events to the PTY (Claude Code mouse support) or keep mouse for Grimoire UI? | M2 | Not forwarded in MVP | Open |
 | Q-04 | Allow >1 live session per task (e.g. a second "reviewer" session read-only)? | M2 | No, 1 per task | Open |
 | Q-05 | Second Grimoire instance: exit, or read-only mode? | M1 | Exit with message | **Answered 2026-12-04:** exit with a message naming the lock-holder PID; take over stale locks |

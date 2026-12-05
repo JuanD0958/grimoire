@@ -1,6 +1,6 @@
 # ADR-0011: NAV/TERM input modes with a configurable prefix key
 
-- **Status:** Proposed (validate default key in M0)
+- **Status:** Accepted (default `Ctrl+]` validated in M0)
 - **Date:** 2026-12-04
 
 ## Context

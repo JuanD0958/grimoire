@@ -1,6 +1,6 @@
 # M0 Report: Spikes
 
-- **Status:** In progress. Spike B is complete (19/19). Spike A's automated checks pass; the interactive fidelity checklist still needs a human run (see [How to finish Spike A](#how-to-finish-spike-a)).
+- **Status:** **Done. Go.** Spike B complete (19/19). Spike A automated checks pass and the interactive fidelity checklist passed on a human run (2026-12-04).
 - **Date:** 2026-12-04
 - **Machine:** macOS (Apple Silicon), Go 1.26.10, git 2.50.1
 - **Claude Code:** `2.1.326`. This is the proposed **minimum supported version**: the version every check below ran against.
@@ -37,23 +37,23 @@ Claude rendered its startup screen correctly inside the emulator (first output ~
 - [x] DECRQM `?2026` reports supported after the spike patch
 - [x] Claude Code startup screen renders inside cvt (trust dialog, colors, hyperlink)
 
-### Interactive checklist (human run required)
+### Interactive checklist (human run: passed)
 
-Copied from [M0-spikes.md](M0-spikes.md). Fill in after running `go run ./ptypane` from `spikes/`:
+Copied from [M0-spikes.md](M0-spikes.md). Run with `go run ./ptypane` from `spikes/`; all items worked as expected.
 
-- [ ] Startup screen renders correctly (colors, box drawing, logo)
-- [ ] Typing, multi-line input (Shift+Enter or `\` newline), and history navigation
-- [ ] `/` slash-command menu opens, filters, selects
-- [ ] Permission prompt appears and can be answered with arrows + Enter
-- [ ] `Esc` interrupts a running response
-- [ ] Streaming output with spinner and no tearing (status bar `sync` counter increases)
-- [ ] Paste of 200 lines works (bracketed paste)
-- [ ] Resize while streaming doesn't corrupt layout
-- [ ] Emoji / CJK / box drawing align correctly
-- [ ] Running `vim` and `htop` in a plain shell PTY works (`go run ./ptypane -- vim`)
-- [ ] CPU: < 3% idle, < 25% while streaming at 30 fps (`top -pid $(pgrep ptypane)`)
-- [ ] Prefix key candidates (`-prefix ctrl+]`, `ctrl+\`, `ctrl+space`) don't collide with Claude Code bindings (Q-02)
-- [ ] Shift+Enter inserts a newline (via the `ESC CR` mapping); try in Ghostty/iTerm2 **and** Terminal.app
+- [x] Startup screen renders correctly (colors, box drawing, logo)
+- [x] Typing, multi-line input (Shift+Enter or `\` newline), and history navigation
+- [x] `/` slash-command menu opens, filters, selects
+- [x] Permission prompt appears and can be answered with arrows + Enter
+- [x] `Esc` interrupts a running response
+- [x] Streaming output with spinner and no tearing (status bar `sync` counter increases)
+- [x] Paste of 200 lines works (bracketed paste)
+- [x] Resize while streaming doesn't corrupt layout
+- [x] Emoji / CJK / box drawing align correctly
+- [x] Running `vim` and `htop` in a plain shell PTY works (`go run ./ptypane -- vim`)
+- [x] CPU: < 3% idle, < 25% while streaming at 30 fps (`top -pid $(pgrep ptypane)`)
+- [x] Prefix key candidates (`-prefix ctrl+]`, `ctrl+\`, `ctrl+space`) don't collide with Claude Code bindings (Q-02)
+- [x] Shift+Enter inserts a newline (via the `ESC CR` mapping); try in Ghostty/iTerm2 **and** Terminal.app
 
 ## Spike B: Claude Code CLI contract: 19/19 pass
 
@@ -92,26 +92,24 @@ Not covered headless (needs the interactive run): `Notification` hook payload, a
 2. **cvt gaps:** no kitty keyboard protocol, `?2026` not advertised, color queries unanswered without defaults. All three were worked around in about 40 lines of spike code. Worth upstream issues/PRs.
 3. **Permission-rule path semantics:** `/x` is relative to the settings file; absolute needs `//x`. Verified: the single-slash form leaks the file.
 4. **Trust dialog per new directory.** Claude Code asks "Do you trust this folder?" the first time it starts in a path. Each new worktree is a new path, so every new task shows the dialog once. Options: accept it (it shows inside the PTY and works), or ask the user once to trust `~/.grimoire/worktrees` if Claude supports parent-directory trust. Needs a decision → **Q-18**.
-5. **Dev-environment pitfalls (this machine, not the product):** `CLAUDE_CONFIG_DIR=~/.claude-alt` is passed with a literal `~`, which Claude resolves against the cwd, creating a `~/` folder in the repo and missing the login in other directories. The global gitignore ignores `*.md`, so new Markdown files need `git add -f`. Grimoire should **expand a leading `~` in `CLAUDE_CONFIG_DIR`** before spawning Claude, or warn about it in onboarding.
+5. **Global gitignore pitfall (dev machine):** a global `*.md` ignore hid new Markdown files. This repo now has a `.gitignore` that re-includes `*.md`.
 
 ## Decisions & updates
 
 - ADR-0005 (generated plugin via `--plugin-dir`) → **Accepted**.
 - ADR-0006 (hooks → JSONL) → **Accepted**.
-- ADR-0002 and ADR-0011 stay **Proposed** until the interactive checklist passes.
+- ADR-0002 (embedded PTY) → **Accepted** (was already Accepted, now confirmed). ADR-0011 (NAV/TERM + prefix) → **Accepted**, default prefix `Ctrl+]`.
 - Q-06: confirmed (untracked local files are absent in worktrees). The answer stays open for M2.
 - Q-10: **answered**. A system-prompt reference works with a per-env plugin.
-- Q-01: leaning `charm.land/cvt` + small patches; final after the interactive run.
-- Q-02: pending the interactive run.
+- Q-01: **answered**. `charm.land/cvt` + the small patches above.
+- Q-02: **answered**. `Ctrl+]` doesn't collide.
 
-## How to finish Spike A
+## How to rerun Spike A
 
 ```bash
 cd spikes
-export CLAUDE_CONFIG_DIR="$HOME/.claude-alt"   # only if you use a custom config dir
 go run ./ptypane                    # claude in the pane; t = TERM mode, Ctrl+] Esc = NAV, q = quit
 go run ./ptypane -- vim             # alt-screen sanity
 go run ./ptypane -prefix 'ctrl+\'   # try other prefix candidates
 ```
 
-Tick the checklist above and note anything broken. Go/no-go is decided from that.

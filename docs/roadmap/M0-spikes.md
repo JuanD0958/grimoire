@@ -1,5 +1,7 @@
 # M0 — Spikes (de-risk before building)
 
+> **Status: Done (Go), 2026-12-04.** Results in [M0-report.md](M0-report.md).
+
 **Goal:** prove, with throwaway code in `spikes/`, that the two load-bearing assumptions hold:
 
 1. Real Claude Code can be hosted inside a Bubble Tea pane with full fidelity.

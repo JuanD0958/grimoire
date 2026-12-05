@@ -16,8 +16,6 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 export SPIKE_OUT="$OUT/hookout"
 
-# A literal "~" in CLAUDE_CONFIG_DIR is resolved against the cwd by Claude Code.
-case "${CLAUDE_CONFIG_DIR:-}" in "~"*) export CLAUDE_CONFIG_DIR="$HOME${CLAUDE_CONFIG_DIR#\~}";; esac
 
 RESULTS="$OUT/results.md"
 pass=0; fail=0
@@ -95,7 +93,7 @@ S1=$(uuid)
 claude_p --session-id "$S1" "Remember the number 4817 for later. Reply only OK." >/dev/null
 r=$(claude_p --resume "$S1" "What number did I ask you to remember? Reply with only the number.")
 echo "$r" | grep -q 4817; check "B1 --session-id then --resume restores conversation" $? "reply: $(echo "$r" | tr '\n' ' ' | cut -c1-80)"
-ls "$CLAUDE_CONFIG_DIR"/projects/*/"$S1".jsonl >/dev/null 2>&1 || ls ~/.claude/projects/*/"$S1".jsonl >/dev/null 2>&1
+ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$S1".jsonl >/dev/null 2>&1
 check "B1b transcript file is named after our --session-id" $? "projects/*/$S1.jsonl"
 
 echo "== B2 plugin + add-dir + system-prompt reference + hooks"
