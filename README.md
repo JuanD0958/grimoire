@@ -1,0 +1,125 @@
+# ✦ Grimoire
+
+**A terminal command center for AI-assisted software development.**
+
+Grimoire is a TUI (terminal app) that turns tickets into finished work with [Claude Code](https://code.claude.com). Pick a Jira or Linear ticket and Grimoire does three things:
+- creates an isolated git worktree and branch for it;
+- opens a real Claude Code session inside the app;
+- walks that session through a spec-driven workflow with human checkpoints: context → spec or root cause → plan → implementation → verification → review.
+
+You stay in control of every decision. Grimoire keeps track of where each ticket is.
+
+```text
+╭ Tickets  Sessions  Workflows  Plugins  Settings ╮╭ ESM-123 · Add retry policy                  ● working ╮
+│▌● ESM-123 Add retry policy                      ││ Terminal  Plan  Context  Changes  Activity          │
+│    In Progress · High · api                     ││─────────────────────────────────────────────────────│
+│ ◆ ESM-130 Fix pagination bug                    ││  (a real, fully interactive Claude Code session)    │
+│    waiting for you: E1 Count affected orders    ││                                                     │
+│ ✓ LOCAL-1 Add greeting                          ││                                                     │
+╰─────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+ NAV  ↑↓ move · ⏎ open · t terminal · f next stage · d finish · w sessions · ? help · q quit
+```
+
+> **Status:** MVP milestones M0–M7 are built and tested locally (macOS). See the [roadmap](docs/roadmap/roadmap.md).
+
+---
+
+## What you can do
+
+| | |
+|---|---|
+| **Work from your tickets** | Assigned Jira Cloud or Linear tickets appear in the Tickets tab. `ticket.md` gives the agent the description, the latest comments, linked issues and linked pages (for example Confluence). Manual `LOCAL-n` tasks work offline. |
+| **One worktree per ticket** | Each task gets its own git worktree and a branch named from the ticket type (`feat/`, `fix/`, `task/`), so several tickets can be in progress side by side. |
+| **Real Claude Code, embedded** | Sessions run in real terminals inside Grimoire: permission prompts, the `/` menu, paste, and wheel scrolling all work. Switch between sessions without losing anything. Quit and later resume with the full conversation. |
+| **Spec-driven, human-in-the-loop workflows** | Every stage is a `/grimoire:<stage>` skill. The agent stops at checkpoints to ask you, requests data it can't reach (an exact read-only DB query or log search) and waits for your result, and needs your approval before planning and before implementing. |
+| **Two tracks, picked by ticket type** | **Bugs** go through root-cause analysis: reproduce, hypotheses, evidence, then a test-first fix. **Features** get an OpenSpec-style spec: requirements, WHEN/THEN scenarios, edge cases, data-model impact. **Spikes** get an investigation and a report. |
+| **See everything** | Plan (stage states, artifacts, approve/reject), Context (ticket, files, the exact launch command), Changes (diff against base, PR status and CI checks via `gh`), Activity (timeline of prompts, tools and decisions). |
+| **Customize workflows** | Workflows are YAML + Markdown. Override any stage per repository (`<repo>/.grimoire/workflows/`) without touching the global ones, and see what changed in the effective view. |
+| **Plugin recommendations** | Grimoire scans the repo (languages, frameworks, infra, CI, ticket tracker) and recommends official Claude Code plugins, each with its reasons. It inspects hooks and MCP servers without running them, and installs only after your explicit approval. |
+| **Finish cleanly** | `d` marks a task done, stops its session, removes the worktree only if it's clean, and deletes the branch only after warning you about unpushed commits. Artifacts are always kept. |
+| **Local and private** | Everything is plain YAML/Markdown on disk, with no database and no cloud. Tokens live only in `~/.grimoire/secrets.yaml` (mode 0600), and Claude is denied access to it. |
+
+---
+
+## Requirements
+
+- macOS (first target), a terminal of at least 60×20 (120×36 recommended)
+- [Claude Code](https://code.claude.com) **≥ 2.1.326**, logged in
+- `git` ≥ 2.40
+- Go (the version in `go.mod`) to build from source
+- Optional: a Jira Cloud API token or a Linear API key; [`gh`](https://cli.github.com) logged in, for pull request status
+
+## Install
+
+```sh
+git clone https://github.com/JuanD0958/grimoire.git
+cd grimoire
+make build          # → bin/grimoire
+```
+
+Put `bin/grimoire` on your `PATH`, or run it with `make run`.
+
+## Quick start
+
+```sh
+cd ~/code/your-repo
+grimoire
+```
+
+1. **Register the repository.** On the first run Grimoire offers to register the current repo. It creates `<repo>/.grimoire/` and, with your approval, adds it to `.git/info/exclude`. Your `.gitignore` is never touched.
+2. **Connect a tracker** (optional). Press `5` (Settings), then **Add Jira** or **Add Linear**, or **Import from old config**. Grimoire tests the token before saving it. Then pick the projects or teams for this repo.
+3. **Start a ticket.** Press `1` (Tickets), select a ticket, and press `⏎`. The start dialog checks the repo, the worktree, Claude Code and the workflow. Press `w` to change the suggested workflow, then `⏎` to create the worktree and start Claude.
+4. **Run the workflow** inside Claude:
+   ```text
+   /grimoire:context        # always first: gathers the full ticket context, then asks you
+   ```
+   Next, either type the next `/grimoire:` command (the `/` menu lists them) or press `Ctrl+]` `Esc` then `f`, and Grimoire types the next stage for you.
+5. **Answer checkpoints and evidence requests** in the terminal. **Approve** a spec, root cause or plan in the Plan tab (`Ctrl+]` `P`, then `a`).
+6. **Finish** with `d`.
+
+### Workflow commands
+
+| Track (chosen from the ticket type) | Commands, in order |
+|---|---|
+| **Feature** (Story, Task, …) | `context` → `spec` ✋ → `plan` ✋ → `implement-plan` → `verify` → `review` → `address-feedback` |
+| **Bug** | `context` → `root-cause` ✋ → `plan` ✋ → `fix` (test first) → `verify` → `review` |
+| **Investigation** (Spike, …) | `context` → `investigate` → `report` ✋ |
+
+Each command is `/grimoire:<name>`; ✋ marks a stage that needs your approval. The mapping from ticket type to workflow is configurable in `<repo>/.grimoire/project.yaml` (`workflows_by_type`).
+
+### Keys
+
+| Key | Action |
+|---|---|
+| `Ctrl+]` | Prefix key. In a Claude session (TERM mode), `Ctrl+]` then `Esc` returns to NAV mode; `n`/`p` switch sessions; `P C D A` open the Plan, Context, Changes and Activity tabs; `z` zooms |
+| `1`–`5` | Tickets · Sessions · Workflows · Plugins · Settings |
+| `⏎` / `t` | Open or resume a session / focus the terminal |
+| `f` | Run the next workflow stage |
+| `a` `r` `s` | Approve / reject (with a note) / skip a stage, in the Plan tab |
+| `d` | Finish a task |
+| `n` | New manual task |
+| `U` | Update a built-in workflow (Workflows tab) |
+| `?` | All key bindings |
+
+## Where things live
+
+```text
+~/.grimoire/                       # global: settings, secrets (0600), workflows, worktrees, logs
+<repo>/.grimoire/
+├── project.yaml                   # ticket source, branch naming, workflow per ticket type
+├── memory/                        # architecture / conventions / decisions notes offered to Claude
+├── workflows/                     # repo overrides (optional)
+└── tasks/<KEY>/                   # ticket.md, context.md, spec.md | rca.md, plan.md, evidence.md, …
+```
+
+`GRIMOIRE_HOME=/tmp/x grimoire` runs against a throwaway home.
+
+## Development
+
+```sh
+make test     # all tests, including architecture rules (layering, only adapters/claude knows Claude)
+make lint     # golangci-lint
+make golden   # regenerate TUI golden files after an intended layout change
+```
+
+Start with [`docs/README.md`](docs/README.md): product vision, architecture, ADRs, roadmap, and the [end-to-end acceptance script](docs/roadmap/e2e-script.md). Contributor and agent rules are in [`CLAUDE.md`](CLAUDE.md).
