@@ -1,0 +1,11 @@
+version: 1
+id: triage
+name: Triage
+skill: triage
+description: "Audit Definition of Ready, rule out false positives and misconfiguration, and issue a verdict."
+depends_on:
+  - { stage: context, requires: done }
+inputs: [ticket.md, context.md, evidence.md]
+outputs: [triage.md]
+approval: after
+optional: false

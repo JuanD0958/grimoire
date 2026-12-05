@@ -1,0 +1,8 @@
+version: 1
+id: ticket-triage
+name: Ticket Triage
+description: "Ticket triage and Definition-of-Ready gate: deep context + wiki → DoR audit and false-positive check → verdict (approval); no code changes"
+workflow_version: 1.0.0
+stages: [context, triage]
+protocols: [ticket-context, checkpoints, evidence]
+requires_capabilities: []
