@@ -101,6 +101,8 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.onImportLinearKey(k)
 	case modalSource:
 		return m.onSourceKey(k)
+	case modalPluginInstall:
+		return m.onInstallKey(k)
 	case modalTerminate:
 		switch k {
 		case "y", "enter":
@@ -149,6 +151,11 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return mm, cmd
 		}
 	}
+	if m.sidebarTab == tabPlugins && m.workspaceTab == tabTerminal {
+		if mm, cmd, handled := m.onPluginsKey(k); handled {
+			return mm, cmd
+		}
+	}
 	if m.sidebarTab == 4 {
 		switch k {
 		case "r", "d", "t":
@@ -185,6 +192,11 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case 2:
 			m.workspaceTab = 0
 			return m, m.wfListCmd()
+		case tabPlugins:
+			m.workspaceTab = 0
+			if !m.plug.loaded {
+				return m, m.pluginsTabCmd()
+			}
 		}
 	case "P", "C", "D", "A":
 		return m, m.showTab(map[string]int{"P": tabPlan, "C": tabContext, "D": tabChanges, "A": tabActivity}[k])
