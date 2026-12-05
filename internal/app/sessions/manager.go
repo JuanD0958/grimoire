@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -32,9 +33,11 @@ type Deps struct {
 	Events    ports.EventLog
 	// Workflows gives the task's effective workflow at launch (nil = no skills).
 	Workflows WorkflowProvider
-	Now       func() time.Time
-	NewID     func() string
-	Log       *slog.Logger
+	// Memory lists the environment's memory files (nil = none offered).
+	Memory MemorySource
+	Now    func() time.Time
+	NewID  func() string
+	Log    *slog.Logger
 }
 
 // WorkflowProvider resolves a task's effective workflow.
@@ -42,8 +45,36 @@ type WorkflowProvider interface {
 	Effective(ctx context.Context, env environment.Environment, key string) (*workflow.Effective, error)
 }
 
+// MemorySource lists an environment's memory files.
+type MemorySource interface {
+	MemoryFiles(repo string) ([]string, error)
+}
+
 // GatesFile is the runtime file the hook bridge reads to gate skills.
 const GatesFile = "gates.json"
+
+// LaunchFile records how a session was launched (Context tab transparency).
+const LaunchFile = "launch.json"
+
+// LaunchInfo is the content of LaunchFile. Env holds only GRIMOIRE_*
+// variables (never the inherited environment).
+type LaunchInfo struct {
+	At     time.Time `json:"at"`
+	Resume bool      `json:"resume"`
+	Argv   []string  `json:"argv"`
+	Dir    string    `json:"dir"`
+	Env    []string  `json:"env"`
+}
+
+func grimoireEnv(env []string) []string {
+	var out []string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "GRIMOIRE_") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
 
 // Gates is the content of GatesFile.
 type Gates struct {
@@ -263,6 +294,12 @@ func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task
 			wf = nil // still launch; skills just won't be available
 		}
 	}
+	var memory []string
+	if m.d.Memory != nil {
+		if memory, err = m.d.Memory.MemoryFiles(env.Path); err != nil {
+			m.d.Log.Warn("memory files", "env", env.ID, "err", err)
+		}
+	}
 	gates := Gates{TaskDir: taskDir, Gates: map[string]workflow.Gate{}}
 	if wf != nil {
 		gates.Gates = workflow.Gates(*wf)
@@ -278,6 +315,7 @@ func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task
 		Worktree: t.Worktree.Path, Branch: t.Worktree.Branch,
 		RuntimeDir: rtDir, HookCommand: m.cfg.HookCommand,
 		ProtectedPaths: m.cfg.ProtectedPaths, ExtraArgs: m.cfg.ExtraArgs,
+		MemoryFiles: memory,
 		Env: []string{
 			"GRIMOIRE_SESSION_ID=" + s.ID,
 			"GRIMOIRE_TASK_DIR=" + taskDir,
@@ -287,6 +325,13 @@ func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task
 	})
 	if err != nil {
 		return err
+	}
+	launchJSON, _ := json.MarshalIndent(LaunchInfo{
+		At: m.d.Now().UTC().Truncate(time.Second), Resume: resume,
+		Argv: spec.Argv, Dir: spec.Dir, Env: grimoireEnv(spec.Env),
+	}, "", "  ")
+	if err := m.d.Events.WriteFile(s.ID, LaunchFile, launchJSON); err != nil {
+		m.d.Log.Warn("launch file", "id", s.ID, "err", err)
 	}
 	if resume {
 		m.d.Events.SkipExisting(s.ID)
@@ -326,6 +371,11 @@ func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task
 	m.order = append(m.order, s.ID)
 	m.mu.Unlock()
 
+	kind := task.ActSessionStarted
+	if resume {
+		kind = task.ActSessionResumed
+	}
+	m.record(env, t.Key, kind, s.ID)
 	m.d.Log.Info("session started", "id", s.ID, "task", t.Key, "resume", resume, "pid", proc.Pid())
 	m.pump(l)
 	return nil
@@ -407,6 +457,7 @@ func (m *Manager) pump(l *live) {
 		if err := m.d.Sessions.SaveSession(l.env.Path, s); err != nil {
 			m.d.Log.Warn("save session", "id", s.ID, "err", err)
 		}
+		m.record(l.env, l.task.Key, task.ActSessionEnded, fmt.Sprintf("%s · code %d", s.ID, code))
 		l.ended.Store(true)
 		l.dirty.Store(true)
 		m.d.Log.Info("session ended", "id", s.ID, "code", code, "state", s.ProcessState)
@@ -616,6 +667,7 @@ type Frame struct {
 	Content string
 	Cursor  ports.Cursor
 	Title   string
+	Scroll  ports.ScrollState
 }
 
 // Render returns the screen of id if it changed since the last call (or
@@ -629,7 +681,25 @@ func (m *Manager) Render(id string, force bool) (Frame, bool) {
 		return Frame{}, false
 	}
 	l.dirty.Store(false)
-	return Frame{Content: l.term.Render(), Cursor: l.term.Cursor(), Title: l.term.Title()}, true
+	return Frame{Content: l.term.Render(), Cursor: l.term.Cursor(), Title: l.term.Title(), Scroll: l.term.Scroll()}, true
+}
+
+// RenderScrolled renders a session moved up by offset scrollback lines
+// (programs that don't scroll themselves).
+func (m *Manager) RenderScrolled(id string, offset int) (string, bool) {
+	l, ok := m.get(id)
+	if !ok {
+		return "", false
+	}
+	return l.term.RenderScrolled(offset), true
+}
+
+// SendWheel forwards a wheel event at pane cell (x, y) to a running session
+// that enabled mouse reporting.
+func (m *Manager) SendWheel(id string, x, y int, up bool) {
+	if l, ok := m.get(id); ok && !l.ended.Load() {
+		l.term.SendWheel(x, y, up)
+	}
 }
 
 // Dirty reports whether id has unrendered output.
@@ -671,6 +741,9 @@ func (m *Manager) Poll() []TaskEvent {
 			ev, ok := m.d.Runtime.ParseHookEvent(line.Hook, line.Payload)
 			if !ok {
 				continue
+			}
+			if !line.At.IsZero() {
+				ev.At = line.At
 			}
 			events = append(events, TaskEvent{Env: l.env, Task: l.task.Key, Event: ev})
 			if a, ok := session.ActivityAfter(ev.Kind); ok && a != l.activity {

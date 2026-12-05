@@ -93,6 +93,10 @@ func TestTaskWorkflowLifecycle(t *testing.T) {
 	if ap.State != workflow.Approved || ap.Approval.By != "juan" || len(ap.Approval.ArtifactSHA256) != 64 {
 		t.Errorf("approval %+v", ap)
 	}
+	acts, _ := home.ReadActivity(repo, "ESM-1")
+	if len(acts) == 0 || acts[len(acts)-1].Kind != "approved" || acts[len(acts)-1].Detail != "Planning: awaiting-approval → approved (by juan)" {
+		t.Errorf("activity %+v", acts)
+	}
 	// Plan edited after approval → stale.
 	write("plan.md", "# Plan v2")
 	_, _ = svc.ScanArtifacts(ctx, env, "ESM-1")

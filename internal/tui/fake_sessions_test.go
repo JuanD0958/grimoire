@@ -2,6 +2,7 @@ package tui_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -29,6 +30,9 @@ type fakeSessions struct {
 	typedTexts []string
 	size       ports.Size
 	notices    chan sessions.Notice
+	finished   []tasks.FinishOptions
+	wheels     []string
+	scroll     ports.ScrollState
 }
 
 func newFakeSessions() *fakeSessions {
@@ -110,6 +114,25 @@ func (f *fakeSessions) Terminate(id string) error {
 	return nil
 }
 func (f *fakeSessions) Dismiss(string) {}
+func (f *fakeSessions) SendWheel(_ string, x, y int, up bool) {
+	f.mu.Lock()
+	f.wheels = append(f.wheels, fmt.Sprintf("%d,%d,%v", x, y, up))
+	f.mu.Unlock()
+}
+func (f *fakeSessions) RenderScrolled(_ string, off int) (string, bool) {
+	return fmt.Sprintf("SCROLLED %d", off), true
+}
+func (f *fakeSessions) Timeline(_ context.Context, _ environment.Environment, key string, _ int) ([]sessions.TimelineEntry, error) {
+	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.Local)
+	return []sessions.TimelineEntry{
+		{At: at, Grimoire: true, Kind: "session-started", Detail: "id"},
+		{At: at.Add(time.Second), Kind: "prompt", Detail: "/grimoire:plan for " + key},
+		{At: at.Add(2 * time.Second), Grimoire: true, Kind: "approved", Detail: "Planning: awaiting-approval → approved (by juan)"},
+	}, nil
+}
+func (f *fakeSessions) LastLaunch(context.Context, environment.Environment, task.Task) (sessions.LaunchInfo, bool, error) {
+	return sessions.LaunchInfo{Argv: []string{"/usr/local/bin/agent", "--session-id", "abc", "--add-dir", "/code/esm-api/.grimoire/tasks/X"}, Dir: "/wt/X", Env: []string{"GRIMOIRE_SESSION_ID=abc"}}, true, nil
+}
 func (f *fakeSessions) Shutdown() {
 	f.mu.Lock()
 	f.shutdown = true
@@ -132,7 +155,10 @@ func (f *fakeSessions) Paste(_ string, text string) {
 }
 func (f *fakeSessions) SetVisible(string) {}
 func (f *fakeSessions) Render(id string, force bool) (sessions.Frame, bool) {
-	return sessions.Frame{Content: "fake pty for " + id[:8] + "\n$ ", Cursor: ports.Cursor{X: 2, Y: 1, Visible: true}}, true
+	f.mu.Lock()
+	st := f.scroll
+	f.mu.Unlock()
+	return sessions.Frame{Content: "fake pty for " + id[:8] + "\n$ ", Cursor: ports.Cursor{X: 2, Y: 1, Visible: true}, Scroll: st}, true
 }
 
 func (f *fakeSessions) typed() string {
@@ -176,6 +202,47 @@ func (f fakeTasks) StartFromTicket(_ context.Context, _ environment.Environment,
 }
 func (f fakeTasks) CreateManual(ctx context.Context, env environment.Environment, title, desc string) (task.Task, error) {
 	return f.StartFromTicket(ctx, env, ticket.Ticket{Key: "LOCAL-9", Title: title})
+}
+func (f fakeTasks) get(key string) task.Task {
+	f.s.mu.Lock()
+	defer f.s.mu.Unlock()
+	for _, t := range f.s.tasks {
+		if t.Key == key {
+			t.Worktree.Base, t.Worktree.Path = "origin/main", "/wt/"+key
+			return t
+		}
+	}
+	return task.Task{Key: key}
+}
+func (f fakeTasks) Context(_ context.Context, _ environment.Environment, key string) (tasks.Context, error) {
+	return tasks.Context{Task: f.get(key), TaskDir: "/code/esm-api/.grimoire/tasks/" + key, TicketMD: "# " + key + "\n\nTicket body here.\n",
+		Artifacts: []string{"plan.md", "ticket.md"}, Memory: []string{"/code/esm-api/.grimoire/memory/conventions.md"}}, nil
+}
+func (f fakeTasks) Changes(_ context.Context, _ environment.Environment, key string) (tasks.Changes, error) {
+	return tasks.Changes{Task: f.get(key), Base: "origin/main",
+		Files:  []ports.FileChange{{Code: " M", Path: "api/retry.go"}, {Code: "??", Path: "notes.txt"}},
+		Diff:   "diff --git a/api/retry.go b/api/retry.go\n@@ -1,2 +1,3 @@\n package api\n+// Retry retries.\n-old line\n",
+		Branch: ports.BranchState{Exists: true, Unmerged: 2}}, nil
+}
+func (f fakeTasks) FinishInfo(_ context.Context, _ environment.Environment, key string) (tasks.FinishInfo, error) {
+	info := tasks.FinishInfo{Task: f.get(key), WorktreeExists: true, Branch: ports.BranchState{Exists: true, Unmerged: 2}}
+	for _, v := range f.s.LiveViews() {
+		if v.TaskKey == key && v.State.Live() {
+			info.LiveSession = v.ID
+		}
+	}
+	return info, nil
+}
+func (f fakeTasks) Finish(_ context.Context, _ environment.Environment, key string, o tasks.FinishOptions) (string, error) {
+	f.s.mu.Lock()
+	defer f.s.mu.Unlock()
+	f.s.finished = append(f.s.finished, o)
+	for i := range f.s.tasks {
+		if f.s.tasks[i].Key == key {
+			f.s.tasks[i].Status = task.Done
+		}
+	}
+	return "marked done, worktree removed, branch deleted", nil
 }
 
 type fakeTickets struct {

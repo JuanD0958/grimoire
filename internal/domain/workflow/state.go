@@ -299,3 +299,20 @@ func SkillFromPrompt(prompt string) (string, bool) {
 	skill = strings.TrimSpace(skill)
 	return skill, skillPattern.MatchString(skill)
 }
+
+// Clone returns a deep copy (stage statuses are pointers).
+func (t TaskState) Clone() TaskState {
+	c := TaskState{ID: t.ID, ResolvedHash: t.ResolvedHash, Stages: make(map[string]*StageStatus, len(t.Stages))}
+	for id, st := range t.Stages {
+		if st == nil {
+			continue
+		}
+		cp := *st
+		if st.Approval != nil {
+			a := *st.Approval
+			cp.Approval = &a
+		}
+		c.Stages[id] = &cp
+	}
+	return c
+}

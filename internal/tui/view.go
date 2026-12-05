@@ -26,6 +26,9 @@ func (m *Model) narrow() bool {
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
+	if m.wantMouse() {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	if c := m.cursor(); c != nil {
 		v.Cursor = c
 	}
@@ -38,7 +41,7 @@ func (m *Model) cursor() *tea.Cursor {
 		return nil
 	}
 	v, ok := m.currentView()
-	if !ok || !v.State.Live() || !m.frame.Cursor.Visible {
+	if !ok || !v.State.Live() || !m.frame.Cursor.Visible || m.scroll.off > 0 {
 		return nil
 	}
 	l := m.layout()
@@ -132,6 +135,8 @@ func (m *Model) statusBar() string {
 			hint = theme.Warning.Render(m.opts.PrefixKey + " …  esc NAV · n/p session · 1-9 jump · z zoom · P/C/D/A tabs")
 		} else if v, ok := m.currentView(); ok && !v.State.Live() {
 			hint = "session ended · ⏎ resume · " + m.opts.PrefixKey + " esc → NAV"
+		} else if sh := m.scrollHint(); sh != "" {
+			hint = m.opts.PrefixKey + " esc → NAV · " + sh + " · " + m.opts.PrefixKey + " n/p switch"
 		}
 		left = theme.ModeTERM.Render("TERM") + " " + theme.Dim.Render(hint)
 	default:
@@ -323,17 +328,16 @@ func (m *Model) workspace(w, h int) string {
 	rest := ih - len(lines)
 
 	switch {
-	case m.workspaceTab == 1:
+	case m.workspaceTab == tabPlan:
 		lines = append(lines, m.planLines(iw, rest)...)
+	case m.workspaceTab >= tabContext:
+		lines = append(lines, m.wsLines(iw, rest)...)
 	case m.sidebarTab == 2 && m.mode == modeNAV && m.opts.Workflows != nil:
 		lines = append(lines, m.workflowExplain(iw, rest)...)
 	case !hasSession && m.sidebarTab == 0 && m.opts.Tickets != nil:
 		lines = append(lines, m.ticketDetail(iw, rest)...)
 	case !hasSession:
 		lines = append(lines, strings.Split(place(iw, rest, m.workspaceHint()), "\n")...)
-	case m.workspaceTab != 0:
-		msg := theme.Dim.Render(WorkspaceTabs[m.workspaceTab] + " arrives in M5.")
-		lines = append(lines, strings.Split(place(iw, rest, msg), "\n")...)
 	default:
 		lines = append(lines, m.terminalLines(v, iw, rest)...)
 	}
@@ -346,7 +350,8 @@ func (m *Model) workspaceHint() string {
 
 // terminalLines renders the PTY screen, dimmed with a footer once it ended.
 func (m *Model) terminalLines(v sessions.View, w, h int) []string {
-	content := strings.Split(m.frame.Content, "\n")
+	raw, marker := m.scrolledContent()
+	content := strings.Split(raw, "\n")
 	ended := !v.State.Live()
 	if ended {
 		for i, l := range content {
@@ -373,6 +378,9 @@ func (m *Model) terminalLines(v sessions.View, w, h int) []string {
 		}
 		// The emulator's lines may end with open styles; reset before padding.
 		out[i] = line + "\x1b[0m"
+	}
+	if marker != "" && h > 0 {
+		out[h-1] = marker
 	}
 	return out
 }
@@ -466,6 +474,8 @@ func (m *Model) modalView() string {
 		return m.preflightView()
 	case modalReject:
 		return m.rejectView()
+	case modalFinish:
+		return m.finishView()
 	case modalJiraForm:
 		return m.jiraFormView()
 	case modalImport:
@@ -515,22 +525,39 @@ func (m *Model) modalView() string {
 	return ""
 }
 
+// helpView lists every binding; it scrolls (j/k) when the terminal is too
+// short to show them all.
 func (m *Model) helpView() string {
-	var b strings.Builder
-	b.WriteString(theme.Title.Render("Keys · NAV mode") + "\n\n")
+	var lines []string
+	lines = append(lines, theme.Title.Render("Keys · NAV mode"), "")
 	for _, k := range keys.NAV {
 		if k.Ready {
-			b.WriteString(theme.KeyHint.Render(fmt.Sprintf("%-10s", k.Keys)) + " " + theme.Text.Render(k.Help) + "\n")
+			lines = append(lines, theme.KeyHint.Render(fmt.Sprintf("%-10s", k.Keys))+" "+theme.Text.Render(k.Help))
 		} else {
-			b.WriteString(theme.Dim.Render(fmt.Sprintf("%-10s %s (later)", k.Keys, k.Help)) + "\n")
+			lines = append(lines, theme.Dim.Render(fmt.Sprintf("%-10s %s (later)", k.Keys, k.Help)))
 		}
 	}
-	b.WriteString("\n" + theme.Title.Render("Keys · TERM mode") + theme.Dim.Render("  (prefix = "+m.opts.PrefixKey+")") + "\n\n")
+	lines = append(lines, "", theme.Title.Render("Keys · TERM mode")+theme.Dim.Render("  (prefix = "+m.opts.PrefixKey+")"), "")
 	for _, k := range keys.TERM {
-		b.WriteString(theme.KeyHint.Render(fmt.Sprintf("%-14s", "prefix "+k.Keys)) + " " + theme.Text.Render(k.Help) + "\n")
+		lines = append(lines, theme.KeyHint.Render(fmt.Sprintf("%-14s", "prefix "+k.Keys))+" "+theme.Text.Render(k.Help))
 	}
-	b.WriteString("\n" + theme.Dim.Render("esc close"))
-	return b.String()
+	lines = append(lines, "", theme.Title.Render("Scrolling & selection"), "")
+	for _, k := range keys.Scroll {
+		lines = append(lines, theme.KeyHint.Render(fmt.Sprintf("%-14s", k.Keys))+" "+theme.Text.Render(k.Help))
+	}
+	if m.opts.LogPath != "" {
+		lines = append(lines, "", theme.Dim.Render("Log: "+m.opts.LogPath))
+	}
+	footer := "esc close"
+	room := max(m.h-6, 3) // modal border + padding + footer
+	if len(lines) > room {
+		maxOff := len(lines) - room + 1
+		m.helpScroll = min(m.helpScroll, maxOff)
+		lines = lines[m.helpScroll:]
+		lines = lines[:min(len(lines), room-1)]
+		footer = "j/k scroll · esc close"
+	}
+	return strings.Join(lines, "\n") + "\n\n" + theme.Dim.Render(footer)
 }
 
 func envLabel(id string, current bool) string {

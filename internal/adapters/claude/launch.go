@@ -171,6 +171,9 @@ func SystemPrompt(req ports.LaunchRequest) string {
 	if w := req.Workflow; w != nil {
 		fmt.Fprintf(&b, "- Workflow: %s. Run stages with the Grimoire skills (%s). Stage outputs go in the task folder.\n", w.ID, skillList(*w))
 	}
+	if len(req.MemoryFiles) > 0 {
+		fmt.Fprintf(&b, "- Repo memory (read when relevant): %s\n", strings.Join(req.MemoryFiles, ", "))
+	}
 	return b.String()
 }
 

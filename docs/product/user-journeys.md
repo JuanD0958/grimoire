@@ -50,11 +50,11 @@
 ## J5 — Finish a task
 
 1. In the task view the user presses `d` (Mark done).
-2. Grimoire shows the branch and whether it's pushed, then offers to:
-   - keep the worktree,
-   - remove the worktree (only if there are no uncommitted changes, with confirmation),
-   - delete the branch (separate confirmation).
-3. The task becomes `done`. Its artifacts are kept.
+2. Grimoire shows the branch and whether it's pushed (and how many commits aren't on the base), the worktree's uncommitted changes, and whether a session is running (it is stopped first; it stays resumable). It offers to:
+   - keep the worktree (`⏎`),
+   - remove the worktree (`w`, only if there are no uncommitted changes, untracked files included; then `y` to confirm),
+   - delete the branch (a separate `y` after the worktree is gone). If commits would be lost (not on the base and not pushed) the confirmation says how many.
+3. The task becomes `done` (`✓` in the Tickets tab). Its artifacts and activity log are kept. Selecting it again recreates the worktree.
 
 ## J6 — Customize a workflow for one repo
 

@@ -25,6 +25,10 @@ type Tasks interface {
 	Preflight(ctx context.Context, env environment.Environment, key, issueType, title string) tasks.Preflight
 	StartFromTicket(ctx context.Context, env environment.Environment, t ticket.Ticket) (task.Task, error)
 	CreateManual(ctx context.Context, env environment.Environment, title, description string) (task.Task, error)
+	Context(ctx context.Context, env environment.Environment, key string) (tasks.Context, error)
+	Changes(ctx context.Context, env environment.Environment, key string) (tasks.Changes, error)
+	FinishInfo(ctx context.Context, env environment.Environment, key string) (tasks.FinishInfo, error)
+	Finish(ctx context.Context, env environment.Environment, key string, o tasks.FinishOptions) (string, error)
 }
 
 // Tickets is the subset of the tickets service the TUI uses.
@@ -376,6 +380,9 @@ func (m *Model) ticketList(w int) []string {
 			glyph := " "
 			if r.hasTask {
 				glyph = theme.Dim.Render("◇")
+				if r.task.Status == task.Done {
+					glyph = theme.Good.Render("✓")
+				}
 				if id, ok := m.liveFor(r.task.Key); ok {
 					glyph = m.glyphFor(id)
 				}
@@ -394,6 +401,9 @@ func (m *Model) ticketList(w int) []string {
 				meta = append(meta, r.ticket.Components...)
 			} else {
 				meta = append(meta, "local task", r.task.Worktree.Branch)
+				if r.task.Status == task.Done {
+					meta = append(meta, "done")
+				}
 			}
 			out = append(out, "    "+theme.Dim.Render(strings.Join(meta, " · ")))
 		}

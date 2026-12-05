@@ -27,6 +27,8 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
 │   └── sessions/<session-id>/
 │       ├── settings.json      # hooks-only settings passed via --settings
 │       ├── system-prompt.md   # task context appended via --append-system-prompt
+│       ├── gates.json         # skill → approval gates read by the hook bridge
+│       ├── launch.json        # argv, cwd and GRIMOIRE_* env of the launch (Context tab)
 │       └── events.jsonl       # hook events (append-only)
 ├── cache/                     # ticket cache, etc.
 └── logs/grimoire.log
@@ -54,6 +56,7 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
         ├── verification.md
         ├── review.md
         ├── feedback.md
+        ├── activity.jsonl     # Grimoire actions: task/session/stage/approval/finish (Activity tab)
         └── sessions/
             └── 6f1c…e2.yaml   # one file per session
 ```
@@ -71,6 +74,7 @@ ui:
   theme: dark            # dark | light | auto
   prefix_key: "ctrl+]"
   fps: 30
+  mouse: true           # forward the wheel to sessions (false = never capture the mouse)
 sessions:
   worktree_root: ~/.grimoire/worktrees
   terminate_timeout: 5s

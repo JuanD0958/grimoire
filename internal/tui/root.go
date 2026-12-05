@@ -48,6 +48,8 @@ type Sessions interface {
 	WaitNotice(ctx context.Context) sessions.Notice
 	Poll() []sessions.TaskEvent
 	TypeText(id, text string)
+	Timeline(ctx context.Context, env environment.Environment, key string, limit int) ([]sessions.TimelineEntry, error)
+	LastLaunch(ctx context.Context, env environment.Environment, t task.Task) (sessions.LaunchInfo, bool, error)
 	LiveViews() []sessions.View
 	LiveCount() int
 	History(ctx context.Context, env environment.Environment) ([]sessions.View, error)
@@ -61,6 +63,8 @@ type Sessions interface {
 	Resize(size ports.Size)
 	SendKey(id string, k ports.Key)
 	Paste(id, text string)
+	SendWheel(id string, x, y int, up bool)
+	RenderScrolled(id string, offset int) (string, bool)
 	SetVisible(id string)
 	Render(id string, force bool) (sessions.Frame, bool)
 }
@@ -78,8 +82,14 @@ type Options struct {
 	SkillPreview func(workflow.Effective, workflow.Stage) string
 	Cwd          string
 	Version      string
-	PrefixKey    string // e.g. "ctrl+]"
-	FPS          int
+	LogPath      string // shown in the help overlay
+	// Mouse captures the wheel for sessions (settings ui.mouse).
+	Mouse bool
+	// SelectModifier is the key that bypasses mouse capture for text
+	// selection in the user's terminal, e.g. "⌥" or "⇧".
+	SelectModifier string
+	PrefixKey      string // e.g. "ctrl+]"
+	FPS            int
 }
 
 type screen int
@@ -107,6 +117,7 @@ const (
 	modalRemoveJira
 	modalProjects
 	modalReject
+	modalFinish
 )
 
 type focus int
@@ -207,9 +218,13 @@ type Model struct {
 	set           settingsState
 	plan          planState
 	wft           wfTabState
+	ws            wsState
+	fin           finishState
 
-	notice    string
-	noticeErr bool
+	notice     string
+	noticeErr  bool
+	helpScroll int
+	scroll     scrollView
 }
 
 // New returns the root model.
@@ -357,6 +372,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case planMsg2:
 		return m, m.onPlanMsg(msg)
 
+	case wsMsg:
+		m.onWsMsg(msg)
+		return m, nil
+
+	case finishInfoMsg:
+		m.onFinishInfo(msg)
+		return m, nil
+
+	case finishedMsg:
+		return m, m.onFinished(msg)
+
 	case artifactMsg:
 		m.onArtifactMsg(msg)
 		return m, nil
@@ -436,6 +462,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
+
+	case tea.MouseWheelMsg:
+		return m, m.onWheel(msg)
+
+	case tea.MouseClickMsg, tea.MouseReleaseMsg, tea.MouseMotionMsg:
+		return m, nil // only the wheel is used (Q-03)
 	}
 	return m.updateInputs(msg)
 }
@@ -513,6 +545,7 @@ func (m *Model) refreshUnseen() {
 // attach makes id the visible session.
 func (m *Model) attach(id string) {
 	m.current = id
+	m.scroll = scrollView{}
 	m.workspaceTab = 0
 	m.opts.Sessions.SetVisible(id)
 	m.refreshLive()
@@ -526,6 +559,7 @@ func (m *Model) renderFrame(force bool) {
 	if f, ok := m.opts.Sessions.Render(m.current, force); ok {
 		m.frame = f
 		m.lastFrameAt = time.Now()
+		m.anchorScroll()
 	}
 }
 

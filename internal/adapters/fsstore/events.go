@@ -106,14 +106,35 @@ func (l *EventLog) ReadNew(id string) ([]ports.HookLine, error) {
 		return nil, nil
 	}
 	l.offsets[id] = off + int64(end) + 1
+	return parseLines(data[:end]), nil
+}
+
+func parseLines(data []byte) []ports.HookLine {
 	var out []ports.HookLine
-	for _, raw := range bytes.Split(data[:end], []byte{'\n'}) {
+	for _, raw := range bytes.Split(data, []byte{'\n'}) {
 		var r hookRecord
-		if json.Unmarshal(raw, &r) == nil {
-			out = append(out, ports.HookLine{Hook: r.Hook, Payload: r.Payload})
+		if len(raw) > 0 && json.Unmarshal(raw, &r) == nil {
+			at, _ := time.Parse(time.RFC3339Nano, r.TS)
+			out = append(out, ports.HookLine{At: at, Hook: r.Hook, Payload: r.Payload})
 		}
 	}
-	return out, nil
+	return out
+}
+
+// ReadAll implements ports.EventLog (complete lines only).
+func (l *EventLog) ReadAll(id string) ([]ports.HookLine, error) {
+	data, err := l.ReadFile(id, "events.jsonl")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	end := bytes.LastIndexByte(data, '\n')
+	if end < 0 {
+		return nil, nil
+	}
+	return parseLines(data[:end]), nil
 }
 
 // WriteFile implements ports.EventLog (e.g. gates.json for the hook bridge).

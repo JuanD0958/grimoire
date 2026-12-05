@@ -53,8 +53,9 @@ func TestParseHookEvent(t *testing.T) {
 }
 
 func TestSystemPromptPointsToFiles(t *testing.T) {
-	p := SystemPrompt(ports.LaunchRequest{TaskKey: "LOCAL-1", TaskTitle: "x", EnvID: "api", Worktree: "/w", Branch: "task/local-1", TaskDir: "/r/.grimoire/tasks/LOCAL-1"})
-	for _, want := range []string{"LOCAL-1", "/w", "/r/.grimoire/tasks/LOCAL-1/", "task.yaml"} {
+	p := SystemPrompt(ports.LaunchRequest{TaskKey: "LOCAL-1", TaskTitle: "x", EnvID: "api", Worktree: "/w", Branch: "task/local-1", TaskDir: "/r/.grimoire/tasks/LOCAL-1",
+		MemoryFiles: []string{"/r/.grimoire/memory/conventions.md"}})
+	for _, want := range []string{"LOCAL-1", "/w", "/r/.grimoire/tasks/LOCAL-1/", "task.yaml", "Repo memory (read when relevant): /r/.grimoire/memory/conventions.md"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("missing %q in %s", want, p)
 		}

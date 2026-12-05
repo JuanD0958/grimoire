@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"time"
 
 	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
@@ -37,7 +38,9 @@ type LaunchRequest struct {
 	HookCommand []string
 	// ProtectedPaths are files the runtime must not read or edit (secrets).
 	ProtectedPaths []string
-	ExtraArgs      []string
+	// MemoryFiles are the environment's memory files, offered as context.
+	MemoryFiles []string
+	ExtraArgs   []string
 	// Env holds extra variables (GRIMOIRE_*) added to the inherited environment.
 	Env []string
 	// Workflow is the task's effective workflow; the runtime turns its stages
@@ -100,7 +103,22 @@ type Terminal interface {
 	InSyncFrame() bool
 	SendKey(Key)
 	Paste(text string)
+	// SendWheel sends a wheel event at cell (x, y); nothing is sent unless
+	// the program enabled mouse reporting.
+	SendWheel(x, y int, up bool)
+	// Scroll reports what scrolling the program supports.
+	Scroll() ScrollState
+	// RenderScrolled renders the screen moved up by offset lines of
+	// main-screen scrollback (offset 0 = Render()).
+	RenderScrolled(offset int) string
 	Close() error
+}
+
+// ScrollState says how a session can be scrolled.
+type ScrollState struct {
+	Mouse      bool // the program enabled mouse reporting (it scrolls itself)
+	AltScreen  bool // the program draws on the alternate screen (no scrollback)
+	Scrollback int  // main-screen lines scrolled off the top
 }
 
 // TerminalFactory creates emulators.
@@ -118,6 +136,45 @@ type Worktrees interface {
 	// EnsureWorktree creates the worktree (new branch from base, or existing
 	// branch) or reuses a valid existing one. created reports a new checkout.
 	EnsureWorktree(ctx context.Context, req WorktreeRequest) (created bool, err error)
+	// RemoveWorktree removes a clean worktree (never forced: git refuses a
+	// worktree with changes).
+	RemoveWorktree(ctx context.Context, repo, path string) error
+	// DeleteBranch deletes a local branch; force deletes it even when it
+	// isn't merged.
+	DeleteBranch(ctx context.Context, repo, branch string, force bool) error
+}
+
+// FileChange is one `git status` entry.
+type FileChange struct {
+	Code string // two-letter porcelain status, e.g. " M", "??", "A "
+	Path string
+}
+
+// BranchState describes a branch relative to its upstream and base.
+type BranchState struct {
+	Exists   bool
+	Upstream string // e.g. origin/feat/x ("" = never pushed)
+	Ahead    int    // commits not on the upstream
+	Behind   int
+	// Unmerged is the number of commits not reachable from base (-1 =
+	// base didn't resolve).
+	Unmerged int
+	// Base is the ref Unmerged was counted against (e.g. main when the
+	// configured origin/main doesn't exist).
+	Base string
+}
+
+// Changes reads a worktree's changes (read-only).
+type Changes interface {
+	// Status lists uncommitted changes, including untracked files.
+	Status(ctx context.Context, dir string) ([]FileChange, error)
+	// DiffFromBase is the diff of the worktree (committed and uncommitted
+	// tracked changes) against its merge-base with base. resolved is the
+	// ref actually used ("" when base didn't resolve and only uncommitted
+	// changes are shown).
+	DiffFromBase(ctx context.Context, dir, base string) (diff, resolved string, err error)
+	// BranchState reports upstream/base information for branch in repo.
+	BranchState(ctx context.Context, repo, branch, base string) (BranchState, error)
 }
 
 // TaskStore persists task.yaml and the task folder.
@@ -134,6 +191,12 @@ type TaskStore interface {
 	// CopyIntoWorktree copies listed untracked files from repo to worktree,
 	// skipping missing ones. Returns the files copied.
 	CopyIntoWorktree(repo, worktree string, files []string) ([]string, error)
+	// ListArtifacts lists the files in the task folder (names, sorted).
+	ListArtifacts(repo, key string) ([]string, error)
+	// AppendActivity appends one entry to the task's activity log.
+	AppendActivity(repo, key string, e task.ActivityEntry) error
+	// ReadActivity returns the task's activity log, oldest first.
+	ReadActivity(repo, key string) ([]task.ActivityEntry, error)
 }
 
 // SessionStore persists tasks/<KEY>/sessions/<id>.yaml.
@@ -144,6 +207,7 @@ type SessionStore interface {
 
 // HookLine is one raw line recorded by the hook bridge.
 type HookLine struct {
+	At      time.Time
 	Hook    string
 	Payload []byte
 }
@@ -158,4 +222,8 @@ type EventLog interface {
 	SkipExisting(sessionID string)
 	// WriteFile writes a Grimoire-owned file into the session's runtime dir.
 	WriteFile(sessionID, name string, data []byte) error
+	// ReadFile reads a file from the session's runtime dir.
+	ReadFile(sessionID, name string) ([]byte, error)
+	// ReadAll returns every recorded line (for the Activity timeline).
+	ReadAll(sessionID string) ([]HookLine, error)
 }

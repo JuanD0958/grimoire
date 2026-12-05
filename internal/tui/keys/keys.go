@@ -1,5 +1,5 @@
-// Package keys defines the NAV-mode key bindings shown in the help overlay
-// and status bar. TERM mode and the prefix key arrive in M2.
+// Package keys defines the key bindings shown in the help overlay and the
+// status bar.
 package keys
 
 // Binding is one key and what it does.
@@ -11,18 +11,22 @@ type Binding struct {
 
 // NAV lists NAV-mode bindings (tui-spec § NAV mode keybindings).
 var NAV = []Binding{
-	{"↑/↓ j/k", "move in lists", true},
+	{"↑/↓ j/k", "move in lists (scroll in workspace tabs)", true},
 	{"enter", "start / resume / open session", true},
 	{"tab", "cycle focus (drawer toggle when narrow)", true},
 	{"1..5", "switch sidebar tab", true},
+	{"P C D A", "Plan / Context / Changes / Activity tab", true},
+	{"[ / ]", "previous / next workspace tab", true},
 	{"t", "terminal focus (TERM mode)", true},
-	{"n", "new scratch task", true},
+	{"n", "new manual task", true},
+	{"d", "finish task (mark done, clean up)", true},
 	{"w", "session switcher", true},
-	{"f", "run next workflow stage", false},
-	{"a / r", "approve / reject stage", false},
+	{"f", "run next workflow stage", true},
+	{"a / r / s", "approve / reject / skip stage (Plan tab)", true},
 	{"e", "environment switcher", true},
-	{"/", "filter list", false},
-	{"R", "refresh tickets", false},
+	{"/", "filter tickets", true},
+	{"R", "refresh tickets", true},
+	{"r", "refresh tab (Context/Changes/Activity)", true},
 	{"x", "terminate session / close ended", true},
 	{"z", "zoom terminal", true},
 	{"?", "help", true},
@@ -40,5 +44,13 @@ var TERM = []Binding{
 	{"prefix", "send the prefix key itself", true},
 }
 
+// Scroll explains scrolling and selection in the Terminal tab.
+var Scroll = []Binding{
+	{"wheel", "scroll the session (full-screen agents scroll themselves)", true},
+	{"pgup/pgdn", "scroll inside the session (fn+↑/↓ on a Mac laptop)", true},
+	{"shift+pgup/dn", "Grimoire scrollback, for programs that don't scroll (esc returns)", true},
+	{"⌥/⇧-drag", "select text while a session captures the mouse (settings ui.mouse: false turns capture off)", true},
+}
+
 // StatusHints is the short hint list in the status bar (NAV).
-const StatusHints = "↑↓ move · ⏎ open · t terminal · n new · w sessions · e env · ? help · q quit"
+const StatusHints = "↑↓ move · ⏎ open · t terminal · f next stage · d finish · w sessions · ? help · q quit"

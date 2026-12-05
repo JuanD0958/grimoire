@@ -101,7 +101,7 @@ func newModelFull(envs *fakeEnvs, s *fakeSessions, tk *fakeTickets, in *fakeInte
 func newModelWF(envs *fakeEnvs, s *fakeSessions, tk *fakeTickets, in *fakeIntegrations, wf *fakeWorkflows) *tui.Model {
 	return tui.New(tui.Options{Envs: envs, Onboarding: fakeOnboarding{}, Sessions: s, Tasks: fakeTasks{s}, Tickets: tk, Integrations: in, Workflows: wf,
 		SkillPreview: func(e workflow.Effective, st workflow.Stage) string { return "SKILL " + st.Skill },
-		Cwd:          "/code/esm-api", Version: "v0.1.0", PrefixKey: "ctrl+]"})
+		Cwd:          "/code/esm-api", Version: "v0.1.0", PrefixKey: "ctrl+]", Mouse: true, SelectModifier: "⌥"})
 }
 
 func registered() *fakeEnvs {

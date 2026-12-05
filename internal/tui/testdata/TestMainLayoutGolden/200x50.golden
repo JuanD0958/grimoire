@@ -47,4 +47,4 @@
 │SESSIONS                                                                      ││                                                                                                                      │
 │No sessions yet                                                               ││⏎ start work                                                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- NAV  ↑↓ move · ⏎ open · t terminal · n new · w sessions · e env · ? help · q quit                                                                                                                      
+ NAV  ↑↓ move · ⏎ open · t terminal · f next stage · d finish · w sessions · ? help · q quit                                                                                                            
