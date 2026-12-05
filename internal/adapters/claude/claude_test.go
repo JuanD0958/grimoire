@@ -149,7 +149,7 @@ func TestLaunchAddsPluginDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	argv := strings.Join(spec.Argv, " ")
-	if !strings.Contains(argv, "--plugin-dir "+filepath.Join(dir, "plugins", "api", "grimoire")) {
+	if !strings.Contains(argv, "--plugin-dir "+filepath.Join(dir, "plugins", "api", e.ID, "grimoire")) {
 		t.Errorf("argv %s", argv)
 	}
 	sp, _ := os.ReadFile(filepath.Join(dir, "system-prompt.md"))

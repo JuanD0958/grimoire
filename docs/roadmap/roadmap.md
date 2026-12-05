@@ -159,6 +159,12 @@ Results (2026-12-04, Claude Code 2.1.326):
 - [x] User test (2026-12-04): the `atlassian` plugin, recommended and installed through Grimoire, worked fine.
 - [ ] Analysis on the user's 3 real repos (Go, TS/React, Terraform): not run yet.
 
+## Workflows v2 (between M7 and M8)
+
+> **Status: Implemented on `workflows-v2`, 2026-12-04.** [ADR-0013](../decisions/0013-spec-driven-hitl-workflows.md), [ADR-0014](../decisions/0014-skills-plugin-per-workflow.md).
+
+Spec-driven, human-in-the-loop workflows: ticket context first (ticket.md now has comments, linked issues and pages), shared protocols (checkpoints, evidence requests), dual-track discovery (bug → root cause analysis, feature → spec), workflow picked by ticket type, evidence requests tracked in the UI, built-in update prompt, skills plugin per workflow.
+
 ## M8 — Memory, cross-repo research, polish
 
 - Memory editor/viewer (opens `$EDITOR`), global knowledge, `research_sources` with read-only framing.

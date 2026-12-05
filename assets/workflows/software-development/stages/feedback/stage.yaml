@@ -2,7 +2,7 @@ version: 1
 id: feedback
 name: Address feedback
 skill: address-feedback
-description: Address review and pull request feedback (fetches unresolved PR review threads).
+description: "Address review and pull request feedback (fetches unresolved PR review threads)."
 depends_on: 
   - { stage: review, requires: done }
 inputs: [review.md, feedback.md]

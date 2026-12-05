@@ -1,11 +1,11 @@
 version: 1
 id: implementation
 name: Fix
-skill: implement-plan
-description: Implement the approved fix with a regression test.
+skill: fix
+description: "Implement the approved fix, test first."
 depends_on: 
   - { stage: planning, requires: approved }
-inputs: [ticket.md, plan.md]
+inputs: [ticket.md, rca.md, plan.md]
 outputs: [implementation.md]
 approval: none
 optional: false

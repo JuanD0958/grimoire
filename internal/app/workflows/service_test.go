@@ -2,6 +2,7 @@ package workflows_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,52 +65,52 @@ func TestTaskWorkflowLifecycle(t *testing.T) {
 	if ch, _ := svc.OnPrompt(ctx, env, "ESM-1", "/grimoire:implement-plan"); ch {
 		t.Error("gated prompt changed state")
 	}
-	if ch, _ := svc.OnPrompt(ctx, env, "ESM-1", "/grimoire:plan please"); !ch {
-		t.Error("plan prompt didn't mark in-progress")
+	if ch, _ := svc.OnPrompt(ctx, env, "ESM-1", "/grimoire:spec please"); !ch {
+		t.Error("spec prompt didn't mark in-progress")
 	}
 	write := func(name, body string) {
 		_ = home.WriteArtifact(repo, "ESM-1", name, body)
 	}
-	write("plan.md", "# Plan v1")
+	write("spec.md", "# Spec v1")
 	ch, err := svc.ScanArtifacts(ctx, env, "ESM-1")
-	if err != nil || len(ch) != 1 || ch[0] != "planning" {
+	if err != nil || len(ch) != 1 || ch[0] != "spec" {
 		t.Fatalf("scan: %v %v", ch, err)
 	}
 	if ch, _ := svc.ScanArtifacts(ctx, env, "ESM-1"); len(ch) != 0 {
 		t.Error("unchanged artifact re-applied")
 	}
 	v, _ = svc.ForTask(ctx, env, "ESM-1")
-	if v.State.State("planning").State != workflow.AwaitingApproval {
-		t.Fatalf("%v", v.State.State("planning"))
+	if v.State.State("spec").State != workflow.AwaitingApproval {
+		t.Fatalf("%v", v.State.State("spec"))
 	}
-	if st, ready, _, _ := svc.Next(ctx, env, "ESM-1"); st.ID != "validation" || !ready {
+	if st, ready, _, _ := svc.Next(ctx, env, "ESM-1"); st.ID != "context" || !ready {
 		t.Errorf("next %s %v", st.ID, ready)
 	}
-	if err := svc.Approve(ctx, env, "ESM-1", "planning"); err != nil {
+	if err := svc.Approve(ctx, env, "ESM-1", "spec"); err != nil {
 		t.Fatal(err)
 	}
 	v, _ = svc.ForTask(ctx, env, "ESM-1")
-	ap := v.State.State("planning")
+	ap := v.State.State("spec")
 	if ap.State != workflow.Approved || ap.Approval.By != "juan" || len(ap.Approval.ArtifactSHA256) != 64 {
 		t.Errorf("approval %+v", ap)
 	}
 	acts, _ := home.ReadActivity(repo, "ESM-1")
-	if len(acts) == 0 || acts[len(acts)-1].Kind != "approved" || acts[len(acts)-1].Detail != "Planning: awaiting-approval → approved (by juan)" {
+	if len(acts) == 0 || acts[len(acts)-1].Kind != "approved" || acts[len(acts)-1].Detail != "Spec: awaiting-approval → approved (by juan)" {
 		t.Errorf("activity %+v", acts)
 	}
-	// Plan edited after approval → stale.
-	write("plan.md", "# Plan v2")
+	// Spec edited after approval → stale.
+	write("spec.md", "# Spec v2")
 	_, _ = svc.ScanArtifacts(ctx, env, "ESM-1")
 	v, _ = svc.ForTask(ctx, env, "ESM-1")
-	if !v.State.State("planning").Stale {
+	if !v.State.State("spec").Stale {
 		t.Error("not stale")
 	}
 	// Reject writes feedback.md.
-	if err := svc.Reject(ctx, env, "ESM-1", "planning", "Split step 3 in two."); err != nil {
+	if err := svc.Reject(ctx, env, "ESM-1", "spec", "Split step 3 in two."); err != nil {
 		t.Fatal(err)
 	}
 	fb, _ := os.ReadFile(filepath.Join(repo, ".grimoire", "tasks", "ESM-1", "feedback.md"))
-	if !strings.Contains(string(fb), "## Planning feedback") || !strings.Contains(string(fb), "Split step 3 in two.") {
+	if !strings.Contains(string(fb), "## Spec feedback") || !strings.Contains(string(fb), "Split step 3 in two.") {
 		t.Errorf("feedback.md:\n%s", fb)
 	}
 }
@@ -144,4 +145,78 @@ func TestOverrideChangesTaskWorkflow(t *testing.T) {
 	}
 	_ = home
 	_ = repo
+}
+
+func TestWorkflowByTypeSuggestSelect(t *testing.T) {
+	ctx := context.Background()
+	svc, home, env, repo := setup(t)
+	if got := svc.ForType(ctx, env, "Bug"); got != "bug-fix" {
+		t.Errorf("bug → %s", got)
+	}
+	if got := svc.ForType(ctx, env, "Spike"); got != "technical-investigation" {
+		t.Errorf("spike → %s", got)
+	}
+	if got := svc.ForType(ctx, env, "Story"); got != "software-development" {
+		t.Errorf("story → %s", got)
+	}
+	proj, _ := home.LoadProject(repo)
+	proj.WorkflowsByType = map[string]string{"feature": "bug-fix", "bug": "does-not-exist"}
+	_ = home.SaveProject(repo, proj)
+	if got := svc.ForType(ctx, env, "Story"); got != "bug-fix" {
+		t.Errorf("mapped feature → %s", got)
+	}
+	if got := svc.ForType(ctx, env, "Bug"); got != "software-development" {
+		t.Errorf("unknown workflow must fall back to the default: %s", got)
+	}
+
+	// A task created from a Bug gets bug-fix lazily, via its issue type.
+	ts := tasks.New(tasks.Deps{Git: git.New(), Worktrees: git.New(), Projects: home, Tasks: home, Sessions: home, Runtime: rt{}}, filepath.Join(filepath.Dir(repo), "wt"))
+	proj.WorkflowsByType = nil
+	_ = home.SaveProject(repo, proj)
+	if _, err := ts.StartFromTicket(ctx, env, ticket.Ticket{Key: "ESM-2", Title: "crash", Type: "Bug"}); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := svc.ForTask(ctx, env, "ESM-2")
+	if v.Workflow.ID != "bug-fix" || v.Task.IssueType != "Bug" {
+		t.Errorf("task workflow %s (type %q)", v.Workflow.ID, v.Task.IssueType)
+	}
+
+	c := svc.Suggest(ctx, env, "ESM-2", "Bug")
+	if c.Suggested != "bug-fix" || c.Locked || len(c.Options) != 3 {
+		t.Errorf("suggest %+v", c)
+	}
+	if err := svc.Select(ctx, env, "ESM-2", "technical-investigation"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := svc.ForTask(ctx, env, "ESM-2"); v.Workflow.ID != "technical-investigation" || v.Changed {
+		t.Errorf("after select: %s changed=%v", v.Workflow.ID, v.Changed)
+	}
+	// Once a stage started, switching is refused.
+	st, _, _, _ := svc.Next(ctx, env, "ESM-2")
+	if _, err := svc.OnPrompt(ctx, env, "ESM-2", "/grimoire:"+st.Skill); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Select(ctx, env, "ESM-2", "bug-fix"); !errors.Is(err, workflows.ErrWorkflowStarted) {
+		t.Errorf("select after start: %v", err)
+	}
+	if c := svc.Suggest(ctx, env, "ESM-2", "Bug"); !c.Locked || c.Suggested != "technical-investigation" {
+		t.Errorf("locked suggest %+v", c)
+	}
+}
+
+func TestEvidenceWaiting(t *testing.T) {
+	ctx := context.Background()
+	svc, home, env, repo := setup(t)
+	if w := svc.Waiting(ctx, env, []string{"ESM-1"}); len(w) != 0 {
+		t.Errorf("no evidence yet: %v", w)
+	}
+	_ = home.WriteArtifact(repo, "ESM-1", "evidence.md", "## E1 · open · Run the orders query\n## E2 · answered · logs\n")
+	w := svc.Waiting(ctx, env, []string{"ESM-1", "ESM-404"})
+	if len(w) != 1 || len(w["ESM-1"]) != 1 || w["ESM-1"][0].Title != "Run the orders query" {
+		t.Errorf("waiting %v", w)
+	}
+	v, _ := svc.ForTask(ctx, env, "ESM-1")
+	if len(v.Evidence) != 2 {
+		t.Errorf("view evidence %+v", v.Evidence)
+	}
 }

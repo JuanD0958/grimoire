@@ -2,10 +2,10 @@ version: 1
 id: verification
 name: Verification
 skill: verify
-description: Verify the fix and run the regression test.
+description: "Verify the fix: reproduction gone, regression test, no side effects."
 depends_on: 
   - { stage: implementation, requires: done }
-inputs: [ticket.md, research.md, implementation.md]
+inputs: [ticket.md, context.md, rca.md, plan.md, implementation.md]
 outputs: [verification.md]
 approval: none
 optional: false

@@ -97,6 +97,33 @@ type issue struct {
 		} `json:"assignee"`
 		Updated     string          `json:"updated"`
 		Description json.RawMessage `json:"description"`
+		Comment     *struct {
+			Comments []struct {
+				Author struct {
+					DisplayName string `json:"displayName"`
+				} `json:"author"`
+				Created string          `json:"created"`
+				Body    json.RawMessage `json:"body"`
+			} `json:"comments"`
+		} `json:"comment"`
+		IssueLinks []struct {
+			Type struct {
+				Inward  string `json:"inward"`
+				Outward string `json:"outward"`
+			} `json:"type"`
+			InwardIssue  *linkedIssue `json:"inwardIssue"`
+			OutwardIssue *linkedIssue `json:"outwardIssue"`
+		} `json:"issuelinks"`
+	} `json:"fields"`
+}
+
+type linkedIssue struct {
+	Key    string `json:"key"`
+	Fields struct {
+		Summary string `json:"summary"`
+		Status  struct {
+			Name string `json:"name"`
+		} `json:"status"`
 	} `json:"fields"`
 }
 
@@ -169,11 +196,49 @@ func (c *Client) ListAssigned(ctx context.Context, q ports.TicketQuery) ([]ticke
 // Get implements ports.Tracker (includes the description).
 func (c *Client) Get(ctx context.Context, key string) (ticket.Ticket, error) {
 	var i issue
-	params := url.Values{"fields": {listFields + ",description"}}
+	params := url.Values{"fields": {listFields + ",description,comment,issuelinks"}}
 	if err := c.get(ctx, "/rest/api/3/issue/"+url.PathEscape(key), params, &i); err != nil {
 		return ticket.Ticket{}, err
 	}
-	return c.toTicket(i), nil
+	t := c.toTicket(i)
+	for _, l := range i.Fields.IssueLinks {
+		switch {
+		case l.OutwardIssue != nil:
+			t.Links = append(t.Links, ticket.Link{Relation: l.Type.Outward, Key: l.OutwardIssue.Key, Title: l.OutwardIssue.Fields.Summary,
+				Status: l.OutwardIssue.Fields.Status.Name, URL: c.site + "/browse/" + l.OutwardIssue.Key})
+		case l.InwardIssue != nil:
+			t.Links = append(t.Links, ticket.Link{Relation: l.Type.Inward, Key: l.InwardIssue.Key, Title: l.InwardIssue.Fields.Summary,
+				Status: l.InwardIssue.Fields.Status.Name, URL: c.site + "/browse/" + l.InwardIssue.Key})
+		}
+	}
+	// Remote links: Confluence pages and other web links (best effort).
+	var remote []struct {
+		Relationship string `json:"relationship"`
+		Object       struct {
+			URL   string `json:"url"`
+			Title string `json:"title"`
+		} `json:"object"`
+	}
+	if err := c.get(ctx, "/rest/api/3/issue/"+url.PathEscape(key)+"/remotelink", nil, &remote); err == nil {
+		for _, r := range remote {
+			rel := r.Relationship
+			if rel == "" {
+				rel = "web link"
+			}
+			t.Links = append(t.Links, ticket.Link{Relation: rel, Title: r.Object.Title, URL: r.Object.URL})
+		}
+	}
+	if i.Fields.Comment != nil {
+		cs := i.Fields.Comment.Comments
+		if len(cs) > ticket.MaxComments {
+			cs = cs[len(cs)-ticket.MaxComments:]
+		}
+		for _, cm := range cs {
+			at, _ := time.Parse("2006-01-02T15:04:05.000-0700", cm.Created)
+			t.Comments = append(t.Comments, ticket.Comment{Author: cm.Author.DisplayName, At: at, Body: ADFToMarkdown(cm.Body)})
+		}
+	}
+	return t, nil
 }
 
 // Projects implements ports.Tracker.

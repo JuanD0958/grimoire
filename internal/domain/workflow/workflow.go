@@ -59,15 +59,18 @@ type Stage struct {
 
 // Def is a workflow.yaml as loaded (global or local).
 type Def struct {
-	Version              int        `yaml:"version"`
-	ID                   string     `yaml:"id"`
-	Name                 string     `yaml:"name"`
-	Description          string     `yaml:"description"`
-	WorkflowVersion      string     `yaml:"workflow_version"`
-	Stages               []string   `yaml:"stages"`
-	RequiresCapabilities []string   `yaml:"requires_capabilities"`
-	Extends              string     `yaml:"extends,omitempty"`
-	Overrides            *Overrides `yaml:"overrides,omitempty"`
+	Version              int      `yaml:"version"`
+	ID                   string   `yaml:"id"`
+	Name                 string   `yaml:"name"`
+	Description          string   `yaml:"description"`
+	WorkflowVersion      string   `yaml:"workflow_version"`
+	Stages               []string `yaml:"stages"`
+	RequiresCapabilities []string `yaml:"requires_capabilities"`
+	// Protocols names shared instruction files (…/workflows/_protocols/<name>.md)
+	// appended to every stage's skill.
+	Protocols []string   `yaml:"protocols"`
+	Extends   string     `yaml:"extends,omitempty"`
+	Overrides *Overrides `yaml:"overrides,omitempty"`
 }
 
 // Overrides is the overrides section of a local workflow.yaml.
@@ -118,6 +121,15 @@ type Loaded struct {
 	Stages []Stage // in Def.Stages order (global or purely local workflows)
 	Source Source
 	Dir    string
+	// ProtocolTexts are the protocol files available at this level
+	// (global: ~/.grimoire/workflows/_protocols, local: the repo's).
+	ProtocolTexts map[string]string
+}
+
+// Protocol is a shared instruction block included in every stage's skill.
+type Protocol struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
 }
 
 // Effective is the merged, validated workflow a task runs.
@@ -128,6 +140,7 @@ type Effective struct {
 	WorkflowVersion      string            `json:"workflow_version"`
 	Stages               []Stage           `json:"stages"`
 	RequiresCapabilities []string          `json:"requires_capabilities"`
+	Protocols            []Protocol        `json:"protocols,omitempty"`
 	Source               Source            `json:"-"`
 	Extends              string            `json:"-"`
 	Provenance           map[string]Source `json:"-"` // "<stage>" or "<stage>.<field>"
@@ -194,11 +207,43 @@ func Resolve(base *Loaded, local *Loaded) (Effective, error) {
 			return e, fmt.Errorf("workflow %s: %w", local.Def.ID, err)
 		}
 	}
+	if err := resolveProtocols(&e, base, local); err != nil {
+		return e, err
+	}
 	if err := Validate(e); err != nil {
 		return e, err
 	}
 	e.Hash = Hash(e)
 	return e, nil
+}
+
+// resolveProtocols fills e.Protocols from the defining workflow's list; a
+// repo-local protocol file with the same name replaces the global text.
+func resolveProtocols(e *Effective, base, local *Loaded) error {
+	def := base
+	if local != nil && local.Def.Extends == "" {
+		def = local
+	}
+	if def == nil {
+		return nil
+	}
+	for _, name := range def.Def.Protocols {
+		text, src := "", Global
+		if base != nil {
+			text = base.ProtocolTexts[name]
+		}
+		if local != nil {
+			if t, ok := local.ProtocolTexts[name]; ok {
+				text, src = t, Local
+			}
+		}
+		if strings.TrimSpace(text) == "" {
+			return fmt.Errorf("workflow %s: protocol %q not found (expected _protocols/%s.md)", e.ID, name, name)
+		}
+		e.Protocols = append(e.Protocols, Protocol{Name: name, Text: text})
+		e.Provenance["protocol."+name] = src
+	}
+	return nil
 }
 
 func fromLoaded(l Loaded, src Source) Effective {

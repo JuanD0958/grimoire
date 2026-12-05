@@ -160,16 +160,78 @@ func (c *Client) ListAssigned(ctx context.Context, q ports.TicketQuery) ([]ticke
 // Get implements ports.Tracker; Linear resolves identifiers like ENG-123.
 func (c *Client) Get(ctx context.Context, key string) (ticket.Ticket, error) {
 	var out struct {
-		Issue *issue `json:"issue"`
+		Issue *detailIssue `json:"issue"`
 	}
-	gql := `query($id: String!) { issue(id: $id) { description ` + issueFields + ` } }`
+	gql := `query($id: String!) { issue(id: $id) { description ` + issueFields + `
+  comments(last: 20) { nodes { body createdAt user { name } } }
+  relations { nodes { type relatedIssue { identifier title url state { name } } } }
+  inverseRelations { nodes { type issue { identifier title url state { name } } } }
+  attachments { nodes { title url } } } }`
 	if err := c.query(ctx, gql, map[string]any{"id": key}, &out); err != nil {
 		return ticket.Ticket{}, err
 	}
 	if out.Issue == nil {
 		return ticket.Ticket{}, fmt.Errorf("%w: %s", ports.ErrTicketNotFound, key)
 	}
-	return toTicket(*out.Issue), nil
+	d := out.Issue
+	t := toTicket(d.issue)
+	rel := map[string]string{"blocks": "blocks", "duplicate": "duplicates", "related": "relates to", "similar": "similar to"}
+	inv := map[string]string{"blocks": "is blocked by", "duplicate": "is duplicated by", "related": "relates to", "similar": "similar to"}
+	for _, r := range d.Relations.Nodes {
+		name := rel[r.Type]
+		if name == "" {
+			name = r.Type
+		}
+		t.Links = append(t.Links, ticket.Link{Relation: name, Key: r.RelatedIssue.Identifier, Title: r.RelatedIssue.Title, Status: r.RelatedIssue.State.Name, URL: r.RelatedIssue.URL})
+	}
+	for _, r := range d.InverseRelations.Nodes {
+		name := inv[r.Type]
+		if name == "" {
+			name = r.Type
+		}
+		t.Links = append(t.Links, ticket.Link{Relation: name, Key: r.Issue.Identifier, Title: r.Issue.Title, Status: r.Issue.State.Name, URL: r.Issue.URL})
+	}
+	for _, a := range d.Attachments.Nodes {
+		t.Links = append(t.Links, ticket.Link{Relation: "attachment", Title: a.Title, URL: a.URL})
+	}
+	cs := d.Comments.Nodes
+	sort.SliceStable(cs, func(i, j int) bool { return cs[i].CreatedAt < cs[j].CreatedAt })
+	for _, c := range cs {
+		at, _ := time.Parse(time.RFC3339, c.CreatedAt)
+		t.Comments = append(t.Comments, ticket.Comment{Author: c.User.Name, At: at, Body: c.Body})
+	}
+	return t, nil
+}
+
+type relIssue struct {
+	Identifier, Title, URL string
+	State                  struct{ Name string }
+}
+
+type detailIssue struct {
+	issue
+	Comments struct {
+		Nodes []struct {
+			Body      string `json:"body"`
+			CreatedAt string `json:"createdAt"`
+			User      struct{ Name string }
+		} `json:"nodes"`
+	} `json:"comments"`
+	Relations struct {
+		Nodes []struct {
+			Type         string   `json:"type"`
+			RelatedIssue relIssue `json:"relatedIssue"`
+		} `json:"nodes"`
+	} `json:"relations"`
+	InverseRelations struct {
+		Nodes []struct {
+			Type  string   `json:"type"`
+			Issue relIssue `json:"issue"`
+		} `json:"nodes"`
+	} `json:"inverseRelations"`
+	Attachments struct {
+		Nodes []struct{ Title, URL string } `json:"nodes"`
+	} `json:"attachments"`
 }
 
 // Projects implements ports.Tracker: Linear teams (key + name).

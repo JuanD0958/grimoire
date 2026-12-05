@@ -8,6 +8,7 @@
     "key": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*-[0-9]+$" },
     "source": { "type": "string" },
     "title": { "type": "string" },
+    "issue_type": { "type": "string" },
     "status": { "enum": ["new", "active", "paused", "done", "abandoned"] },
     "created_at": { "type": "string" },
     "worktree": {

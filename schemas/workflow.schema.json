@@ -11,6 +11,7 @@
     "workflow_version": { "type": "string" },
     "stages": { "type": ["array", "null"], "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } },
     "requires_capabilities": { "type": ["array", "null"], "items": { "type": "string" } },
+    "protocols": { "type": ["array", "null"], "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } },
     "extends": { "type": "string", "pattern": "^global:[a-z][a-z0-9-]*$" },
     "overrides": {
       "type": ["object", "null"],

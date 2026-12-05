@@ -79,4 +79,23 @@ type WorkflowSource interface {
 	ListLocalWorkflows(repo string) ([]string, error)
 	LoadLocalWorkflow(repo, id string) (*workflow.Loaded, error)
 	ScaffoldOverride(repo, id string) (string, error)
+	// BuiltinStatus compares the seeded built-in folders with this release.
+	BuiltinStatus() ([]BuiltinStatus, error)
+	// UpdateBuiltin backs up a seeded built-in folder and replaces it with
+	// this release's version; it returns the backup path.
+	UpdateBuiltin(id string) (string, error)
+}
+
+// Built-in folder states.
+const (
+	BuiltinCurrent  = "current"  // same as this release
+	BuiltinOutdated = "outdated" // an unmodified older release: safe to update
+	BuiltinModified = "modified" // edited locally (update backs it up)
+)
+
+// BuiltinStatus is one seeded built-in workflow folder (or _protocols).
+type BuiltinStatus struct {
+	ID      string
+	State   string
+	Changed []string // files that differ from this release
 }

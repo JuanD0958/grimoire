@@ -73,7 +73,7 @@ func (r *Runtime) Launch(ctx context.Context, req ports.LaunchRequest) (ports.La
 		argv = append(argv, "--session-id", req.SessionID)
 	}
 	if req.Workflow != nil && r.PluginRoot != "" {
-		dir := PluginDir(r.PluginRoot, req.EnvID)
+		dir := PluginDir(r.PluginRoot, req.EnvID, req.Workflow.ID)
 		if err := GeneratePlugin(dir, *req.Workflow, r.GrimoireVersion); err != nil {
 			return ports.LaunchSpec{}, fmt.Errorf("generate skills plugin: %w", err)
 		}

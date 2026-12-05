@@ -1,0 +1,10 @@
+version: 1
+id: context
+name: Context
+skill: context
+description: "Gather the full ticket context (tracker, comments, links, specs) and confirm it with the developer."
+depends_on: []
+inputs: [ticket.md]
+outputs: [context.md]
+approval: none
+optional: false

@@ -39,6 +39,7 @@ type Task struct {
 	Key         string    `yaml:"key"`
 	Source      string    `yaml:"source"`
 	Title       string    `yaml:"title"`
+	IssueType   string    `yaml:"issue_type,omitempty"` // tracker type (Bug, Story, Spike…); picks the workflow
 	Status      Status    `yaml:"status"`
 	CreatedAt   time.Time `yaml:"created_at"`
 	Worktree    Worktree  `yaml:"worktree"`

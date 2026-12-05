@@ -15,7 +15,9 @@ import (
 const PluginName = "grimoire"
 
 // PluginDir is <root>/<env-id>/grimoire (root = ~/.grimoire/runtime/claude).
-func PluginDir(root, envID string) string { return filepath.Join(root, envID, PluginName) }
+func PluginDir(root, envID, workflowID string) string {
+	return filepath.Join(root, envID, workflowID, PluginName)
+}
 
 // GeneratePlugin writes the skills plugin for e into dir (ADR-0005). Output is
 // deterministic: identical inputs produce byte-identical files. Skills of
@@ -91,6 +93,12 @@ func SkillMarkdown(e workflow.Effective, s workflow.Stage) string {
 	}
 	b.WriteString("\n## Instructions\n")
 	b.WriteString(strings.TrimSpace(s.Instructions) + "\n")
+	if len(e.Protocols) > 0 {
+		b.WriteString("\n## Protocols (apply in every stage)\n")
+		for _, p := range e.Protocols {
+			b.WriteString("\n" + strings.TrimSpace(p.Text) + "\n")
+		}
+	}
 
 	if len(s.Outputs) > 0 {
 		b.WriteString("\n## Output\n")

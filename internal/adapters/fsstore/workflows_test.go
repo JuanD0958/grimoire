@@ -41,8 +41,11 @@ func TestBuiltinWorkflowsSeedAndResolve(t *testing.T) {
 	for _, s := range e.Stages {
 		skills = append(skills, s.Skill)
 	}
-	if strings.Join(skills, ",") != "validate,research,plan,implement-plan,verify,review,address-feedback" {
-		t.Errorf("ADR-0009 skills: %v", skills)
+	if strings.Join(skills, ",") != "context,spec,plan,implement-plan,verify,review,address-feedback" {
+		t.Errorf("ADR-0013 skills: %v", skills)
+	}
+	if len(e.Protocols) != 3 || e.Protocols[1].Name != "checkpoints" {
+		t.Errorf("protocols %+v", e.Protocols)
 	}
 	// User edits to a seeded workflow survive re-init.
 	p := filepath.Join(h.WorkflowsDir(), "bug-fix", "workflow.yaml")

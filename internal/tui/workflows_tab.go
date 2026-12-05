@@ -8,23 +8,28 @@ import (
 
 	"github.com/JuanD0958/grimoire/internal/app/workflows"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
+	"github.com/JuanD0958/grimoire/internal/ports"
 	"github.com/JuanD0958/grimoire/internal/tui/theme"
 )
 
 type wfTabState struct {
-	list     []workflows.Summary
-	loaded   bool
-	idx      int
-	eff      workflow.Effective
-	effErr   string
-	effID    string
-	stageIdx int
-	scroll   int
+	updates   map[string]ports.BuiltinStatus // built-ins that differ from this release
+	updID     string                         // update being confirmed
+	announced bool
+	list      []workflows.Summary
+	loaded    bool
+	idx       int
+	eff       workflow.Effective
+	effErr    string
+	effID     string
+	stageIdx  int
+	scroll    int
 }
 
 type wfListMsg struct {
-	list []workflows.Summary
-	err  error
+	list    []workflows.Summary
+	updates []ports.BuiltinStatus
+	err     error
 }
 
 type wfEffMsg struct {
@@ -40,7 +45,8 @@ func (m *Model) wfListCmd() tea.Cmd {
 	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
 	return func() tea.Msg {
 		l, err := wf.List(ctx, env)
-		return wfListMsg{list: l, err: err}
+		u, _ := wf.BuiltinUpdates(ctx)
+		return wfListMsg{list: l, updates: u, err: err}
 	}
 }
 
@@ -59,6 +65,14 @@ func (m *Model) wfEffCmd() tea.Cmd {
 func (m *Model) onWfList(msg wfListMsg) tea.Cmd {
 	m.wft.loaded = true
 	m.wft.list = msg.list
+	m.wft.updates = map[string]ports.BuiltinStatus{}
+	for _, u := range msg.updates {
+		m.wft.updates[u.ID] = u
+	}
+	if len(msg.updates) > 0 && !m.wft.announced {
+		m.wft.announced = true
+		m.setNotice(fmt.Sprintf("%d built-in workflow update(s) · Workflows tab (3) · U update", len(msg.updates)), false)
+	}
 	if msg.err != nil {
 		m.setNotice(msg.err.Error(), true)
 	}
@@ -120,6 +134,22 @@ func (m *Model) onWorkflowsKey(k string) (tea.Model, tea.Cmd, bool) {
 	case "enter":
 		m.focus = focusWorkspace
 		return m, nil, true
+	case "U":
+		id := ""
+		if m.wft.idx < n {
+			id = m.wft.list[m.wft.idx].ID
+		}
+		if _, ok := m.wft.updates[id]; !ok {
+			if _, ok := m.wft.updates[workflowProtocols]; ok {
+				id = workflowProtocols
+			} else {
+				m.setNotice("No built-in update for this workflow", false)
+				return m, nil, true
+			}
+		}
+		m.wft.updID = id
+		m.modal = modalBuiltinUpdate
+		return m, nil, true
 	case "o":
 		if m.wft.idx < n {
 			s := m.wft.list[m.wft.idx]
@@ -160,12 +190,87 @@ func (m *Model) workflowList(w int) []string {
 		if s.Default {
 			name += theme.Dim.Render(" (default)")
 		}
+		if u, ok := m.wft.updates[s.ID]; ok {
+			tag += " " + updateTag(u)
+		}
 		out = append(out, selectRow(i == m.wft.idx, theme.Text.Render(name)+" "+tag))
 		if s.Err != nil {
 			out = append(out, "  "+theme.Bad.Render("invalid: "+s.Err.Error()))
 		}
 	}
-	return append(out, "", theme.Dim.Render("⏎ inspect · o override for this repo"))
+	if u, ok := m.wft.updates[workflowProtocols]; ok {
+		out = append(out, " "+theme.Text.Render("shared protocols")+" "+updateTag(u))
+	}
+	hint := "⏎ inspect · o override for this repo"
+	if len(m.wft.updates) > 0 {
+		hint = "⏎ inspect · o override · U update"
+	}
+	return append(out, "", theme.Dim.Render(hint))
+}
+
+// workflowProtocols is the shared protocols folder (updated like a built-in).
+const workflowProtocols = "_protocols"
+
+func updateTag(u ports.BuiltinStatus) string {
+	if u.State == ports.BuiltinModified {
+		return theme.Warning.Render("update · edited")
+	}
+	return theme.Info.Render("update")
+}
+
+type builtinUpdatedMsg struct {
+	id, backup string
+	err        error
+}
+
+func (m *Model) onBuiltinUpdateKey(k string) (tea.Model, tea.Cmd) {
+	switch k {
+	case "y":
+		id := m.wft.updID
+		m.modal = modalNone
+		wf, ctx := m.opts.Workflows, m.ctx
+		m.busy = "Updating " + id + "…"
+		return m, func() tea.Msg {
+			b, err := wf.UpdateBuiltin(ctx, id)
+			return builtinUpdatedMsg{id: id, backup: b, err: err}
+		}
+	case "n", "esc":
+		m.modal = modalNone
+	}
+	return m, nil
+}
+
+func (m *Model) onBuiltinUpdated(msg builtinUpdatedMsg) tea.Cmd {
+	m.busy = ""
+	if msg.err != nil {
+		m.setNotice(msg.err.Error(), true)
+		return nil
+	}
+	m.setNotice("Updated "+msg.id+" · old copy in "+msg.backup+" · tasks show \"workflow changed · A adopt\"", false)
+	return tea.Batch(m.wfListCmd(), m.wfEffCmd(), m.planTabCmd())
+}
+
+func (m *Model) builtinUpdateView() string {
+	u := m.wft.updates[m.wft.updID]
+	var b strings.Builder
+	b.WriteString(theme.Title.Render("Update built-in "+u.ID+"?") + "\n\n")
+	if u.State == ports.BuiltinModified {
+		b.WriteString(theme.Warning.Render("Your copy has local edits. They'll be moved to a backup folder, not merged.") + "\n")
+		b.WriteString(theme.Dim.Render("For repo-specific changes, prefer an override (o) after updating.") + "\n\n")
+	} else {
+		b.WriteString(theme.Text.Render("Your copy is an unmodified older release.") + "\n\n")
+	}
+	b.WriteString(theme.Dim.Render("Changed files:") + "\n")
+	for i, f := range u.Changed {
+		if i == 12 {
+			b.WriteString(theme.Dim.Render(fmt.Sprintf("  … %d more", len(u.Changed)-12)) + "\n")
+			break
+		}
+		b.WriteString("  " + f + "\n")
+	}
+	b.WriteString("\n" + theme.Dim.Render("The old folder is kept in ~/.grimoire/workflows/.backup/. Running sessions pick up\nnew skills when resumed; tasks adopt the new version with A in the Plan tab.") + "\n\n")
+	b.WriteString(theme.KeyHint.Render("y") + " update · " + theme.KeyHint.Render("n") + " cancel")
+	return theme.Modal().Width(min(80, m.w-4)).Render(b.String())
 }
 
 // workflowExplain is the Effective workflow view: stages with provenance and

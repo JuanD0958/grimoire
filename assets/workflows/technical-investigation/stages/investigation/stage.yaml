@@ -1,0 +1,11 @@
+version: 1
+id: investigation
+name: Investigation
+skill: investigate
+description: "Investigate with evidence and checkpoints."
+depends_on: 
+  - { stage: context, requires: done }
+inputs: [ticket.md, context.md, evidence.md]
+outputs: [findings.md]
+approval: none
+optional: false

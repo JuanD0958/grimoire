@@ -345,6 +345,10 @@ func (f *fakeIntegrations) OpenLinearKeyPage() error { return nil }
 
 // fakeWorkflows runs the real domain state machine in memory.
 type fakeWorkflows struct {
+	selected []string
+	updates  []ports.BuiltinStatus
+	updated  []string
+	evidence map[string][]workflow.EvidenceRequest
 	mu       sync.Mutex
 	eff      workflow.Effective
 	state    map[string]*workflow.TaskState
@@ -389,7 +393,18 @@ func (f *fakeWorkflows) ForTask(_ context.Context, _ environment.Environment, ke
 		c := *s
 		cp.Stages[id] = &c
 	}
-	return workflows.TaskView{Workflow: f.eff, State: cp}, nil
+	return workflows.TaskView{Workflow: f.eff, State: cp, Evidence: f.evidence[key]}, nil
+}
+func (f *fakeWorkflows) Waiting(_ context.Context, _ environment.Environment, keys []string) map[string][]workflow.EvidenceRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string][]workflow.EvidenceRequest{}
+	for _, k := range keys {
+		if open := workflow.OpenEvidence(f.evidence[k]); len(open) > 0 {
+			out[k] = open
+		}
+	}
+	return out
 }
 func (f *fakeWorkflows) Adopt(context.Context, environment.Environment, string) error { return nil }
 func (f *fakeWorkflows) OnPrompt(context.Context, environment.Environment, string, string) (bool, error) {
@@ -415,6 +430,33 @@ func (f *fakeWorkflows) Next(_ context.Context, _ environment.Environment, key s
 	defer f.mu.Unlock()
 	s, ready, why, _ := f.st(key).Next(f.eff)
 	return s, ready, why, nil
+}
+func (f *fakeWorkflows) Suggest(_ context.Context, _ environment.Environment, _ string, issueType string) workflows.Choice {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sug := "software-development"
+	if issueType == "Bug" {
+		sug = "bug-fix"
+	}
+	return workflows.Choice{Suggested: sug, Options: []string{"bug-fix", "software-development", "technical-investigation"}}
+}
+func (f *fakeWorkflows) Select(_ context.Context, _ environment.Environment, key, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.selected = append(f.selected, key+"="+id)
+	return nil
+}
+func (f *fakeWorkflows) BuiltinUpdates(context.Context) ([]ports.BuiltinStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]ports.BuiltinStatus(nil), f.updates...), nil
+}
+func (f *fakeWorkflows) UpdateBuiltin(_ context.Context, id string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.updated = append(f.updated, id)
+	f.updates = nil
+	return "/home/.grimoire/workflows/.backup/" + id + "-1", nil
 }
 func (f *fakeWorkflows) Artifact(_ context.Context, _ environment.Environment, _ string, name string) (string, error) {
 	return "# " + name + "\n\nArtifact body for " + name + ".\n", nil

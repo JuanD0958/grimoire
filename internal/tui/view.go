@@ -486,6 +486,8 @@ func (m *Model) modalView() string {
 		return m.sourceView()
 	case modalPluginInstall:
 		return m.installView()
+	case modalBuiltinUpdate:
+		return m.builtinUpdateView()
 	case modalJiraForm:
 		return m.jiraFormView()
 	case modalImport:

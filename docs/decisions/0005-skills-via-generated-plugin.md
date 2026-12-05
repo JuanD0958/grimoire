@@ -1,6 +1,6 @@
 # ADR-0005: Grimoire skills are delivered as a generated local plugin via `--plugin-dir`
 
-- **Status:** Accepted (verified in M0 against Claude Code 2.1.326, see [M0-report](../roadmap/M0-report.md))
+- **Status:** Accepted (verified in M0 against Claude Code 2.1.326, see [M0-report](../roadmap/M0-report.md)); location amended by [ADR-0014](0014-skills-plugin-per-workflow.md): one plugin per environment **and workflow**
 - **Date:** 2026-12-04
 
 ## Context

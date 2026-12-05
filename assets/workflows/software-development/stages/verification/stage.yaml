@@ -2,10 +2,10 @@ version: 1
 id: verification
 name: Verification
 skill: verify
-description: Verify the change against the acceptance criteria.
+description: "Verify every spec scenario and the acceptance criteria."
 depends_on: 
   - { stage: implementation, requires: done }
-inputs: [ticket.md, validation.md, plan.md, implementation.md]
+inputs: [ticket.md, context.md, spec.md, plan.md, implementation.md]
 outputs: [verification.md]
 approval: none
 optional: false
