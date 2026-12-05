@@ -30,7 +30,8 @@
           },
           "additionalProperties": { "type": "string" }
         },
-        "base": { "type": "string" }
+        "base": { "type": "string" },
+        "copy": { "type": ["array", "null"], "items": { "type": "string", "minLength": 1 } }
       },
       "additionalProperties": false
     },

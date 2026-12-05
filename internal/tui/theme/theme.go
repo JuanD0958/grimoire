@@ -22,6 +22,12 @@ const (
 	SelectBar = "▌"
 	Branch    = "⎇"
 	Health    = "●"
+	Working   = "●"
+	IdleGlyph = "○"
+	Attention = "◆"
+	Crashed   = "✕"
+	Suspended = "◌"
+	Unseen    = "•"
 )
 
 // Shared styles.
@@ -36,6 +42,7 @@ var (
 	TabOn    = lipgloss.NewStyle().Foreground(Accent2).Bold(true).Underline(true)
 	TabOff   = lipgloss.NewStyle().Foreground(Muted)
 	ModeNAV  = lipgloss.NewStyle().Foreground(lipgloss.Color("#0B0B10")).Background(Accent2).Bold(true).Padding(0, 1)
+	ModeTERM = lipgloss.NewStyle().Foreground(lipgloss.Color("#0B0B10")).Background(OK).Bold(true).Padding(0, 1)
 	KeyHint  = lipgloss.NewStyle().Foreground(FG).Bold(true)
 	Selected = lipgloss.NewStyle().Foreground(FG).Background(lipgloss.Color("#1E1B2E"))
 )

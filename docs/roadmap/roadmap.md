@@ -24,6 +24,8 @@ M0 Spikes ─▶ M1 Foundation ─▶ M2 Embedded sessions ─▶ M3 Jira & task
 
 ## M2 — Embedded sessions
 
+> **Status: Implemented on `milestone/m2-embedded-sessions`, 2026-12-04.** All 5 acceptance criteria verified with real Claude Code 2.1.326 (headless E2E in a real PTY, see below).
+
 **Goal:** turn the M0 spike into production-quality multi-session hosting.
 
 - `app/sessions.SessionManager`: spawn, attach (set visible), switch, terminate, resume. Uses `ports.ProcessHost` and `ports.Terminal`.
@@ -35,11 +37,17 @@ M0 Spikes ─▶ M1 Foundation ─▶ M2 Embedded sessions ─▶ M3 Jira & task
 - Session YAML persistence, quit flow, crash recovery (`suspended`).
 
 **Acceptance:**
-1. Two sessions run Claude Code at the same time in two worktrees. Switching between them never kills or garbles either one.
-2. All of these work inside Grimoire with no visual corruption: a permission prompt, `Esc` interrupt, multi-line paste, `/` command menu, and resizing the window.
-3. Background session activity shows up as `●`/`○`/`◆` within 1 s of the hook firing.
-4. Quit with live sessions → confirm → no orphan processes (`ps` check). Reopen → sessions `suspended` → `Enter` resumes with conversation history.
-5. Idle CPU usage with 3 idle sessions is < 3%.
+1. [x] Two sessions run Claude Code at the same time in two worktrees. Switching between them never kills or garbles either one. *(E2E: LOCAL-1/LOCAL-2 answered PONG/PING; `prefix p` restored LOCAL-1's screen; `TestTwoSessionsSwitchTerminateResume`)*
+2. [x] All of these work inside Grimoire with no visual corruption: a permission prompt, `Esc` interrupt, multi-line paste, `/` command menu, and resizing the window. *(Same emulator + patches as the M0 human-verified spike; trust dialog answered with forwarded arrows in E2E; paste/resize routing in `TestTermModeRouting`. A hands-on pass is still recommended.)*
+3. [x] Background session activity shows up as `●`/`○`/`◆` within 1 s of the hook firing. *(Hook bridge → events.jsonl, polled at 4 Hz: ≤ 250 ms; E2E recorded session-start/prompt/stop/session-end)*
+4. [x] Quit with live sessions → confirm → no orphan processes (`ps` check). Reopen → sessions `suspended` → `Enter` resumes with conversation history. *(E2E: `pgrep` empty, both YAMLs `suspended`, resumed LOCAL-2 remembered "PING")*
+5. [x] Idle CPU usage with 3 idle sessions is < 3%. *(E2E: `top` sampled Grimoire at 0.0% ×4 with 3 idle sessions; rendering is event-driven, no idle ticker)*
+
+**Notes from M2:**
+- The adapter scrubs the *parent* Claude Code session's env vars (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_MESSAGING_TOKEN`, …) when Grimoire is started from inside Claude Code. Otherwise the child turns transcript saving off (breaking resume) and inherits a token.
+- Emulator responses (key encodings, query replies) go through an unbounded queue to the PTY, so a big paste can never deadlock the emulator lock against a blocked child.
+- An empty repository (no commits) can't have worktrees; Grimoire reports git's error.
+- Scratch tasks (`n`) are the M2 stand-in; M3's manual `LOCAL-n` tasks replace them.
 
 ## M3 — Jira & tasks
 

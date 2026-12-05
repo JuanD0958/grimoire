@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "sessions/<id>.yaml",
+  "type": "object",
+  "required": ["version", "id", "task", "runtime", "cwd", "started_at", "process_state"],
+  "properties": {
+    "version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "task": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*-[0-9]+$" },
+    "runtime": { "type": "string", "minLength": 1 },
+    "runtime_version": { "type": "string" },
+    "cwd": { "type": "string", "pattern": "^/" },
+    "started_at": { "type": "string" },
+    "last_activity_at": { "type": ["string", "null"] },
+    "ended_at": { "type": ["string", "null"] },
+    "process_state": { "enum": ["starting", "running", "exited", "crashed", "suspended"] },
+    "exit_code": { "type": ["integer", "null"] },
+    "resumed_from": { "type": "string" }
+  },
+  "additionalProperties": false
+}

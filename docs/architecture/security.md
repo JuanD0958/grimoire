@@ -15,7 +15,7 @@
 | S10 | Hook bridge is offline, fast, and only appends to Grimoire-owned files | `cmd/grimoire hook` |
 | S11 | Cross-repo sources are read-only by instruction; writes elsewhere require explicit authorization | adapter prompt + Q-09 |
 | S12 | Clear feedback when Claude Code permissions are insufficient: Grimoire doesn't bypass Claude's permission system (`--dangerously-skip-permissions` is never added by default) | `adapters/claude` |
-| S13 | Grimoire never passes secrets to Claude via args or env | `adapters/claude` |
+| S13 | Grimoire never passes secrets to Claude via args or env, including a parent Claude Code session's messaging token when Grimoire runs inside one (scrubbed) | `adapters/claude` |
 | S14 | Single-instance lock prevents concurrent writers | `runtime/grimoire.lock` |
 
 Threat notes:

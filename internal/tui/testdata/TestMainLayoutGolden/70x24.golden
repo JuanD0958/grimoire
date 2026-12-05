@@ -9,10 +9,10 @@
 │                                                                    │
 │                                                                    │
 │                                                                    │
+│                         LOCAL-1 First task                         │
+│                      task/local-1-first-task                       │
 │                                                                    │
-│                   Select a ticket to start work.                   │
-│                                                                    │
-│               Sessions arrive in M2 · tickets in M3                │
+│                      ⏎ start / resume session                      │
 │                                                                    │
 │                                                                    │
 │                                                                    │
@@ -21,4 +21,4 @@
 │                                                                    │
 │                                                                    │
 ╰────────────────────────────────────────────────────────────────────╯
- NAV  ↑↓ move · tab focus · 1-5 tabs · e env · ? help · q quit        
+ NAV  ↑↓ move · ⏎ open · t terminal · n new · w sessions · e env · ?… 

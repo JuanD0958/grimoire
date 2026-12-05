@@ -45,6 +45,7 @@ var (
 	flagSnapshot = flag.Duration("snapshot", 0, "headless mode: run for this long, print the screen, exit")
 	flagCols     = flag.Int("cols", 100, "headless mode: columns")
 	flagRows     = flag.Int("rows", 40, "headless mode: rows")
+	flagShots    = flag.String("shots", "", `headless mode: also print the screen at these times, e.g. "3s;8s"`)
 	flagSend     = flag.String("send", "", `headless mode: scripted input, e.g. "1s=\r;2s=n" (delay since start = text)`)
 )
 
@@ -494,8 +495,23 @@ func snapshot(argv []string, rec io.Writer) int {
 				fmt.Fprintln(os.Stderr, "bad -send step:", step)
 				return 1
 			}
-			text = strings.NewReplacer(`\r`, "\r", `\e`, "\x1b").Replace(text)
+			text = strings.NewReplacer(`\r`, "\r", `\e`, "\x1b", `\x1d`, "\x1d").Replace(text)
 			time.AfterFunc(d, func() { _, _ = s.ptmx.Write([]byte(text)) })
+		}
+	}
+	if *flagShots != "" {
+		for _, at := range strings.Split(*flagShots, ";") {
+			d, err := time.ParseDuration(at)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "bad -shots time:", at)
+				return 1
+			}
+			time.AfterFunc(d, func() {
+				s.mu.Lock()
+				scr := s.emu.String()
+				s.mu.Unlock()
+				fmt.Printf("===== shot @%s =====\n%s\n", at, scr)
+			})
 		}
 	}
 	var firstOutput time.Duration

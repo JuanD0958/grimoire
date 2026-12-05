@@ -20,8 +20,9 @@ TUI ─────────────────────────�
 Per session:
 
 1. **Spawn.** `creack/pty.StartWithSize(cmd, size)`, where `cmd` is built from the `Runtime.LaunchSpec` (argv, env, cwd = worktree). Env adds `TERM=xterm-256color` and `COLORTERM=truecolor`, plus `GRIMOIRE_SESSION_ID`, `GRIMOIRE_TASK_DIR`, and `GRIMOIRE_ENV_ID`.
+1b. **Responses.** The emulator's replies (encoded keys, pastes, query answers) are copied into an unbounded queue that a separate goroutine writes to the PTY, so the emulator never blocks on a child that isn't reading.
 2. **Read loop.** A goroutine reads the PTY into a 32 KiB buffer, calls `terminal.Write(buf)` (protected by a mutex), sets `dirty=true`, and updates `last_output_at`.
-3. **Render.** The TUI runs a `tea.Tick` at `ui.fps`. If the **visible** session is dirty, it takes a `Snapshot()` and renders the cells to a string. Each row's runs of equal style are merged into a single Lip Gloss/ANSI sequence. Background sessions keep feeding their emulators but are not rendered.
+3. **Render.** Output signals the TUI (coalesced), which schedules one frame at `ui.fps`; with no output there are no wakeups. If the **visible** session is dirty, it takes a `Snapshot()` and renders the cells to a string. Each row's runs of equal style are merged into a single Lip Gloss/ANSI sequence. Background sessions keep feeding their emulators but are not rendered.
 4. **Input.** In TERM mode each `tea.KeyMsg` is encoded back into bytes (arrows → `ESC [ A`, alt → `ESC` prefix, ctrl combinations, function keys, bracketed paste), written to the PTY master, and never handled by Grimoire, except for the prefix key.
 5. **Resize.** When the terminal pane's inner size changes, Grimoire calls `pty.Setsize`, then `terminal.Resize`. Hidden sessions are also resized to the current pane size, so switching to one doesn't trigger a reflow.
 6. **Exit.** `cmd.Wait()` in a goroutine produces a `SessionExited{code}` event. The last screen stays visible in a dimmed style with "Session ended (code N) · ⏎ resume · x close".

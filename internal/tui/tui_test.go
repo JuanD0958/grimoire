@@ -86,7 +86,11 @@ func (fakeOnboarding) CheckTools(context.Context) []onboarding.ToolCheck {
 }
 
 func newModel(envs *fakeEnvs) *tui.Model {
-	return tui.New(tui.Options{Envs: envs, Onboarding: fakeOnboarding{}, Cwd: "/code/esm-api", Version: "v0.1.0"})
+	return newModelWith(envs, newFakeSessions())
+}
+
+func newModelWith(envs *fakeEnvs, s *fakeSessions) *tui.Model {
+	return tui.New(tui.Options{Envs: envs, Onboarding: fakeOnboarding{}, Sessions: s, Cwd: "/code/esm-api", Version: "v0.1.0", PrefixKey: "ctrl+]"})
 }
 
 func registered() *fakeEnvs {
@@ -166,10 +170,11 @@ func TestHelpAndSwitcher(t *testing.T) {
 	waitFor(t, tm, "Register new")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
-	waitFor(t, tm, "esm-web ⎇ main")
-	_ = finalFrame(t, tm)
-	if envs.last != "esm-web" {
-		t.Errorf("last used = %q", envs.last)
+	// The renderer only emits changed cells, so wait for the changed part.
+	waitFor(t, tm, "web")
+	frame := finalFrame(t, tm)
+	if envs.last != "esm-web" || !strings.Contains(frame, "esm-web ⎇ main") {
+		t.Errorf("last used = %q, header:\n%s", envs.last, strings.SplitN(frame, "\n", 2)[0])
 	}
 }
 
@@ -205,5 +210,51 @@ func TestOnboardingApproveExclude(t *testing.T) {
 	_ = finalFrame(t, tm)
 	if envs.approved == nil || !*envs.approved {
 		t.Errorf("approve = %v, want true", envs.approved)
+	}
+}
+
+// TERM mode: keys go to the PTY except the prefix chord; prefix esc → NAV.
+func TestTermModeRouting(t *testing.T) {
+	fs := newFakeSessions()
+	tm := teatest.NewTestModel(t, newModelWith(registered(), fs), teatest.WithInitialTermSize(120, 40))
+	waitFor(t, tm, "LOCAL-1")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter}) // open LOCAL-1
+	waitFor(t, tm, "TERM")
+	tm.Type("qe?") // single-letter NAV shortcuts must reach the PTY in TERM mode
+	tm.Send(tea.PasteMsg{Content: "pasted"})
+	tm.Send(tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+	waitFor(t, tm, "NAV")
+	tm.Type("q") // NAV again: q asks to confirm because a session is live
+	waitFor(t, tm, "Quit Grimoire?")
+	tm.Type("y")
+	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+	if got := fs.typed(); got != "qe?" {
+		t.Errorf("PTY got %q, want %q", got, "qe?")
+	}
+	if len(fs.pastes) != 1 || fs.pastes[0] != "pasted" {
+		t.Errorf("pastes %v", fs.pastes)
+	}
+	if !fs.shutdown {
+		t.Error("quit didn't shut sessions down")
+	}
+	if fs.size.Cols == 0 {
+		t.Error("PTY never resized to the pane")
+	}
+}
+
+func TestNewScratchTask(t *testing.T) {
+	fs := newFakeSessions()
+	tm := teatest.NewTestModel(t, newModelWith(registered(), fs), teatest.WithInitialTermSize(120, 40))
+	waitFor(t, tm, "LOCAL-1")
+	tm.Type("n")
+	waitFor(t, tm, "New scratch task")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
+	tm.Type("Try things")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "Try things")
+	frame := finalFrame(t, tm)
+	if !strings.Contains(frame, "TERM") || !strings.Contains(frame, "fake pty for") {
+		t.Errorf("expected attached session in TERM mode:\n%s", frame)
 	}
 }
