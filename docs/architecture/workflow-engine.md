@@ -4,7 +4,7 @@ The engine **loads, merges, validates, and explains** workflows, tracks per-task
 
 ## Built-in workflows (v2: spec-driven, human in the loop)
 
-Three tracks ([ADR-0013](../decisions/0013-spec-driven-hitl-workflows.md), superseding ADR-0009). Every stage's skill also includes the shared **protocols** (below).
+Three tracks, plus the manual `ticket-triage` workflow ([ADR-0013](../decisions/0013-spec-driven-hitl-workflows.md), superseding ADR-0009). Every stage's skill also includes the shared **protocols** (below).
 
 **`software-development`: Feature (spec-driven)**
 
@@ -21,6 +21,8 @@ Three tracks ([ADR-0013](../decisions/0013-spec-driven-hitl-workflows.md), super
 **`bug-fix`: Bug Fix (root cause first)**: `context` → `rca` (`/grimoire:root-cause`: reproduction, hypothesis table H1… open/ruled out/confirmed, evidence, mechanism, blast radius, regression test design; **approval** only once confirmed by evidence) → `planning` (needs rca approved; fix + regression test + data repair; **approval**) → `implementation` (`/grimoire:fix`, test first: the regression test must fail before the fix) → `verification` → `review`.
 
 **`technical-investigation`**: `context` → `investigation` (`/grimoire:investigate`, `findings.md`, checkpoints "approach" and "findings so far") → `report` (**approval**).
+
+**`ticket-triage`** (triage; never auto-selected, pick it with `w`): Definition-of-Ready gate for tickets that may need more detail. `context` (full ticket, all comments, linked/parent tickets, repo cross-check, wiki search using the `.grimoire/memory/wiki-index.md` cache) → `triage` (`/grimoire:triage`, `triage.md`: DoR scorecard, false-positive/misconfiguration check, verdict `🟢 READY` / `🟡 NEEDS CLARIFICATION` / `🔴 LIKELY FALSE POSITIVE` with confidence, ready-to-post reply; **approval**). Read-only: it never edits code or the tracker.
 
 ### Protocols
 

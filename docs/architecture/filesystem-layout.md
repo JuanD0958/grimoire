@@ -16,6 +16,7 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
 │   ├── software-development/  # Feature (spec-driven)
 │   ├── bug-fix/               # Bug Fix (root cause first)
 │   ├── technical-investigation/
+│   ├── ticket-triage/         # ticket triage / Definition-of-Ready gate
 │   └── .backup/               # previous copies replaced by "U update built-in"
 ├── plugins/
 │   ├── catalog.yaml           # cached marketplace index (regenerable)
@@ -44,6 +45,7 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
 ├── workflows/                 # local workflows and overrides
 │   └── software-development/workflow.yaml   # extends: global:software-development
 ├── memory/
+│   ├── wiki-index.md          # cached summaries of high-value wiki pages (ticket-triage)
 │   ├── architecture.md
 │   ├── conventions.md
 │   └── decisions.md

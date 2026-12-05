@@ -79,11 +79,12 @@ grimoire
 
 ### Workflow commands
 
-| Track (chosen from the ticket type) | Commands, in order |
+| Track | Commands, in order |
 |---|---|
 | **Feature** (Story, Task, …) | `context` → `spec` ✋ → `plan` ✋ → `implement-plan` → `verify` → `review` → `address-feedback` |
 | **Bug** | `context` → `root-cause` ✋ → `plan` ✋ → `fix` (test first) → `verify` → `review` |
 | **Investigation** (Spike, …) | `context` → `investigate` → `report` ✋ |
+| **Ticket triage** (pick it with `w`; never automatic) | `context` → `triage` ✋ (Definition-of-Ready check, false-positive check, verdict and a draft reply; read-only, caches wiki findings in `<repo>/.grimoire/memory/wiki-index.md`) |
 
 Each command is `/grimoire:<name>`; ✋ marks a stage that needs your approval. The mapping from ticket type to workflow is configurable in `<repo>/.grimoire/project.yaml` (`workflows_by_type`).
 
