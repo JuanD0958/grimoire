@@ -1,7 +1,8 @@
 version: 1
 id: bug-fix
-name: Bug Fix
-description: Reproduce → root cause → approved fix plan → fix → verify → review
-workflow_version: 1.0.0
-stages: [validation, research, planning, implementation, verification, review]
+name: Bug Fix (root cause first)
+description: Ticket context → root cause analysis (approval) → fix plan (approval) → test-first fix → verification → review
+workflow_version: 2.0.0
+stages: [context, rca, planning, implementation, verification, review]
+protocols: [ticket-context, checkpoints, evidence]
 requires_capabilities: []

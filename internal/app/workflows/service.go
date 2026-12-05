@@ -18,6 +18,7 @@ import (
 
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
+	"github.com/JuanD0958/grimoire/internal/domain/ticket"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
@@ -140,6 +141,8 @@ type TaskView struct {
 	State    workflow.TaskState
 	Changed  bool  // the effective workflow changed since the task adopted it
 	Err      error // the workflow doesn't resolve
+	// Evidence lists the requests in evidence.md (open ones wait for the developer).
+	Evidence []workflow.EvidenceRequest
 }
 
 // ForTask returns the task's workflow, initializing task.yaml's workflow
@@ -153,12 +156,10 @@ func (s *Service) ForTask(ctx context.Context, env environment.Environment, key 
 	if t.Workflow != nil {
 		id = t.Workflow.ID
 	}
-	var e workflow.Effective
 	if id == "" {
-		e, err = s.Default(ctx, env)
-	} else {
-		e, err = s.Resolve(ctx, env, id)
+		id = s.ForType(ctx, env, t.IssueType)
 	}
+	e, err := s.Resolve(ctx, env, id)
 	if err != nil {
 		return TaskView{Task: t, Err: err}, nil
 	}
@@ -169,7 +170,11 @@ func (s *Service) ForTask(ctx context.Context, env environment.Environment, key 
 			return TaskView{}, err
 		}
 	}
-	return TaskView{Task: t, Workflow: e, State: *t.Workflow, Changed: t.Workflow.ResolvedHash != e.Hash}, nil
+	v := TaskView{Task: t, Workflow: e, State: *t.Workflow, Changed: t.Workflow.ResolvedHash != e.Hash}
+	if b, err := s.tasks.ReadArtifact(env.Path, key, workflow.EvidenceFile); err == nil {
+		v.Evidence = workflow.ParseEvidence(string(b))
+	}
+	return v, nil
 }
 
 // Effective is ForTask's workflow (for launching sessions).
@@ -182,6 +187,121 @@ func (s *Service) Effective(ctx context.Context, env environment.Environment, ke
 		return nil, v.Err
 	}
 	return &v.Workflow, nil
+}
+
+// BuiltinUpdates lists built-in folders (workflows and _protocols) that
+// differ from this release.
+func (s *Service) BuiltinUpdates(ctx context.Context) ([]ports.BuiltinStatus, error) {
+	all, err := s.src.BuiltinStatus()
+	if err != nil {
+		return nil, err
+	}
+	var out []ports.BuiltinStatus
+	for _, b := range all {
+		if b.State != ports.BuiltinCurrent {
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
+// UpdateBuiltin replaces a built-in folder with this release's version
+// (the old one is backed up). Tasks using it then show "workflow changed".
+func (s *Service) UpdateBuiltin(ctx context.Context, id string) (string, error) {
+	return s.src.UpdateBuiltin(id)
+}
+
+// ForType returns the workflow id for a tracker issue type: project.yaml
+// workflows_by_type, then the built-in defaults (Bug → bug-fix, Spike →
+// technical-investigation), then default_workflow. An id that doesn't
+// resolve falls back to the default workflow.
+func (s *Service) ForType(ctx context.Context, env environment.Environment, issueType string) string {
+	p, err := s.projects.LoadProject(env.Path)
+	if err != nil {
+		return "software-development"
+	}
+	id := p.WorkflowFor(ticket.KindOf(issueType).String())
+	if _, err := s.Resolve(ctx, env, id); err != nil {
+		return p.WorkflowFor("default")
+	}
+	return id
+}
+
+// Choice is the workflow suggested for a ticket in the start dialog.
+type Choice struct {
+	Suggested string   // from the issue type (or the task's current workflow)
+	Options   []string // valid workflow ids
+	Locked    bool     // the task already started a stage; switching isn't offered
+}
+
+// Suggest returns the workflow choice for starting key (issueType from the tracker).
+func (s *Service) Suggest(ctx context.Context, env environment.Environment, key, issueType string) Choice {
+	c := Choice{Suggested: s.ForType(ctx, env, issueType)}
+	if list, err := s.List(ctx, env); err == nil {
+		for _, w := range list {
+			if w.Err == nil {
+				c.Options = append(c.Options, w.ID)
+			}
+		}
+	}
+	if t, err := s.tasks.GetTask(env.Path, key); err == nil && t.Workflow != nil {
+		c.Suggested = t.Workflow.ID
+		c.Locked = started(*t.Workflow)
+	}
+	return c
+}
+
+func started(st workflow.TaskState) bool {
+	for _, ss := range st.Stages {
+		if ss != nil && ss.State != workflow.Pending {
+			return true
+		}
+	}
+	return false
+}
+
+// ErrWorkflowStarted is returned when switching a task that already started a stage.
+var ErrWorkflowStarted = errors.New("the task already started a stage; adopt changes instead of switching")
+
+// Select sets the task's workflow (only before any stage started).
+func (s *Service) Select(ctx context.Context, env environment.Environment, key, id string) error {
+	t, err := s.tasks.GetTask(env.Path, key)
+	if err != nil {
+		return err
+	}
+	if t.Workflow != nil && t.Workflow.ID == id {
+		return nil
+	}
+	if t.Workflow != nil && started(*t.Workflow) {
+		return ErrWorkflowStarted
+	}
+	e, err := s.Resolve(ctx, env, id)
+	if err != nil {
+		return err
+	}
+	st := workflow.NewTaskState(e)
+	t.Workflow = &st
+	if err := s.tasks.SaveTask(env.Path, t); err != nil {
+		return err
+	}
+	s.record(env, key, task.ActWorkflowAdopted, "selected "+e.ID)
+	return nil
+}
+
+// Waiting returns the open evidence requests per task key (tasks without
+// any are omitted).
+func (s *Service) Waiting(ctx context.Context, env environment.Environment, keys []string) map[string][]workflow.EvidenceRequest {
+	out := map[string][]workflow.EvidenceRequest{}
+	for _, k := range keys {
+		b, err := s.tasks.ReadArtifact(env.Path, k, workflow.EvidenceFile)
+		if err != nil {
+			continue
+		}
+		if open := workflow.OpenEvidence(workflow.ParseEvidence(string(b))); len(open) > 0 {
+			out[k] = open
+		}
+	}
+	return out
 }
 
 // Adopt moves the task to the current effective workflow, carrying states.

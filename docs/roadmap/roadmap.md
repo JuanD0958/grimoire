@@ -159,6 +159,20 @@ Results (2026-12-04, Claude Code 2.1.326):
 - [x] User test (2026-12-04): the `atlassian` plugin, recommended and installed through Grimoire, worked fine.
 - [ ] Analysis on the user's 3 real repos (Go, TS/React, Terraform): not run yet.
 
+## Workflows v2 (between M7 and M8)
+
+> **Status: Implemented on `workflows-v2`, 2026-12-04.** [ADR-0013](../decisions/0013-spec-driven-hitl-workflows.md), [ADR-0014](../decisions/0014-skills-plugin-per-workflow.md).
+
+Spec-driven, human-in-the-loop workflows: ticket context first (ticket.md now has comments, linked issues and pages), shared protocols (checkpoints, evidence requests), dual-track discovery (bug → root cause analysis, feature → spec), workflow picked by ticket type, evidence requests tracked in the UI, built-in update prompt, skills plugin per workflow.
+
+Verified with real Claude Code (Haiku), scratch repo with a planted discount bug, task routed to `bug-fix` via `workflows_by_type`:
+- [x] `/grimoire:context` stopped at "⏸ Checkpoint: context" with grounded findings (`total.go:14–17`), assumptions and numbered questions, and waited.
+- [x] Root cause: reproduction test failing with -20/-200/-1000, mechanism identified, questions on intent and data repair.
+- [x] After answers, the agent opened `## E1 · open · Negative stored totals grouped by discount_pct` (exact read-only SQL, where, why, expected shape) and stopped. Grimoire showed the "needs you: E1" notice, "waiting for you: E1" on the ticket row, and "◆ Waiting for you (1)" in the Plan tab.
+- [x] Built-in update: startup notice "2 built-in workflow update(s)", `U` replaced `bug-fix` and `_protocols` with backups in `workflows/.backup/`; `A` adopted on the task.
+- Fixes from the run: the checkpoint protocol now forbids starting the next stage on its own (Haiku moved from context into root cause after an answer); the RCA "hypotheses" checkpoint is mandatory; the Plan tab warns when approving with open evidence requests.
+- [ ] Ticket enrichment against real Jira/Linear APIs (comments, links, remote links): tested with fakes only.
+
 ## M8 — Memory, cross-repo research, polish
 
 - Memory editor/viewer (opens `$EDITOR`), global knowledge, `research_sources` with read-only framing.

@@ -52,7 +52,11 @@ func TestListAssignedAndGet(t *testing.T) {
 			if vars["id"] == "ENG-404" {
 				return 200, `{"data":{"issue":null},"errors":[{"message":"Entity not found: Issue","extensions":{"code":"ENTITY_NOT_FOUND"}}]}`
 			}
-			return 200, `{"data":{"issue":{"identifier":"ENG-1","title":"Crash on save","description":"## Steps\n1. save","priority":1,"priorityLabel":"Urgent","state":{"name":"In Progress","type":"started"},"team":{"key":"ENG"},"labels":{"nodes":[{"name":"Bug"}]}}}}`
+			return 200, `{"data":{"issue":{"identifier":"ENG-1","title":"Crash on save","description":"## Steps\n1. save","priority":1,"priorityLabel":"Urgent","state":{"name":"In Progress","type":"started"},"team":{"key":"ENG"},"labels":{"nodes":[{"name":"Bug"}]},
+			 "comments":{"nodes":[{"body":"second","createdAt":"2026-12-02T10:00:00.000Z","user":{"name":"Bo"}},{"body":"first","createdAt":"2026-12-01T10:00:00.000Z","user":{"name":"Ana"}}]},
+			 "relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"ENG-7","title":"Deploy","url":"u7","state":{"name":"Todo"}}}]},
+			 "inverseRelations":{"nodes":[{"type":"related","issue":{"identifier":"ENG-3","title":"Spec","url":"u3","state":{"name":"Done"}}}]},
+			 "attachments":{"nodes":[{"title":"Design doc","url":"https://notion.so/x"}]}}}}`
 		case strings.Contains(q, "viewer { name"):
 			return 200, `{"data":{"viewer":{"name":"Juan H","email":"j@x"}}}`
 		case strings.Contains(q, "teams"):
@@ -89,6 +93,12 @@ func TestListAssignedAndGet(t *testing.T) {
 	got, err := tr.Get(ctx, "ENG-1")
 	if err != nil || !strings.Contains(got.Description, "## Steps") {
 		t.Errorf("get %+v %v", got, err)
+	}
+	if len(got.Comments) != 2 || got.Comments[0].Body != "first" || got.Comments[0].Author != "Ana" {
+		t.Errorf("comments %+v", got.Comments)
+	}
+	if len(got.Links) != 3 || got.Links[0].Relation != "blocks" || got.Links[1].Relation != "relates to" || got.Links[2].URL != "https://notion.so/x" {
+		t.Errorf("links %+v", got.Links)
 	}
 	if _, err := tr.Get(ctx, "ENG-404"); !errors.Is(err, ports.ErrTicketNotFound) {
 		t.Errorf("not found: %v", err)

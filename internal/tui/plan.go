@@ -16,6 +16,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
+	"github.com/JuanD0958/grimoire/internal/ports"
 	"github.com/JuanD0958/grimoire/internal/tui/theme"
 )
 
@@ -33,6 +34,63 @@ type Workflows interface {
 	Skip(ctx context.Context, env environment.Environment, key, stageID string) error
 	Next(ctx context.Context, env environment.Environment, key string) (workflow.Stage, bool, string, error)
 	Artifact(ctx context.Context, env environment.Environment, key, name string) (string, error)
+	Suggest(ctx context.Context, env environment.Environment, key, issueType string) workflows.Choice
+	Select(ctx context.Context, env environment.Environment, key, id string) error
+	Waiting(ctx context.Context, env environment.Environment, keys []string) map[string][]workflow.EvidenceRequest
+	BuiltinUpdates(ctx context.Context) ([]ports.BuiltinStatus, error)
+	UpdateBuiltin(ctx context.Context, id string) (string, error)
+}
+
+type waitingMsg struct {
+	envID string
+	keys  []string
+	open  map[string][]workflow.EvidenceRequest
+}
+
+// waitingCmd refreshes open evidence requests for keys.
+func (m *Model) waitingCmd(keys []string) tea.Cmd {
+	if m.opts.Workflows == nil || !m.hasEnv || len(keys) == 0 {
+		return nil
+	}
+	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
+	return func() tea.Msg {
+		return waitingMsg{envID: env.ID, keys: keys, open: wf.Waiting(ctx, env, keys)}
+	}
+}
+
+// onWaitingMsg stores open requests and announces new ones.
+func (m *Model) onWaitingMsg(msg waitingMsg) tea.Cmd {
+	if msg.envID != m.env.ID {
+		return nil
+	}
+	if m.waiting == nil {
+		m.waiting = map[string][]workflow.EvidenceRequest{}
+	}
+	changed := false
+	for _, k := range msg.keys {
+		prev := map[string]bool{}
+		for _, r := range m.waiting[k] {
+			prev[r.ID] = true
+		}
+		for _, r := range msg.open[k] {
+			if !prev[r.ID] && m.waitingSeeded {
+				m.setNotice(theme.Attention+" "+k+" needs you: "+r.ID+" "+r.Title, false)
+			}
+		}
+		if len(prev) != len(msg.open[k]) {
+			changed = true
+		}
+		if len(msg.open[k]) == 0 {
+			delete(m.waiting, k)
+		} else {
+			m.waiting[k] = msg.open[k]
+		}
+	}
+	m.waitingSeeded = true
+	if changed && m.workspaceTab == tabPlan {
+		return m.planTabCmd()
+	}
+	return nil
 }
 
 type planState struct {
@@ -214,7 +272,7 @@ func (m *Model) onEvents(events []sessions.TaskEvent) tea.Cmd {
 				keys = append(keys, v.TaskKey)
 			}
 		}
-		cmds = append(cmds, m.scanCmd(keys))
+		cmds = append(cmds, m.scanCmd(keys), m.waitingCmd(keys))
 	}
 	return tea.Batch(cmds...)
 }
@@ -426,6 +484,12 @@ func (m *Model) planLines(w, h int) []string {
 	if v.Changed {
 		lines = append(lines, theme.Warning.Render("Workflow changed since this task started · A adopt"))
 	}
+	if open := workflow.OpenEvidence(v.Evidence); len(open) > 0 {
+		lines = append(lines, theme.Warning.Render(fmt.Sprintf("%s Waiting for you (%d) · answer in the session; the agent records the result in evidence.md", theme.Attention, len(open))))
+		for _, r := range open {
+			lines = append(lines, "  "+theme.Warning.Render(r.ID)+" "+truncRight(r.Title, w-8))
+		}
+	}
 	for i, s := range v.Workflow.Stages {
 		st := v.State.State(s.ID)
 		label := fmt.Sprintf("%s %-15s %s", stateGlyph(st), s.Name, theme.Dim.Render("/grimoire:"+s.Skill))
@@ -445,6 +509,11 @@ func (m *Model) planLines(w, h int) []string {
 	}
 	lines = append(lines, fitRows(art, max(rest, 0))...)
 	hints := "j/k stage · a approve · r reject · s skip · f run next · pgdn scroll"
+	if open := workflow.OpenEvidence(v.Evidence); len(open) > 0 {
+		if st, ok := m.planStage(); ok && v.State.State(st.ID).State == workflow.AwaitingApproval {
+			hints = fmt.Sprintf("%d evidence request(s) still open · approving now skips them · a approve · r reject · f run next", len(open))
+		}
+	}
 	return append(lines, theme.Info.Render(hints))
 }
 

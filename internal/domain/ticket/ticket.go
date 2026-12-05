@@ -30,7 +30,29 @@ type Ticket struct {
 	URL         string
 	Source      string // jira | linear | manual
 	Updated     time.Time
+	// Detail-only context (Get): latest comments and links.
+	Comments []Comment
+	Links    []Link
 }
+
+// Comment is a ticket comment (body in Markdown).
+type Comment struct {
+	Author string
+	At     time.Time
+	Body   string
+}
+
+// Link is a related issue (Key set) or a web link such as a Confluence page.
+type Link struct {
+	Relation string // e.g. "blocks", "is blocked by", "relates to", "web link"
+	Key      string
+	Title    string
+	Status   string
+	URL      string
+}
+
+// MaxComments is how many of the latest comments a snapshot keeps.
+const MaxComments = 20
 
 // Matches reports whether the ticket matches a case-insensitive filter over
 // key, title, status, priority, type, components and labels.
@@ -56,7 +78,21 @@ const (
 	KindDefault Kind = iota
 	KindFeature
 	KindBug
+	KindInvestigation
 )
+
+// String is the kind's name as used in project.yaml (workflows_by_type).
+func (k Kind) String() string {
+	switch k {
+	case KindFeature:
+		return "feature"
+	case KindBug:
+		return "bug"
+	case KindInvestigation:
+		return "investigation"
+	}
+	return "default"
+}
 
 // KindOf maps a tracker issue type name onto a Kind. Unknown → default (Q-15).
 func KindOf(issueType string) Kind {
@@ -64,6 +100,8 @@ func KindOf(issueType string) Kind {
 	switch {
 	case strings.Contains(t, "bug") || strings.Contains(t, "defect") || strings.Contains(t, "incident"):
 		return KindBug
+	case strings.Contains(t, "spike") || strings.Contains(t, "investigation") || strings.Contains(t, "research") || strings.Contains(t, "discovery"):
+		return KindInvestigation
 	case strings.Contains(t, "story") || strings.Contains(t, "feature") || strings.Contains(t, "improvement") || strings.Contains(t, "enhancement"):
 		return KindFeature
 	}
@@ -95,6 +133,35 @@ func (t Ticket) Markdown(fetchedAt time.Time) string {
 		b.WriteString("_No description._\n")
 	} else {
 		b.WriteString(strings.TrimRight(t.Description, "\n") + "\n")
+	}
+	if len(t.Links) > 0 {
+		b.WriteString("\n## Linked issues and pages\n\n")
+		for _, l := range t.Links {
+			line := "- " + l.Relation + ": "
+			switch {
+			case l.Key != "":
+				line += "**" + l.Key + "** " + l.Title
+				if l.Status != "" {
+					line += " (" + l.Status + ")"
+				}
+			default:
+				line += l.Title
+			}
+			if l.URL != "" {
+				line += " <" + l.URL + ">"
+			}
+			b.WriteString(line + "\n")
+		}
+	}
+	if len(t.Comments) > 0 {
+		fmt.Fprintf(&b, "\n## Comments (latest %d, oldest first)\n", len(t.Comments))
+		for _, c := range t.Comments {
+			who := c.Author
+			if who == "" {
+				who = "unknown"
+			}
+			fmt.Fprintf(&b, "\n### %s · %s\n\n%s\n", who, c.At.UTC().Format("2006-01-02 15:04"), strings.TrimRight(c.Body, "\n"))
+		}
 	}
 	return b.String()
 }

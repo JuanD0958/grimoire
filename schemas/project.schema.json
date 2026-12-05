@@ -9,6 +9,11 @@
     "name": { "type": "string" },
     "default_branch": { "type": "string" },
     "default_workflow": { "type": "string" },
+    "workflows_by_type": {
+      "type": ["object", "null"],
+      "propertyNames": { "enum": ["bug", "feature", "investigation", "default"] },
+      "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+    },
     "tickets": {
       "type": "object",
       "properties": {

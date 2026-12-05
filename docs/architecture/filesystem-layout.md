@@ -11,10 +11,12 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
 │   ├── repositories.yaml      # environment registry
 │   └── integrations.yaml      # integration endpoints + secret *references*
 ├── secrets.yaml               # API tokens (mode 0600; kept out of config/ on purpose, ADR-0012)
-├── workflows/                 # global workflows (seeded from built-ins on first run)
-│   ├── software-development/
-│   ├── bug-fix/
-│   └── technical-investigation/
+├── workflows/                 # global workflows (seeded from built-ins; each has .builtin.json)
+│   ├── _protocols/            # shared protocols appended to every skill (ticket-context, checkpoints, evidence)
+│   ├── software-development/  # Feature (spec-driven)
+│   ├── bug-fix/               # Bug Fix (root cause first)
+│   ├── technical-investigation/
+│   └── .backup/               # previous copies replaced by "U update built-in"
 ├── plugins/
 │   ├── catalog.yaml           # cached marketplace index (regenerable)
 │   └── recommendations.yaml   # last analysis results per environment (regenerable)
@@ -23,7 +25,7 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
 │   └── <env-id>/<TICKET-KEY>/ # git worktrees, one per task
 ├── runtime/                   # regenerable runtime state; safe to delete when Grimoire is closed
 │   ├── claude/
-│   │   └── <env-id>/grimoire/ # generated Claude Code plugin (skills) for this env
+│   │   └── <env-id>/<workflow-id>/grimoire/ # generated Claude Code plugin (skills), per env and workflow (ADR-0014)
 │   └── sessions/<session-id>/
 │       ├── settings.json      # hooks-only settings passed via --settings
 │       ├── system-prompt.md   # task context appended via --append-system-prompt
@@ -49,8 +51,11 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
     └── ESM-123/
         ├── task.yaml          # task + workflow state (Grimoire-owned)
         ├── ticket.md          # snapshot of the ticket at start (refreshable)
-        ├── validation.md      # stage artifacts (written by Claude via skills)
-        ├── research.md
+        ├── context.md         # stage artifacts (written by Claude via skills)
+        ├── spec.md            # feature track
+        ├── rca.md             # bug track
+        ├── findings.md        # investigation track
+        ├── evidence.md        # evidence requests E1… (open/answered/dropped) and results
         ├── plan.md
         ├── implementation.md
         ├── verification.md

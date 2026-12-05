@@ -2,10 +2,10 @@ version: 1
 id: report
 name: Report
 skill: report
-description: Write the investigation report with a recommendation.
+description: "Write the investigation report with a recommendation."
 depends_on: 
-  - { stage: research, requires: done }
-inputs: [ticket.md, research.md]
+  - { stage: investigation, requires: done }
+inputs: [ticket.md, context.md, findings.md, evidence.md]
 outputs: [report.md]
 approval: after
 optional: false

@@ -1,0 +1,11 @@
+version: 1
+id: rca
+name: Root cause
+skill: root-cause
+description: "Systematic root cause analysis: reproduce, form hypotheses, validate with evidence."
+depends_on: 
+  - { stage: context, requires: done }
+inputs: [ticket.md, context.md, evidence.md]
+outputs: [rca.md]
+approval: after
+optional: false

@@ -10,5 +10,11 @@ var Templates embed.FS
 
 // Workflows holds the built-in global workflows (seeded to ~/.grimoire/workflows).
 //
-//go:embed workflows
+//go:embed all:workflows
 var Workflows embed.FS
+
+// PreviousWorkflows lists hashes of files shipped by earlier built-in
+// releases (regenerate when changing assets/workflows; see docs).
+//
+//go:embed workflows-previous.json
+var PreviousWorkflows []byte

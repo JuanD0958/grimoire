@@ -197,3 +197,28 @@ func TestAdoptCarriesStates(t *testing.T) {
 		t.Error("removed stage kept")
 	}
 }
+
+func TestProtocols(t *testing.T) {
+	b := base()
+	b.Def.Protocols = []string{"checkpoints", "evidence"}
+	b.ProtocolTexts = map[string]string{"checkpoints": "### Checkpoints\nStop and ask.\n", "evidence": "### Evidence\nAsk for queries.\n"}
+	e, err := Resolve(b, nil)
+	if err != nil || len(e.Protocols) != 2 || e.Provenance["protocol.evidence"] != Global {
+		t.Fatalf("%+v %v", e.Protocols, err)
+	}
+	// A repo-local file replaces the global text and changes the hash.
+	local := &Loaded{Def: Def{ID: "software-development", Extends: "global:software-development"},
+		ProtocolTexts: map[string]string{"evidence": "### Evidence\nUse the staging replica.\n"}}
+	e2, err := Resolve(base2(b), local)
+	if err != nil || !strings.Contains(e2.Protocols[1].Text, "staging") || e2.Provenance["protocol.evidence"] != Local || e2.Hash == e.Hash {
+		t.Errorf("override %+v %v", e2.Protocols, err)
+	}
+	// A missing protocol is an error.
+	b3 := base()
+	b3.Def.Protocols = []string{"nope"}
+	if _, err := Resolve(b3, nil); err == nil || !strings.Contains(err.Error(), `protocol "nope" not found`) {
+		t.Errorf("missing protocol: %v", err)
+	}
+}
+
+func base2(b *Loaded) *Loaded { c := *b; return &c }

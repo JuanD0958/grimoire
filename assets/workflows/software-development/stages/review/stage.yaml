@@ -2,10 +2,10 @@ version: 1
 id: review
 name: Review
 skill: review
-description: Review the branch diff and write review.md.
+description: "Review the branch against the spec and plan."
 depends_on: 
   - { stage: implementation, requires: done }
-inputs: [ticket.md, plan.md, implementation.md]
+inputs: [ticket.md, spec.md, plan.md, implementation.md]
 outputs: [review.md]
 approval: none
 optional: false

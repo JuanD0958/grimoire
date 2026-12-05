@@ -1,7 +1,8 @@
 version: 1
 id: technical-investigation
 name: Technical Investigation
-description: Question → research → report (no implementation)
-workflow_version: 1.0.0
-stages: [validation, research, report]
+description: Ticket context → investigation with checkpoints → report (approval); no implementation
+workflow_version: 2.0.0
+stages: [context, investigation, report]
+protocols: [ticket-context, checkpoints, evidence]
 requires_capabilities: []

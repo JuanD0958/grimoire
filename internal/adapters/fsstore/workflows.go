@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 
-	"github.com/JuanD0958/grimoire/assets"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
@@ -25,48 +24,52 @@ var _ ports.WorkflowSource = (*Home)(nil)
 // WorkflowsDir is ~/.grimoire/workflows.
 func (h *Home) WorkflowsDir() string { return filepath.Join(h.Root, "workflows") }
 
-// SeedWorkflows copies built-in workflows into ~/.grimoire/workflows. A
-// workflow directory that already exists is never touched (user edits win).
+// SeedWorkflows copies built-in workflows (and _protocols) into
+// ~/.grimoire/workflows. A folder that already exists is never touched
+// (user edits win); updates are explicit (UpdateBuiltin).
 func (h *Home) SeedWorkflows() error {
-	entries, err := fs.ReadDir(assets.Workflows, "workflows")
+	ids, err := builtinIDs()
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		dst, err := SafeJoin(h.WorkflowsDir(), e.Name())
+	for _, id := range ids {
+		dst, err := SafeJoin(h.WorkflowsDir(), id)
 		if err != nil {
 			return err
 		}
 		if _, err := os.Stat(dst); err == nil {
 			continue
 		}
-		src := path.Join("workflows", e.Name())
-		err = fs.WalkDir(assets.Workflows, src, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			rel, _ := filepath.Rel(src, p)
-			target, err := SafeJoin(dst, rel)
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				return os.MkdirAll(target, 0o755)
-			}
-			data, err := assets.Workflows.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			return WriteFileAtomic(target, data, 0o644)
-		})
-		if err != nil {
-			return fmt.Errorf("seed workflow %s: %w", e.Name(), err)
+		if err := h.seedOne(id); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// seedOne writes one embedded built-in folder and its manifest.
+func (h *Home) seedOne(id string) error {
+	dst, err := SafeJoin(h.WorkflowsDir(), id)
+	if err != nil {
+		return err
+	}
+	files, err := embeddedFiles(id)
+	if err != nil {
+		return err
+	}
+	for rel, data := range files {
+		target, err := SafeJoin(dst, rel)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := WriteFileAtomic(target, data, 0o644); err != nil {
+			return fmt.Errorf("seed workflow %s: %w", id, err)
+		}
+	}
+	return writeManifest(dst, files)
 }
 
 // loadDef reads and validates <dir>/workflow.yaml.
@@ -168,6 +171,33 @@ func listDirs(root string) ([]string, error) {
 	return out, nil
 }
 
+// ProtocolsDir is the shared protocols folder inside a workflows root.
+const ProtocolsDir = "_protocols"
+
+// loadProtocols reads <root>/_protocols/*.md (none when missing).
+func loadProtocols(root string) (map[string]string, error) {
+	dir := filepath.Join(root, ProtocolsDir)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".md" {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		out[strings.TrimSuffix(e.Name(), ".md")] = string(b)
+	}
+	return out, nil
+}
+
 // ListGlobalWorkflows implements ports.WorkflowSource.
 func (h *Home) ListGlobalWorkflows() ([]string, error) { return listDirs(h.WorkflowsDir()) }
 
@@ -183,6 +213,9 @@ func (h *Home) LoadGlobalWorkflow(id string) (*workflow.Loaded, error) {
 	}
 	if l.Def.Extends != "" {
 		return nil, fmt.Errorf("global workflow %s can't extend another workflow", id)
+	}
+	if l.ProtocolTexts, err = loadProtocols(h.WorkflowsDir()); err != nil {
+		return nil, err
 	}
 	return l, nil
 }
@@ -200,7 +233,14 @@ func (h *Home) LoadLocalWorkflow(repo, id string) (*workflow.Loaded, error) {
 	if err != nil {
 		return nil, err
 	}
-	return loadWorkflowDir(dir, workflow.Local)
+	l, err := loadWorkflowDir(dir, workflow.Local)
+	if err != nil {
+		return nil, err
+	}
+	if l.ProtocolTexts, err = loadProtocols(localWorkflowsDir(repo)); err != nil {
+		return nil, err
+	}
+	return l, nil
 }
 
 // ScaffoldOverride implements ports.WorkflowSource: it writes

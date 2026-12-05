@@ -1,0 +1,146 @@
+{
+ "comment": "SHA-256 of files shipped by earlier built-in releases, per workflow folder. Lets Grimoire tell an unmodified old copy (safe to update) from a user-edited one.",
+ "version": 1,
+ "workflows": {
+  "bug-fix": {
+   "stages/implementation/instructions.md": [
+    "24cc166d355f7c444845bc0d3983e7c3c409e115de3dcde57ecdd7cb11452082"
+   ],
+   "stages/implementation/stage.yaml": [
+    "ad9650251451318df66683a6d83647247eaf159eafbda517a40937b00364420f"
+   ],
+   "stages/implementation/template.md": [
+    "a9e73d03290e63a74d928dbc027138fd17301940fa5be8a9970b66afc5b15768"
+   ],
+   "stages/planning/instructions.md": [
+    "5e1b93af84a6d5fbbe98af800903d36f9f80457e891d6afce73abf9d1d2dc64b"
+   ],
+   "stages/planning/stage.yaml": [
+    "34ef81135c71c2a925bf94ef81a85cb8682aebd56aab10b4aaf388e705f29d22"
+   ],
+   "stages/planning/template.md": [
+    "6ad26874d9cd013b82b785a66595390dd35329604e2b51a918bec0d5c5de77ed"
+   ],
+   "stages/research/instructions.md": [
+    "1677fa43ba49e2c5a82ee9388efa50bf7b3fa54b70bc3b98cfb26ebec8efea72"
+   ],
+   "stages/research/stage.yaml": [
+    "edb8d6f81ae93776513403edf7062cafab8b53ddba584ad222d206c907419e46"
+   ],
+   "stages/review/instructions.md": [
+    "86738490dc8d6b7e09e329b4caa55535a9c5bddc772f2591fc6b742badf37a7b"
+   ],
+   "stages/review/stage.yaml": [
+    "cf69ce0734b8963c4265f10def95c4123bb4e040e2daa24c5bdc87da9202eeaa"
+   ],
+   "stages/validation/instructions.md": [
+    "848623a8cc06f82a9205248b45ab48d03c6acdd759cf395304ff29a053d59d6b"
+   ],
+   "stages/validation/stage.yaml": [
+    "7a152c0a8fc88c0dcb11e3fdeab7d20690434791be086ae3f59079b3d806c343"
+   ],
+   "stages/validation/template.md": [
+    "ac62b4a8d2b5d972699691348e68f65a5fbb2b0d6380ef3fb58fc8399a3e8989"
+   ],
+   "stages/verification/instructions.md": [
+    "a2021fb941c5b3cb7d16cda0d188b571530a0a15e8c8144ef977954b78124b15"
+   ],
+   "stages/verification/stage.yaml": [
+    "3081a58c7ece76f2ca8c4248828c29d4956d4eb6e296ef99f1f02ad8a6432bf8"
+   ],
+   "workflow.yaml": [
+    "181ef30b8ab2d4eae50e6f461f70cfe0853dce0a5c6862904ceb44aad5b85f32"
+   ]
+  },
+  "software-development": {
+   "stages/feedback/instructions.md": [
+    "d6086cce20f7974cc44b2fcf25b54db9423c47cd551976a964a04eaf7d187bc2",
+    "98f88cd54a0cb16e4c15c3ce9045909e64da732dbe6a2c4afa9eb6dd3289cd62"
+   ],
+   "stages/feedback/stage.yaml": [
+    "47554fefcce4ec344c967b66795f2b6892546b5bd679ba233a4436f4568534cb",
+    "0879db4d04f5ec50d3694e0e4817e085fd978d82be69fd96acac3fab2d62ca28"
+   ],
+   "stages/implementation/instructions.md": [
+    "24cc166d355f7c444845bc0d3983e7c3c409e115de3dcde57ecdd7cb11452082"
+   ],
+   "stages/implementation/stage.yaml": [
+    "76fa0b4ffea54cc9bff251bd799a9371a646a0f72add40a2134b0647be0bffcf"
+   ],
+   "stages/implementation/template.md": [
+    "a9e73d03290e63a74d928dbc027138fd17301940fa5be8a9970b66afc5b15768"
+   ],
+   "stages/planning/instructions.md": [
+    "5e1b93af84a6d5fbbe98af800903d36f9f80457e891d6afce73abf9d1d2dc64b"
+   ],
+   "stages/planning/stage.yaml": [
+    "ed4f3bdd77e43c23cb6612d7f368b0cdc997056c87cafc34956eb3e0ffcb7575"
+   ],
+   "stages/planning/template.md": [
+    "6ad26874d9cd013b82b785a66595390dd35329604e2b51a918bec0d5c5de77ed"
+   ],
+   "stages/research/instructions.md": [
+    "0a3c0730a3914ffeeab45fc9fd38a8064bad871dbccf34f48cf8632aa368dc39"
+   ],
+   "stages/research/stage.yaml": [
+    "3afd48e487e2aefc4a1aaf349b7bcd0b6551aaaf79fd7e63c953aa0a9bb76cdc"
+   ],
+   "stages/research/template.md": [
+    "90229815e758ad91063ca8bb162bc31a40fad8a581b55a27e016e291c3a06b70"
+   ],
+   "stages/review/instructions.md": [
+    "86738490dc8d6b7e09e329b4caa55535a9c5bddc772f2591fc6b742badf37a7b"
+   ],
+   "stages/review/stage.yaml": [
+    "c6cd5b98fc7a1981dc62234425b56ff5875f01c024c67656e1990e7ef523ece4"
+   ],
+   "stages/validation/instructions.md": [
+    "848623a8cc06f82a9205248b45ab48d03c6acdd759cf395304ff29a053d59d6b"
+   ],
+   "stages/validation/stage.yaml": [
+    "f69c8f15493220f6bff067db4b7cca3230457c502d85c776660b5bba0a8db660"
+   ],
+   "stages/validation/template.md": [
+    "ac62b4a8d2b5d972699691348e68f65a5fbb2b0d6380ef3fb58fc8399a3e8989"
+   ],
+   "stages/verification/instructions.md": [
+    "a2021fb941c5b3cb7d16cda0d188b571530a0a15e8c8144ef977954b78124b15"
+   ],
+   "stages/verification/stage.yaml": [
+    "dd02efbd31a9551f2fca365b4b938f27bc41bb7e5b929bed0fa5660ab1d83997"
+   ],
+   "workflow.yaml": [
+    "6bda5f20a8aeca9269c3426e7dffc24472368239d5c3274f7f68d9cdf71e3004"
+   ]
+  },
+  "technical-investigation": {
+   "stages/report/instructions.md": [
+    "112a2a8d928a5844a1ffd0901327a42a716cfef920f7da016775bd3c7fd4345d"
+   ],
+   "stages/report/stage.yaml": [
+    "e25161c99d331a1c9c0bf0ae82e01140e1fca347a697719e504a6cdc26b26cfd"
+   ],
+   "stages/research/instructions.md": [
+    "0a3c0730a3914ffeeab45fc9fd38a8064bad871dbccf34f48cf8632aa368dc39"
+   ],
+   "stages/research/stage.yaml": [
+    "03a530e65f2236f97a659ab77288ddc93173314628de509e0f2f43f14cf3de72"
+   ],
+   "stages/research/template.md": [
+    "90229815e758ad91063ca8bb162bc31a40fad8a581b55a27e016e291c3a06b70"
+   ],
+   "stages/validation/instructions.md": [
+    "848623a8cc06f82a9205248b45ab48d03c6acdd759cf395304ff29a053d59d6b"
+   ],
+   "stages/validation/stage.yaml": [
+    "d64004401a7204f0e90532bbb0af554f9f53f926e366f13b3d4373624eb034d0"
+   ],
+   "stages/validation/template.md": [
+    "ac62b4a8d2b5d972699691348e68f65a5fbb2b0d6380ef3fb58fc8399a3e8989"
+   ],
+   "workflow.yaml": [
+    "fa9225fd25a02df0ff5e4ce605497ff0d8ac79608d6d095d84b34816c20ee303"
+   ]
+  }
+ }
+}

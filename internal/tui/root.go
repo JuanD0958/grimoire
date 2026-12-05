@@ -18,6 +18,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/app/sessions"
 	"github.com/JuanD0958/grimoire/internal/app/tasks"
 	"github.com/JuanD0958/grimoire/internal/app/tickets"
+	"github.com/JuanD0958/grimoire/internal/app/workflows"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
@@ -123,6 +124,7 @@ const (
 	modalImportLinear
 	modalSource
 	modalPluginInstall
+	modalBuiltinUpdate
 )
 
 type focus int
@@ -219,11 +221,14 @@ type Model struct {
 	detailErr     map[string]string
 	detailSeq     int
 	pf            tasks.Preflight
+	pfChoice      workflows.Choice
 	pfTicket      ticket.Ticket
 	set           settingsState
 	plan          planState
 	wft           wfTabState
 	ws            wsState
+	waiting       map[string][]workflow.EvidenceRequest // open evidence requests by task
+	waitingSeeded bool
 	plug          pluginState
 	fin           finishState
 
@@ -312,6 +317,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.wft = wfTabState{}
 		m.plug = newPluginState()
+		m.waiting, m.waitingSeeded = nil, false
 		return m, tea.Batch(m.tasksCmd(), m.ticketsCmd(false), m.settingsCmd(), m.wfListCmd())
 
 	case toolsMsg:
@@ -341,7 +347,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tasks, m.history = msg.tasks, msg.history
 		m.refreshLive()
 		m.clampCursors()
-		return m, nil
+		keys := make([]string, len(m.tasks))
+		for i, t := range m.tasks {
+			keys[i] = t.Key
+		}
+		return m, m.waitingCmd(keys)
 
 	case openedMsg:
 		m.busy = ""
@@ -383,6 +393,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case wsMsg:
 		m.onWsMsg(msg)
 		return m, nil
+
+	case waitingMsg:
+		return m, m.onWaitingMsg(msg)
+
+	case builtinUpdatedMsg:
+		return m, m.onBuiltinUpdated(msg)
 
 	case pluginsMsg:
 		return m, m.onPluginsMsg(msg)

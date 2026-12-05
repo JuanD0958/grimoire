@@ -5,15 +5,18 @@ const ProjectVersion = 1
 
 // ProjectConfig is <repo>/.grimoire/project.yaml.
 type ProjectConfig struct {
-	Version         int             `yaml:"version"`
-	ID              string          `yaml:"id"`
-	Name            string          `yaml:"name"`
-	DefaultBranch   string          `yaml:"default_branch"`
-	DefaultWorkflow string          `yaml:"default_workflow"`
-	Tickets         TicketsConfig   `yaml:"tickets"`
-	Worktrees       WorktreesConfig `yaml:"worktrees"`
-	Setup           []string        `yaml:"setup"`
-	ResearchSources []string        `yaml:"research_sources"`
+	Version         int    `yaml:"version"`
+	ID              string `yaml:"id"`
+	Name            string `yaml:"name"`
+	DefaultBranch   string `yaml:"default_branch"`
+	DefaultWorkflow string `yaml:"default_workflow"`
+	// WorkflowsByType maps ticket kinds (bug, feature, investigation,
+	// default) to workflow ids; missing kinds use the built-in defaults.
+	WorkflowsByType map[string]string `yaml:"workflows_by_type,omitempty"`
+	Tickets         TicketsConfig     `yaml:"tickets"`
+	Worktrees       WorktreesConfig   `yaml:"worktrees"`
+	Setup           []string          `yaml:"setup"`
+	ResearchSources []string          `yaml:"research_sources"`
 }
 
 // TicketsConfig binds tracker projects to this environment.
@@ -78,4 +81,26 @@ func (b BranchPrefix) PrefixFor(kind string) string {
 		p = "task/"
 	}
 	return p
+}
+
+// Built-in workflow ids per ticket kind (dual-track: bugs → RCA, features →
+// spec-driven, spikes → investigation).
+var defaultWorkflowsByType = map[string]string{
+	"bug":           "bug-fix",
+	"investigation": "technical-investigation",
+}
+
+// WorkflowFor returns the workflow id for a ticket kind ("bug", "feature",
+// "investigation", "default").
+func (p ProjectConfig) WorkflowFor(kind string) string {
+	if id := p.WorkflowsByType[kind]; id != "" {
+		return id
+	}
+	if id := defaultWorkflowsByType[kind]; id != "" {
+		return id
+	}
+	if p.DefaultWorkflow != "" {
+		return p.DefaultWorkflow
+	}
+	return "software-development"
 }

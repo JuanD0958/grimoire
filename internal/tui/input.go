@@ -103,6 +103,8 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.onSourceKey(k)
 	case modalPluginInstall:
 		return m.onInstallKey(k)
+	case modalBuiltinUpdate:
+		return m.onBuiltinUpdateKey(k)
 	case modalTerminate:
 		switch k {
 		case "y", "enter":

@@ -49,6 +49,7 @@ The **environment switcher** (`e`) is a modal list of registered environments pl
 | Plan | Workflow stages with states, artifact status, approve/reject actions, and a rendered artifact viewer (`research.md`, `plan.md`, …) |
 | Context | Task (branch, base, worktree, task folder, workflow, files), memory files offered to Claude, the last launch command one flag per line (argv, cwd, `GRIMOIRE_*` env from `launch.json`), then the rendered `ticket.md` |
 | Changes | Push/merge state of the branch; the branch's pull request (GitHub via `gh`: state, review decision, CI checks with failing names, unresolved review threads, link; read-only); uncommitted files (`git status`, untracked included), and the diff against the merge-base with the base branch (committed + uncommitted; capped at 4000 lines). Read-only. Refreshes on `r` and when the agent stops |
+| Plan (addition) | Open evidence requests from `evidence.md` ("◆ Waiting for you (n)" with E-ids and titles); the ticket list shows "waiting for you: E2 …" and a notice appears when a new one opens |
 | Activity | Timeline of hook events (prompts, tool uses, stops, notifications) merged with Grimoire actions from `activity.jsonl` (`✦`: task created, session started/resumed/ended, stage transitions, approvals, finish). Newest at the bottom; refreshes live |
 
 Context, Changes and Activity show the attached session's task, or the selected Tickets-tab row's task. With the workspace focused: `j/k` scroll, `pgdn/pgup`, `g/G` top/bottom, `r` refresh.
@@ -98,6 +99,8 @@ The TUI hosts a live interactive program, so keys have to be routed without ambi
 | `R` | Refresh tickets |
 | `x` | Terminate the focused session (confirm) |
 | wheel · `pgup/pgdn` · `shift+pgup/pgdn` | Scroll the Terminal tab. The wheel is forwarded to sessions that enabled mouse reporting (Claude Code scrolls its own full-screen UI; PgUp/PgDn, i.e. fn+↑/↓, work the same way). For programs drawing on the main screen, the wheel and `shift+pgup/pgdn` scroll Grimoire's scrollback ("↑ N lines up · esc returns"). The mouse is captured only while it's useful; then text selection needs ⌥/⇧-drag, which the status bar shows. `ui.mouse: false` turns capture off ([Q-03](../open-questions.md)) |
+| `w` (start dialog) | Change the workflow suggested from the ticket type (only before a stage has started) |
+| `U` (Workflows tab) | Update a built-in workflow (or the shared protocols) to this release; the old copy goes to `workflows/.backup/` |
 | `d` | Finish the selected/attached task (J5): mark done, optionally remove the clean worktree, then optionally delete the branch, each with its own confirmation |
 | `?` | Help overlay with all bindings (scrolls with `j/k` when the terminal is short; shows the log file path) |
 | `Esc` | Close modal or panel, go back |

@@ -1,6 +1,6 @@
 # ADR-0009: Default workflow stage set
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0013](0013-spec-driven-hitl-workflows.md) (2026-12-04)
 - **Date:** 2026-12-04
 
 ## Decision

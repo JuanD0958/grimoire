@@ -1,0 +1,11 @@
+version: 1
+id: spec
+name: Spec
+skill: spec
+description: "Define requirements, scenarios, edge cases and data/architecture impacts before planning."
+depends_on: 
+  - { stage: context, requires: done }
+inputs: [ticket.md, context.md, evidence.md]
+outputs: [spec.md]
+approval: after
+optional: false

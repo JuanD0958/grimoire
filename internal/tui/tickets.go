@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/JuanD0958/grimoire/internal/app/tasks"
 	"github.com/JuanD0958/grimoire/internal/app/tickets"
+	"github.com/JuanD0958/grimoire/internal/app/workflows"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/domain/ticket"
@@ -120,6 +122,7 @@ type detailTickMsg struct{ seq int }
 type preflightMsg struct {
 	pf     tasks.Preflight
 	ticket ticket.Ticket
+	choice workflows.Choice
 }
 
 // ---------------------------------------------------------------- commands
@@ -158,25 +161,39 @@ func (m *Model) detailCmd(key string) tea.Cmd {
 }
 
 func (m *Model) preflightCmd(t ticket.Ticket) tea.Cmd {
-	svc, ctx, env := m.opts.Tasks, m.ctx, m.env
+	svc, wf, ctx, env := m.opts.Tasks, m.opts.Workflows, m.ctx, m.env
 	m.busy = "Checking " + t.Key + "…"
 	return func() tea.Msg {
-		return preflightMsg{pf: svc.Preflight(ctx, env, t.Key, t.Type, t.Title), ticket: t}
+		msg := preflightMsg{pf: svc.Preflight(ctx, env, t.Key, t.Type, t.Title), ticket: t}
+		if wf != nil {
+			msg.choice = wf.Suggest(ctx, env, t.Key, t.Type)
+		}
+		return msg
 	}
 }
 
 // startCmd creates/reuses the task, then resumes its latest session
 // (resume=true) or starts a fresh one.
 func (m *Model) startCmd(t ticket.Ticket, resume bool) tea.Cmd {
-	tasksSvc, sess, ctx, env := m.opts.Tasks, m.opts.Sessions, m.ctx, m.env
+	tasksSvc, sess, wf, ctx, env := m.opts.Tasks, m.opts.Sessions, m.opts.Workflows, m.ctx, m.env
 	if d, ok := m.details[t.Key]; ok {
 		t = d // snapshot with the description
+	}
+	pick := ""
+	if m.pfTicket.Key == t.Key && !m.pfChoice.Locked {
+		pick = m.pfChoice.Suggested
 	}
 	m.busy = "Starting " + t.Key + "…"
 	return func() tea.Msg {
 		tk, err := tasksSvc.StartFromTicket(ctx, env, t)
 		if err != nil {
 			return openedMsg{err: err}
+		}
+		if wf != nil && pick != "" {
+			// Before the session starts, so its skills match the workflow.
+			if err := wf.Select(ctx, env, tk.Key, pick); err != nil {
+				return openedMsg{err: err}
+			}
 		}
 		var id string
 		if resume {
@@ -231,7 +248,7 @@ func (m *Model) onDetailMsg(msg detailMsg) {
 
 func (m *Model) onPreflightMsg(msg preflightMsg) tea.Cmd {
 	m.busy = ""
-	m.pf, m.pfTicket = msg.pf, msg.ticket
+	m.pf, m.pfTicket, m.pfChoice = msg.pf, msg.ticket, msg.choice
 	if msg.pf.LiveSession != "" {
 		m.attach(msg.pf.LiveSession)
 		m.mode = modeTERM
@@ -276,6 +293,12 @@ func (m *Model) onPreflightKey(k string) (tea.Model, tea.Cmd) {
 		if m.pf.OK() && m.pf.HasSessions {
 			m.modal = modalNone
 			return m, m.startCmd(m.pfTicket, false)
+		}
+	case "w":
+		c := &m.pfChoice
+		if !c.Locked && len(c.Options) > 1 {
+			i := slices.Index(c.Options, c.Suggested)
+			c.Suggested = c.Options[(i+1)%len(c.Options)]
 		}
 	}
 	return m, nil
@@ -387,6 +410,9 @@ func (m *Model) ticketList(w int) []string {
 				if id, ok := m.liveFor(r.task.Key); ok {
 					glyph = m.glyphFor(id)
 				}
+				if len(m.waiting[r.task.Key]) > 0 {
+					glyph = theme.Warning.Render(theme.Attention)
+				}
 			}
 			title := r.ticket.Title
 			if title == "" {
@@ -407,6 +433,9 @@ func (m *Model) ticketList(w int) []string {
 				}
 			}
 			out = append(out, "    "+theme.Dim.Render(strings.Join(meta, " · ")))
+			if open := m.waiting[r.task.Key]; len(open) > 0 {
+				out = append(out, "    "+theme.Warning.Render(fmt.Sprintf("waiting for you: %s %s", open[0].ID, open[0].Title)))
+			}
 		}
 	}
 	return out
@@ -484,6 +513,20 @@ func (m *Model) preflightView() string {
 			b.WriteString(theme.Bad.Render("✕ ") + fmt.Sprintf("%-13s", c.Name) + theme.Bad.Render(c.Detail) + "\n")
 			b.WriteString(theme.Dim.Render("  "+c.Fix) + "\n")
 		}
+	}
+	if c := m.pfChoice; c.Suggested != "" {
+		line := theme.Good.Render("✓ ") + fmt.Sprintf("%-13s", "Workflow") + theme.Text.Render(c.Suggested)
+		switch {
+		case c.Locked:
+			line += theme.Dim.Render(" (a stage already started)")
+		case len(c.Options) > 1:
+			from := ""
+			if m.pfTicket.Type != "" {
+				from = " · from type " + m.pfTicket.Type
+			}
+			line += theme.Dim.Render(from+" · ") + theme.KeyHint.Render("w") + theme.Dim.Render(" change")
+		}
+		b.WriteString(line + "\n")
 	}
 	b.WriteString("\n")
 	switch {

@@ -119,3 +119,42 @@ func TestErrorsAndRetry(t *testing.T) {
 		t.Errorf("400: %v", err)
 	}
 }
+
+func TestGetWithCommentsAndLinks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/rest/api/3/issue/ESM-1":
+			if !strings.Contains(r.URL.Query().Get("fields"), "comment,issuelinks") {
+				t.Errorf("fields %q", r.URL.Query().Get("fields"))
+			}
+			_, _ = w.Write([]byte(`{"key":"ESM-1","fields":{"summary":"Retry","status":{"name":"To Do"},"issuetype":{"name":"Bug"},
+			 "description":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"desc"}]}]},
+			 "comment":{"comments":[{"author":{"displayName":"Ana"},"created":"2026-12-01T10:00:00.000+0000",
+			   "body":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"AC: retry 3 times"}]}]}}]},
+			 "issuelinks":[{"type":{"inward":"is blocked by","outward":"blocks"},"inwardIssue":{"key":"ESM-9","fields":{"summary":"Queue","status":{"name":"Done"}}}}]}}`))
+		case "/rest/api/3/issue/ESM-1/remotelink":
+			_, _ = w.Write([]byte(`[{"relationship":"mentioned in","object":{"url":"https://acme.atlassian.net/wiki/x","title":"Retry spec"}}]`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	c := Factory{}.Jira(integration.Jira{Site: srv.URL, Email: "a@b"}, "tok")
+	tk, err := c.Get(context.Background(), "ESM-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tk.Comments) != 1 || tk.Comments[0].Author != "Ana" || !strings.Contains(tk.Comments[0].Body, "retry 3 times") {
+		t.Errorf("comments %+v", tk.Comments)
+	}
+	if len(tk.Links) != 2 || tk.Links[0].Relation != "is blocked by" || tk.Links[0].Key != "ESM-9" || tk.Links[1].Title != "Retry spec" {
+		t.Errorf("links %+v", tk.Links)
+	}
+	md := tk.Markdown(tk.Comments[0].At)
+	for _, want := range []string{"## Linked issues and pages", "- is blocked by: **ESM-9** Queue (Done)", "- mentioned in: Retry spec <https://acme.atlassian.net/wiki/x>",
+		"## Comments (latest 1, oldest first)", "### Ana · 2026-12-01 10:00", "AC: retry 3 times"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("missing %q in\n%s", want, md)
+		}
+	}
+}

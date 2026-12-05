@@ -171,6 +171,7 @@ func (s *Service) StartFromTicket(ctx context.Context, env environment.Environme
 		Key:       t.Key,
 		Source:    source,
 		Title:     t.Title,
+		IssueType: t.Type,
 		Status:    task.Active,
 		CreatedAt: s.d.Now().UTC().Truncate(time.Second),
 		Worktree: task.Worktree{
