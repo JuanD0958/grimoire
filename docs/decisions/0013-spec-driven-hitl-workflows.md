@@ -23,3 +23,6 @@ The v1 built-ins ran research to completion without pausing, never asked for dat
 - Existing tasks keep v1 until the user updates the built-in and adopts; stage states carry over by id (planning, implementation, … keep their state; validation/research are dropped).
 - Checkpoints make sessions conversational: `f` (run next stage) starts a stage, but the agent stops at checkpoints and waits for replies in the terminal.
 - `evidence.md` isn't any stage's output (several stages append to it), so it doesn't drive stage transitions.
+
+## Addendum (2026-12-05): `ticket-triage`
+A fourth built-in, `ticket-triage` (`context → triage (approval)`; skills `context, triage`), reviews whether a ticket is ready for engineering and whether a reported bug is a false positive caused by configuration. It is read-only, never auto-selected by issue type (pick it with `w`), and caches wiki findings in `<repo>/.grimoire/memory/wiki-index.md`. It uses the same protocols and gates; no decision above changes.

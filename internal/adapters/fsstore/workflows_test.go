@@ -17,7 +17,7 @@ func TestBuiltinWorkflowsSeedAndResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids, err := h.ListGlobalWorkflows()
-	if err != nil || strings.Join(ids, ",") != "bug-fix,software-development,technical-investigation" {
+	if err != nil || strings.Join(ids, ",") != "bug-fix,software-development,technical-investigation,ticket-triage" {
 		t.Fatalf("%v %v", ids, err)
 	}
 	for _, id := range ids {
@@ -103,5 +103,47 @@ func TestLocalOverride(t *testing.T) {
 	_ = os.WriteFile(p, []byte(strings.Replace(cfg, "stages/implementation/extra.md", "../../../../etc/hosts", 1)), 0o644)
 	if _, err := h.LoadLocalWorkflow(repo, "software-development"); err == nil {
 		t.Error("path traversal accepted")
+	}
+}
+
+func TestTicketTriageWorkflowShape(t *testing.T) {
+	root := filepath.Join(tempDir(t), ".grimoire")
+	h, _ := NewHome(root, config.Defaults("rt", nil))
+	if _, err := h.Init(); err != nil {
+		t.Fatal(err)
+	}
+	l, err := h.LoadGlobalWorkflow("ticket-triage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := workflow.Resolve(l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var skills, outputs []string
+	for _, s := range e.Stages {
+		skills = append(skills, s.Skill)
+		outputs = append(outputs, s.Outputs...)
+	}
+	if strings.Join(skills, ",") != "context,triage" || strings.Join(outputs, ",") != "context.md,triage.md" {
+		t.Errorf("skills %v outputs %v", skills, outputs)
+	}
+	tri, ok := e.Stage("triage")
+	if !ok || tri.Approval != workflow.ApprovalAfter || len(tri.DependsOn) != 1 || tri.DependsOn[0].Stage != "context" {
+		t.Errorf("triage stage %+v", tri)
+	}
+	if len(e.Protocols) != 3 {
+		t.Errorf("protocols %+v", e.Protocols)
+	}
+	// The wiki cache location is part of the contract (spec R3). The worktree
+	// has no .grimoire/, so the path must be absolute (derived from the task
+	// folder), never relative to the working directory.
+	for _, id := range []string{"context", "triage"} {
+		st, _ := e.Stage(id)
+		for _, want := range []string{"<repo>/.grimoire/memory/wiki-index.md", "../../memory/wiki-index.md", "never relative to your working directory"} {
+			if !strings.Contains(st.Instructions, want) {
+				t.Errorf("%s instructions must contain %q", id, want)
+			}
+		}
 	}
 }

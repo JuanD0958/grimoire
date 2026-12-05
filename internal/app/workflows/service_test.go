@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -130,7 +131,7 @@ func TestOverrideChangesTaskWorkflow(t *testing.T) {
 	_ = os.WriteFile(p, []byte(strings.Replace(string(b), "  stages: {}", "  stages:\n    implementation:\n      instructions: { mode: append, file: stages/implementation/extra.md }", 1)), 0o644)
 
 	list, _ := svc.List(ctx, env)
-	if len(list) != 3 || !list[1].Overridden || list[1].ID != "software-development" || !list[1].Default {
+	if len(list) != 4 || !list[1].Overridden || list[1].ID != "software-development" || !list[1].Default {
 		t.Errorf("list %+v", list)
 	}
 	v2, _ := svc.ForTask(ctx, env, "ESM-1")
@@ -159,6 +160,11 @@ func TestWorkflowByTypeSuggestSelect(t *testing.T) {
 	if got := svc.ForType(ctx, env, "Story"); got != "software-development" {
 		t.Errorf("story → %s", got)
 	}
+	for _, typ := range []string{"Bug", "Spike", "Story", "Task", "Epic"} {
+		if got := svc.ForType(ctx, env, typ); got == "ticket-triage" {
+			t.Errorf("%s must never auto-select ticket-triage", typ)
+		}
+	}
 	proj, _ := home.LoadProject(repo)
 	proj.WorkflowsByType = map[string]string{"feature": "bug-fix", "bug": "does-not-exist"}
 	_ = home.SaveProject(repo, proj)
@@ -182,8 +188,11 @@ func TestWorkflowByTypeSuggestSelect(t *testing.T) {
 	}
 
 	c := svc.Suggest(ctx, env, "ESM-2", "Bug")
-	if c.Suggested != "bug-fix" || c.Locked || len(c.Options) != 3 {
+	if c.Suggested != "bug-fix" || c.Locked || len(c.Options) != 4 {
 		t.Errorf("suggest %+v", c)
+	}
+	if !slices.Contains(c.Options, "ticket-triage") {
+		t.Errorf("ticket-triage must be selectable: %v", c.Options)
 	}
 	if err := svc.Select(ctx, env, "ESM-2", "technical-investigation"); err != nil {
 		t.Fatal(err)
