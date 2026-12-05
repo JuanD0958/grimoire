@@ -17,6 +17,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/app/environments"
 	"github.com/JuanD0958/grimoire/internal/app/onboarding"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/tui"
 )
 
@@ -94,8 +95,13 @@ func newModelWith(envs *fakeEnvs, s *fakeSessions) *tui.Model {
 }
 
 func newModelFull(envs *fakeEnvs, s *fakeSessions, tk *fakeTickets, in *fakeIntegrations) *tui.Model {
-	return tui.New(tui.Options{Envs: envs, Onboarding: fakeOnboarding{}, Sessions: s, Tasks: fakeTasks{s}, Tickets: tk, Integrations: in,
-		Cwd: "/code/esm-api", Version: "v0.1.0", PrefixKey: "ctrl+]"})
+	return newModelWF(envs, s, tk, in, newFakeWorkflows())
+}
+
+func newModelWF(envs *fakeEnvs, s *fakeSessions, tk *fakeTickets, in *fakeIntegrations, wf *fakeWorkflows) *tui.Model {
+	return tui.New(tui.Options{Envs: envs, Onboarding: fakeOnboarding{}, Sessions: s, Tasks: fakeTasks{s}, Tickets: tk, Integrations: in, Workflows: wf,
+		SkillPreview: func(e workflow.Effective, st workflow.Stage) string { return "SKILL " + st.Skill },
+		Cwd:          "/code/esm-api", Version: "v0.1.0", PrefixKey: "ctrl+]"})
 }
 
 func registered() *fakeEnvs {
@@ -296,5 +302,82 @@ func TestImportLegacyThenBindProjects(t *testing.T) {
 	_ = finalFrame(t, tm)
 	if !in.imported || tk.source != "jira:work" || len(tk.bound) != 1 || tk.bound[0] != "ESM" {
 		t.Errorf("imported=%v source=%q bound=%v", in.imported, tk.source, tk.bound)
+	}
+}
+
+// Plan tab: run next stage (f) types the skill; approval gates the next one.
+func TestPlanTabRunApprove(t *testing.T) {
+	fs := newFakeSessions()
+	wf := newFakeWorkflows()
+	tm := teatest.NewTestModel(t, newModelWF(registered(), fs, newFakeTickets(), &fakeIntegrations{}, wf), teatest.WithInitialTermSize(140, 44))
+	waitFor(t, tm, "ESM-123")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "Start ESM-123")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "TERM")
+	tm.Send(tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+	tm.Type("P") // prefix P → Plan tab
+	waitFor(t, tm, "/grimoire:implement-plan")
+	tm.Type("f") // research is next and ready → typed into the session
+	waitFor(t, tm, "Running Research")
+
+	// Pretend research and planning ran; planning now awaits approval.
+	wf.mu.Lock()
+	st := wf.st("ESM-123")
+	st.OnSkillPrompt(wf.eff, "research")
+	st.OnArtifact(wf.eff, "research.md", "a")
+	st.OnSkillPrompt(wf.eff, "plan")
+	st.OnArtifact(wf.eff, "plan.md", "b")
+	wf.mu.Unlock()
+
+	tm.Send(tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+	tm.Type("P")
+	waitFor(t, tm, "awaiting approval")
+	tm.Type("a")
+	waitFor(t, tm, "Planning approved")
+	frame := finalFrame(t, tm)
+	if len(fs.typedTexts) != 1 || fs.typedTexts[0] != "/grimoire:research" {
+		t.Errorf("typed %v", fs.typedTexts)
+	}
+	if len(wf.approved) != 1 || wf.approved[0] != "planning" {
+		t.Errorf("approved %v", wf.approved)
+	}
+	_ = frame
+}
+
+func TestRunNextBlockedShowsReason(t *testing.T) {
+	fs := newFakeSessions()
+	wf := newFakeWorkflows()
+	wf.mu.Lock()
+	st := wf.st("ESM-123")
+	st.Stages["research"].State = workflow.Done
+	st.Stages["planning"].State = workflow.AwaitingApproval
+	wf.mu.Unlock()
+	tm := teatest.NewTestModel(t, newModelWF(registered(), fs, newFakeTickets(), &fakeIntegrations{}, wf), teatest.WithInitialTermSize(140, 44))
+	waitFor(t, tm, "ESM-123")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "Start ESM-123")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "TERM")
+	tm.Send(tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+	tm.Type("f") // planning awaits approval → f explains instead of running anything
+	waitFor(t, tm, "awaiting approval")
+	_ = finalFrame(t, tm)
+	if len(fs.typedTexts) != 0 {
+		t.Errorf("typed %v while blocked", fs.typedTexts)
+	}
+}
+
+func TestWorkflowsTab(t *testing.T) {
+	tm := teatest.NewTestModel(t, newModel(registered()), teatest.WithInitialTermSize(140, 44))
+	waitFor(t, tm, "ESM-123")
+	tm.Type("3")
+	waitFor(t, tm, "SKILL research")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Type("j")
+	waitFor(t, tm, "▌Planning") // the renderer only emits changed cells
+	if frame := finalFrame(t, tm); !strings.Contains(frame, "SKILL plan") {
+		t.Errorf("preview not updated:\n%s", frame)
 	}
 }

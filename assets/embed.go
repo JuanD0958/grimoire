@@ -7,3 +7,8 @@ import "embed"
 //
 //go:embed templates
 var Templates embed.FS
+
+// Workflows holds the built-in global workflows (seeded to ~/.grimoire/workflows).
+//
+//go:embed workflows
+var Workflows embed.FS

@@ -72,6 +72,13 @@ func (r *Runtime) Launch(ctx context.Context, req ports.LaunchRequest) (ports.La
 	} else {
 		argv = append(argv, "--session-id", req.SessionID)
 	}
+	if req.Workflow != nil && r.PluginRoot != "" {
+		dir := PluginDir(r.PluginRoot, req.EnvID)
+		if err := GeneratePlugin(dir, *req.Workflow, r.GrimoireVersion); err != nil {
+			return ports.LaunchSpec{}, fmt.Errorf("generate skills plugin: %w", err)
+		}
+		argv = append(argv, "--plugin-dir", dir)
+	}
 	argv = append(argv, "--settings", settingsPath)
 	if req.TaskDir != "" {
 		argv = append(argv, "--add-dir", req.TaskDir)
@@ -160,6 +167,9 @@ func SystemPrompt(req ports.LaunchRequest) string {
 	if req.TaskDir != "" {
 		fmt.Fprintf(&b, "- Task folder: %s/ — read ticket.md there first if it exists.\n", req.TaskDir)
 		b.WriteString("- task.yaml in the task folder is managed by Grimoire; don't edit it.\n")
+	}
+	if w := req.Workflow; w != nil {
+		fmt.Fprintf(&b, "- Workflow: %s. Run stages with the Grimoire skills (%s). Stage outputs go in the task folder.\n", w.ID, skillList(*w))
 	}
 	return b.String()
 }

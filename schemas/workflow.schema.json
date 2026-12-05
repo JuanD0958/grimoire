@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "workflow.yaml",
+  "type": "object",
+  "required": ["version", "id"],
+  "properties": {
+    "version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "name": { "type": "string" },
+    "description": { "type": "string" },
+    "workflow_version": { "type": "string" },
+    "stages": { "type": ["array", "null"], "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } },
+    "requires_capabilities": { "type": ["array", "null"], "items": { "type": "string" } },
+    "extends": { "type": "string", "pattern": "^global:[a-z][a-z0-9-]*$" },
+    "overrides": {
+      "type": ["object", "null"],
+      "properties": {
+        "stages": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "description": { "type": "string" },
+              "approval": { "enum": ["none", "after"] },
+              "optional": { "type": "boolean" },
+              "depends_on": { "$ref": "#/$defs/deps" },
+              "inputs": { "type": "array", "items": { "type": "string" } },
+              "outputs": { "type": "array", "items": { "type": "string" } },
+              "instructions": {
+                "type": "object",
+                "required": ["file"],
+                "properties": { "mode": { "enum": ["replace", "append", "prepend"] }, "file": { "type": "string" } },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "add_stages": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object", "required": ["after", "dir"],
+            "properties": { "after": { "type": "string" }, "dir": { "type": "string" } },
+            "additionalProperties": false
+          }
+        },
+        "remove_stages": { "type": ["array", "null"], "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "deps": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object", "required": ["stage"],
+        "properties": { "stage": { "type": "string" }, "requires": { "enum": ["done", "approved", "present"] } },
+        "additionalProperties": false
+      }
+    }
+  }
+}

@@ -78,6 +78,9 @@ func (h *Home) Init() (firstRun bool, err error) {
 			return firstRun, err
 		}
 	}
+	if err := h.SeedWorkflows(); err != nil {
+		return firstRun, err
+	}
 	if _, err := os.Stat(h.RepositoriesPath()); errors.Is(err, fs.ErrNotExist) {
 		reg := environment.Registry{Version: environment.RegistryVersion, Environments: []environment.Environment{}}
 		if err := WriteYAML(h.RepositoriesPath(), SchemaRepositories, reg, 0o600); err != nil {

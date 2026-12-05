@@ -187,7 +187,7 @@ func (m *Model) tabList(w int) []string {
 	case 1:
 		return m.sessionList(w)
 	case 2:
-		return wrap(theme.Dim.Render("Workflows arrive in M4."), w)
+		return m.workflowList(w)
 	case 3:
 		return wrap(theme.Dim.Render("Plugin recommendations arrive in M7."), w)
 	default:
@@ -308,6 +308,9 @@ func (m *Model) workspace(w, h int) string {
 			ctxLeft += theme.Dim.Render(" · ") + theme.Text.Render(v.TaskTitle)
 		}
 		ctxRight = m.glyph(v) + " " + theme.Dim.Render(activityLabel(v))
+		if m.skillsChanged(v) {
+			ctxRight = theme.Warning.Render("skills changed · resume to apply") + "  " + ctxRight
+		}
 	} else {
 		ctxLeft = theme.Text.Render("No session selected")
 		if m.hasEnv {
@@ -320,12 +323,16 @@ func (m *Model) workspace(w, h int) string {
 	rest := ih - len(lines)
 
 	switch {
+	case m.workspaceTab == 1:
+		lines = append(lines, m.planLines(iw, rest)...)
+	case m.sidebarTab == 2 && m.mode == modeNAV && m.opts.Workflows != nil:
+		lines = append(lines, m.workflowExplain(iw, rest)...)
 	case !hasSession && m.sidebarTab == 0 && m.opts.Tickets != nil:
 		lines = append(lines, m.ticketDetail(iw, rest)...)
 	case !hasSession:
 		lines = append(lines, strings.Split(place(iw, rest, m.workspaceHint()), "\n")...)
 	case m.workspaceTab != 0:
-		msg := theme.Dim.Render(WorkspaceTabs[m.workspaceTab] + " arrives in a later milestone (Plan M4 · Context/Changes/Activity M5).")
+		msg := theme.Dim.Render(WorkspaceTabs[m.workspaceTab] + " arrives in M5.")
 		lines = append(lines, strings.Split(place(iw, rest, msg), "\n")...)
 	default:
 		lines = append(lines, m.terminalLines(v, iw, rest)...)
@@ -457,6 +464,8 @@ func (m *Model) modalView() string {
 		return theme.Modal().Render(b.String())
 	case modalPreflight:
 		return m.preflightView()
+	case modalReject:
+		return m.rejectView()
 	case modalJiraForm:
 		return m.jiraFormView()
 	case modalImport:

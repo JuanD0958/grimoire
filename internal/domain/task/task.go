@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 )
 
 // Version is the schema version of task.yaml.
@@ -41,6 +43,8 @@ type Task struct {
 	CreatedAt   time.Time `yaml:"created_at"`
 	Worktree    Worktree  `yaml:"worktree"`
 	LastSession string    `yaml:"last_session,omitempty"`
+	// Workflow is the task's stage state (M4). Owned by Grimoire.
+	Workflow *workflow.TaskState `yaml:"workflow,omitempty"`
 }
 
 var keyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]+$`)

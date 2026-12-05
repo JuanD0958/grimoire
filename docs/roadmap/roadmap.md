@@ -76,6 +76,8 @@ Notes from M3:
 
 ## M4 — Workflows & skills
 
+> **Status: Implemented on `milestone/m4-workflows-skills`, 2026-12-04.** Acceptance verified with real Claude Code 2.1.326 (see below).
+
 - `domain/workflow`: schema validation, merge with provenance, DAG checks, the state machine (pure and table-tested).
 - Built-in `software-development`, `bug-fix`, and `technical-investigation` (embedded, then seeded to `~/.grimoire/workflows` on init; moved here from M1).
 - `adapters/claude`: generate the skills plugin, `--plugin-dir`, the appended system prompt, `--add-dir`.
@@ -83,6 +85,18 @@ Notes from M3:
 - Workflows tab: list, effective view with provenance, scaffold an override.
 
 **Acceptance:** `/grimoire:research` and `/grimoire:plan` show up in Claude's `/` menu inside a Grimoire session. Running them writes the artifacts into the main repo task folder, and the Plan tab updates live. `/grimoire:implement-plan` before approval is blocked with a clear message, and after approval it runs. A repo override that appends instructions shows up in the effective view and the regenerated SKILL.md. Global files are unchanged.
+
+Results (2026-12-04, real Claude Code, Haiku):
+- [x] Claude's `/` menu lists `/grimoire:plan`, `/grimoire:review`, … ("(grimoire) Grimoire stage …").
+- [x] `f` ran `/grimoire:validate`; `/grimoire:research` and `/grimoire:plan` wrote `validation.md`, `questions.md`, `research.md`, `plan.md` into the main repo's task folder; the Plan tab moved them to done / awaiting approval within ~1 s and rendered `plan.md`.
+- [x] `/grimoire:implement-plan` before approval → "UserPromptSubmit operation blocked by hook: Planning not approved yet. Approve it in Grimoire → Plan tab (a), then run this again." After `a` (approval recorded with user + artifact SHA-256), `f` ran it and `hello.go` was created.
+- [x] An override scaffolded with `o` and an appended `instructions` file shows as "Implementation … [global] local: instructions" in the effective view, and in the regenerated `skills/implement-plan/SKILL.md`. Global workflow files: checksums unchanged. The task shows "Workflow changed since this task started · A adopt" (Q-07).
+
+Notes from M4:
+- **Gates block only `requires: approved` dependencies.** Ordering dependencies (`done`) are guidance: `f` follows them, but you can run any ungated skill by hand.
+- `f` refuses to re-run a stage awaiting approval and says to approve (a) or reject (r) it.
+- Artifact changes are detected by **polling** the task's output files (≈1 Hz, SHA-256 compare) rather than fsnotify; it reuses the hook-poll loop and has no idle cost when no session is live.
+- The hook bridge reads a per-session `gates.json` (written at launch) plus `task.yaml`; if it can't read the state for a gated skill it fails closed.
 
 ## M5 — End-to-end slice ★
 

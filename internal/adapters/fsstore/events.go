@@ -116,6 +116,31 @@ func (l *EventLog) ReadNew(id string) ([]ports.HookLine, error) {
 	return out, nil
 }
 
+// WriteFile implements ports.EventLog (e.g. gates.json for the hook bridge).
+func (l *EventLog) WriteFile(id, name string, data []byte) error {
+	dir, err := l.RuntimeDir(id)
+	if err != nil {
+		return err
+	}
+	p, err := SafeJoin(dir, name)
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(p, data, 0o600)
+}
+
+// ReadFile reads a file from a session's runtime dir (used by the hook bridge).
+func (l *EventLog) ReadFile(id, name string) ([]byte, error) {
+	if !session.ValidID(id) {
+		return nil, fmt.Errorf("invalid session id %q", id)
+	}
+	p, err := SafeJoin(l.root, id, name)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(p)
+}
+
 // SkipExisting moves the read offset to the end of the file, so a resumed
 // session doesn't replay old events.
 func (l *EventLog) SkipExisting(id string) {

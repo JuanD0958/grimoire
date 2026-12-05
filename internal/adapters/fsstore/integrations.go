@@ -73,6 +73,19 @@ func (h *Home) WriteArtifact(repo, key, name, content string) error {
 	return WriteFileAtomic(p, []byte(content), 0o644)
 }
 
+// ReadArtifact implements ports.TaskStore.
+func (h *Home) ReadArtifact(repo, key, name string) ([]byte, error) {
+	dir, err := h.TaskDir(repo, key)
+	if err != nil {
+		return nil, err
+	}
+	p, err := SafeJoin(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(p)
+}
+
 type ticketCacheFile struct {
 	FetchedAt time.Time       `json:"fetched_at"`
 	Tickets   []ticket.Ticket `json:"tickets"`

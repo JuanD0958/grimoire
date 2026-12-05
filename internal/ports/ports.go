@@ -10,6 +10,7 @@ import (
 
 	"github.com/JuanD0958/grimoire/internal/domain/config"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 )
 
 // RepoInfo describes the git repository that contains a path.
@@ -67,4 +68,13 @@ type EnvironmentStore interface {
 // SettingsStore loads settings.yaml.
 type SettingsStore interface {
 	LoadSettings() (config.Settings, error)
+}
+
+// WorkflowSource loads workflow definitions (global and repo-local).
+type WorkflowSource interface {
+	ListGlobalWorkflows() ([]string, error)
+	LoadGlobalWorkflow(id string) (*workflow.Loaded, error)
+	ListLocalWorkflows(repo string) ([]string, error)
+	LoadLocalWorkflow(repo, id string) (*workflow.Loaded, error)
+	ScaffoldOverride(repo, id string) (string, error)
 }

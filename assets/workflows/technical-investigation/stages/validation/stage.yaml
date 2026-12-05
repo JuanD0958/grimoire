@@ -1,0 +1,10 @@
+version: 1
+id: validation
+name: Validation
+skill: validate
+description: Clarify the question being investigated.
+depends_on: []
+inputs: [ticket.md]
+outputs: [validation.md, questions.md]
+approval: none
+optional: false

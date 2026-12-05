@@ -2,10 +2,13 @@ package claude
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/JuanD0958/grimoire/internal/domain/session"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
@@ -90,5 +93,66 @@ func TestLaunchDropsParentSessionEnv(t *testing.T) {
 	}
 	if spec.Argv[1] != "--session-id" || spec.Dir != dir {
 		t.Errorf("argv %v", spec.Argv)
+	}
+}
+
+func testWorkflow(t *testing.T) workflow.Effective {
+	e, err := workflow.Resolve(&workflow.Loaded{Def: workflow.Def{ID: "sd"}, Stages: []workflow.Stage{
+		{ID: "research", Name: "Research", Skill: "research", Outputs: []string{"research.md"}, Instructions: "Investigate.", Template: "# Research: {{KEY}}"},
+		{ID: "planning", Name: "Planning", Skill: "plan", DependsOn: []workflow.Dependency{{Stage: "research"}}, Inputs: []string{"research.md"}, Outputs: []string{"plan.md"}, Approval: workflow.ApprovalAfter, Instructions: "Plan it."},
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestGeneratePluginDeterministicAndPrunes(t *testing.T) {
+	e := testWorkflow(t)
+	dir := filepath.Join(t.TempDir(), "env", "grimoire")
+	if err := GeneratePlugin(dir, e, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := os.ReadFile(filepath.Join(dir, "skills", "plan", "SKILL.md"))
+	_ = GeneratePlugin(dir, e, "v1")
+	b, _ := os.ReadFile(filepath.Join(dir, "skills", "plan", "SKILL.md"))
+	if string(a) != string(b) {
+		t.Error("not deterministic")
+	}
+	for _, want := range []string{"name: plan\n", "## Inputs", "- research.md (if present)", "Plan it.", "`plan.md`", "approval in Grimoire", "Do not edit task.yaml"} {
+		if !strings.Contains(string(a), want) {
+			t.Errorf("SKILL.md missing %q:\n%s", want, a)
+		}
+	}
+	m, _ := os.ReadFile(filepath.Join(dir, ".claude-plugin", "plugin.json"))
+	if !strings.Contains(string(m), `"name": "grimoire"`) || !strings.Contains(string(m), "v1+") {
+		t.Errorf("manifest %s", m)
+	}
+	// Removing a stage removes its skill.
+	e.Stages = e.Stages[:1]
+	e.Stages[0].DependsOn = nil
+	if err := GeneratePlugin(dir, e, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "skills", "plan")); !os.IsNotExist(err) {
+		t.Error("stale skill kept")
+	}
+}
+
+func TestLaunchAddsPluginDir(t *testing.T) {
+	dir := t.TempDir()
+	e := testWorkflow(t)
+	r := &Runtime{Binary: "/bin/sh", PluginRoot: filepath.Join(dir, "plugins"), GrimoireVersion: "v1"}
+	spec, err := r.Launch(t.Context(), ports.LaunchRequest{SessionID: "6f1c4b2a-1234-4abc-8def-0123456789ab", EnvID: "api", RuntimeDir: dir, Worktree: dir, HookCommand: []string{"/g", "hook"}, Workflow: &e})
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Join(spec.Argv, " ")
+	if !strings.Contains(argv, "--plugin-dir "+filepath.Join(dir, "plugins", "api", "grimoire")) {
+		t.Errorf("argv %s", argv)
+	}
+	sp, _ := os.ReadFile(filepath.Join(dir, "system-prompt.md"))
+	if !strings.Contains(string(sp), "/grimoire:research → /grimoire:plan") {
+		t.Errorf("system prompt:\n%s", sp)
 	}
 }
