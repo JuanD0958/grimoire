@@ -125,11 +125,12 @@ func TestTicketTriageWorkflowShape(t *testing.T) {
 		skills = append(skills, s.Skill)
 		outputs = append(outputs, s.Outputs...)
 	}
-	if strings.Join(skills, ",") != "context,triage" || strings.Join(outputs, ",") != "context.md,triage.md" {
-		t.Errorf("skills %v outputs %v", skills, outputs)
+	// One stage, one command: /grimoire:ticket-triage.
+	if len(e.Stages) != 1 || strings.Join(skills, ",") != "ticket-triage" || strings.Join(outputs, ",") != "triage.md" {
+		t.Errorf("stages %d skills %v outputs %v", len(e.Stages), skills, outputs)
 	}
 	tri, ok := e.Stage("triage")
-	if !ok || tri.Approval != workflow.ApprovalAfter || len(tri.DependsOn) != 1 || tri.DependsOn[0].Stage != "context" {
+	if !ok || tri.Approval != workflow.ApprovalAfter || len(tri.DependsOn) != 0 {
 		t.Errorf("triage stage %+v", tri)
 	}
 	if len(e.Protocols) != 3 {
@@ -138,12 +139,9 @@ func TestTicketTriageWorkflowShape(t *testing.T) {
 	// The wiki cache location is part of the contract (spec R3). The worktree
 	// has no .grimoire/, so the path must be absolute (derived from the task
 	// folder), never relative to the working directory.
-	for _, id := range []string{"context", "triage"} {
-		st, _ := e.Stage(id)
-		for _, want := range []string{"<repo>/.grimoire/memory/wiki-index.md", "../../memory/wiki-index.md", "never relative to your working directory"} {
-			if !strings.Contains(st.Instructions, want) {
-				t.Errorf("%s instructions must contain %q", id, want)
-			}
+	for _, want := range []string{"<repo>/.grimoire/memory/wiki-index.md", "../../memory/wiki-index.md", "never relative to your working directory"} {
+		if !strings.Contains(tri.Instructions, want) {
+			t.Errorf("triage instructions must contain %q", want)
 		}
 	}
 }
