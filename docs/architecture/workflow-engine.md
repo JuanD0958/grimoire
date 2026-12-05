@@ -22,7 +22,7 @@ Three tracks, plus the manual `ticket-triage` workflow ([ADR-0013](../decisions/
 
 **`technical-investigation`**: `context` → `investigation` (`/grimoire:investigate`, `findings.md`, checkpoints "approach" and "findings so far") → `report` (**approval**).
 
-**`ticket-triage`** (triage; never auto-selected, pick it with `w`): Definition-of-Ready gate for tickets that may need more detail. `context` (full ticket, all comments, linked/parent tickets, repo cross-check, wiki search using the `.grimoire/memory/wiki-index.md` cache) → `triage` (`/grimoire:triage`, `triage.md`: DoR scorecard, false-positive/misconfiguration check, verdict `🟢 READY` / `🟡 NEEDS CLARIFICATION` / `🔴 LIKELY FALSE POSITIVE` with confidence, ready-to-post reply; **approval**). Read-only: it never edits code or the tracker.
+**`ticket-triage`** (triage; never auto-selected, pick it with `w`): Definition-of-Ready gate for tickets that may need more detail. One stage, `triage`, run by one command (`/grimoire:ticket-triage`, output `triage.md`, **approval**): full ticket and all comments, linked/parent tickets, repo cross-check, wiki search using the `<repo>/.grimoire/memory/wiki-index.md` cache; DoR scorecard, false-positive/misconfiguration check, verdict `🟢 READY` / `🟡 NEEDS CLARIFICATION` / `🔴 LIKELY FALSE POSITIVE` with confidence, ready-to-post reply. Checkpoints: "context" (only when it has questions) and "verdict". Read-only: it never edits code or the tracker.
 
 ### Protocols
 
