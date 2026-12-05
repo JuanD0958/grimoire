@@ -1,6 +1,6 @@
 # ADR-0006: Session activity via Claude Code hooks → JSONL events
 
-- **Status:** Proposed (verify in M0)
+- **Status:** Accepted (verified in M0, see [M0-report](../roadmap/M0-report.md); real payloads in `spikes/hooks/samples/`)
 - **Date:** 2026-12-04
 
 ## Context
@@ -15,4 +15,4 @@ Per-session `settings.json` registers hooks that call the hidden `grimoire hook 
 
 ## Consequences
 - Filesystem-first, and it debugs easily (`tail -f events.jsonl`).
-- The `grimoire` binary must be on `PATH`, or Grimoire writes the absolute path into the hook command.
+- Grimoire always writes the absolute path of its own binary (`os.Executable()`) into the hook command, so hooks don't depend on `PATH` and match the running version.

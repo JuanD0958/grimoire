@@ -37,10 +37,12 @@ The emulator must handle what Claude Code (Ink/React) actually emits:
 - Unicode: wide characters (CJK and emoji at width 2), combining characters, and box drawing
 - OSC 0/2 window title (shown in the workspace header). OSC 8 hyperlinks are nice to have.
 - Synchronized output (`?2026h/l`). Honoring it avoids tearing during Ink's full redraws.
+- **Terminal query replies.** The emulator must answer the queries Claude Code sends, by writing the response back to the PTY master: DA1/DA2 (`CSI c`, `CSI > c`), DSR cursor position (`CSI 6 n`), DECRQM mode queries (`CSI ? Ps $ p`), kitty keyboard query (`CSI ? u`), and OSC 10/11 foreground/background color queries (used for light/dark theme detection). Unanswered queries can stall startup or cause wrong capability detection.
+- **Keyboard protocol.** If Claude Code enables the kitty keyboard protocol or `modifyOtherKeys`, the encoder must emit the matching sequences (e.g. Shift+Enter). This relies on the outer terminal reporting those keys to Bubble Tea, so Grimoire uses Bubble Tea v2 keyboard enhancements.
 - Mouse reporting modes. Forwarding mouse events is **not** required for the MVP (Q-03).
 - Scrollback buffer for Grimoire's own scroll view (prefix + `[`, à la tmux copy mode) is **M2 stretch**.
 
-Candidates are evaluated in M0: `charmbracelet/x/vt`, `hinshun/vt10x`. If neither passes, the fallback is to vendor and extend one of them ([Q-01](../open-questions.md)).
+Candidates are evaluated in M0: `charm.land/cvt` (successor of `charmbracelet/x/vt`), `hinshun/vt10x`. See [M0-report](../roadmap/M0-report.md) for the gaps found in cvt and the workarounds. If neither passes, the fallback is to vendor and extend one of them ([Q-01](../open-questions.md)).
 
 ## Rendering cost
 

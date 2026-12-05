@@ -1,5 +1,7 @@
 # M0 — Spikes (de-risk before building)
 
+> **Status: Done (Go), 2026-12-04.** Results in [M0-report.md](M0-report.md).
+
 **Goal:** prove, with throwaway code in `spikes/`, that the two load-bearing assumptions hold:
 
 1. Real Claude Code can be hosted inside a Bubble Tea pane with full fidelity.
@@ -30,6 +32,8 @@ Tasks:
 - [ ] Resize while streaming doesn't corrupt layout
 - [ ] Emoji / CJK / box drawing align correctly
 - [ ] Running `vim` and `htop` in a plain shell PTY works (alt-screen sanity)
+- [ ] Terminal queries are answered (DA1/DA2, DSR `CSI 6 n`, DECRQM, kitty `CSI ? u`, OSC 10/11): Claude starts without delay and picks the right light/dark theme
+- [ ] Shift+Enter inserts a newline (kitty keyboard / modifyOtherKeys forwarding)
 - [ ] CPU: < 3% idle, < 25% while streaming at 30 fps (M-series Mac)
 - [ ] Candidate default prefix keys (`Ctrl+]`, `Ctrl+\`, `Ctrl+Space`) don't collide with Claude Code bindings
 
@@ -43,7 +47,9 @@ Using a scratch repo, verify each item and **record the exact CLI version**:
 - [ ] Hook payloads for `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`, `Notification`, `SessionEnd`: capture real samples into `spikes/hooks/samples/*.json`
 - [ ] A `UserPromptSubmit` hook can block a `/grimoire:implement-plan` prompt and show a reason to the user
 - [ ] `--add-dir` allows Claude to write into the main repo's `.grimoire/tasks/X/` from a worktree cwd (and whether it still prompts for permission)
-- [ ] `--append-system-prompt` works in interactive mode and survives `--resume`
+- [ ] `--append-system-prompt-file` works in interactive mode and survives `--resume`
+- [ ] Permission deny rules in `--settings` with the `//absolute/path` form block `Read` of a secrets file (and the single-slash form does not, confirming the path semantics)
+- [ ] Hook commands written with an absolute binary path run correctly
 - [ ] In a worktree, `CLAUDE.md` (tracked) loads, and `CLAUDE.local.md` from the main checkout doesn't (confirms Q-06)
 - [ ] How skills can find the task folder: env var vs. absolute path vs. system-prompt reference (Q-10)
 

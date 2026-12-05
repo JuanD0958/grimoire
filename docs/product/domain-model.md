@@ -64,7 +64,7 @@ A declarative process (YAML + Markdown) made of **Stages**. It can be global, re
 
 One step of a workflow, e.g. `research`.
 
-- Declares: `id`, `skill` name, `depends_on`, `inputs` (artifacts), `outputs` (artifacts), `approval` (none | required-before | required-after), `optional`, and `instructions.md`.
+- Declares: `id`, `skill` name, `depends_on`, `inputs` (artifacts), `outputs` (artifacts), `approval` (`none` | `after`; a stage that needs approval *before* it runs expresses that as `depends_on: {stage: X, requires: approved}`), `optional`, and `instructions.md`.
 - Each stage maps to exactly one generated **Skill** (`/grimoire:<skill>`).
 
 ## WorkflowState

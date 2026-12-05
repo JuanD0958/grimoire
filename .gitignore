@@ -1,0 +1,6 @@
+# Grimoire wants Markdown tracked (overrides global *.md ignores).
+!*.md
+
+# Build output
+/bin/
+/dist/
