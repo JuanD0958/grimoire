@@ -193,8 +193,8 @@ func (m *Model) tabList(w int) []string {
 		return m.sessionList(w)
 	case 2:
 		return m.workflowList(w)
-	case 3:
-		return wrap(theme.Dim.Render("Plugin recommendations arrive in M7."), w)
+	case tabPlugins:
+		return m.pluginList(w)
 	default:
 		return m.settingsList(w)
 	}
@@ -334,6 +334,8 @@ func (m *Model) workspace(w, h int) string {
 		lines = append(lines, m.wsLines(iw, rest)...)
 	case m.sidebarTab == 2 && m.mode == modeNAV && m.opts.Workflows != nil:
 		lines = append(lines, m.workflowExplain(iw, rest)...)
+	case m.sidebarTab == tabPlugins && m.mode == modeNAV && m.opts.Plugins != nil:
+		lines = append(lines, m.pluginDetail(iw, rest)...)
 	case !hasSession && m.sidebarTab == 0 && m.opts.Tickets != nil:
 		lines = append(lines, m.ticketDetail(iw, rest)...)
 	case !hasSession:
@@ -482,6 +484,8 @@ func (m *Model) modalView() string {
 		return m.importLinearView()
 	case modalSource:
 		return m.sourceView()
+	case modalPluginInstall:
+		return m.installView()
 	case modalJiraForm:
 		return m.jiraFormView()
 	case modalImport:

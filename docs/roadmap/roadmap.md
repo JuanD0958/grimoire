@@ -151,6 +151,14 @@ See [plugin-intelligence.md](../architecture/plugin-intelligence.md). Resolve Q-
 
 **Acceptance:** on 3 different sample repos (Go, TS/React, Terraform), the analysis produces sensible, explained recommendations. Installing one shows the full inspection screen and needs approval, and it is visible in the next session.
 
+> **Status: Implemented on `milestone/m7-plugin-intelligence`, 2026-12-04.** Decisions (user): official catalog only; acceptance on the user's real repos; one real install in a scratch repo, uninstalled afterwards.
+
+Results (2026-12-04, Claude Code 2.1.326):
+- [x] Real install: scratch Go repo → Plugins tab recommended `gopls-lsp` ("Repo uses Go (go.mod, 1 .go file(s)); the plugin is built for it"), inspection showed the `gopls` LSP + risk summary; scope screen → command + file screen → `y` installed it at local scope (`.claude/settings.local.json` updated by the CLI). In a new Grimoire session (task worktree), `/plugin` → Installed listed `gopls-lsp` under *Local* ✔. Uninstalled afterwards (registry empty; Claude keeps its download cache).
+- [x] Matcher tuned on the real official catalog (Go → gopls-lsp, github; TS/React → typescript-lsp, playwright; Terraform → terraform; Jira source → atlassian; GitLab CI → gitlab).
+- [x] User test (2026-12-04): the `atlassian` plugin, recommended and installed through Grimoire, worked fine.
+- [ ] Analysis on the user's 3 real repos (Go, TS/React, Terraform): not run yet.
+
 ## M8 — Memory, cross-repo research, polish
 
 - Memory editor/viewer (opens `$EDITOR`), global knowledge, `research_sources` with read-only framing.

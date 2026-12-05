@@ -78,6 +78,7 @@ type Options struct {
 	Tickets      Tickets
 	Integrations Integrations
 	Workflows    Workflows
+	Plugins      Plugins
 	// SkillPreview renders a stage's generated skill (wired from the runtime adapter).
 	SkillPreview func(workflow.Effective, workflow.Stage) string
 	Cwd          string
@@ -121,6 +122,7 @@ const (
 	modalLinearForm
 	modalImportLinear
 	modalSource
+	modalPluginInstall
 )
 
 type focus int
@@ -222,6 +224,7 @@ type Model struct {
 	plan          planState
 	wft           wfTabState
 	ws            wsState
+	plug          pluginState
 	fin           finishState
 
 	notice     string
@@ -256,6 +259,7 @@ func New(opts Options) *Model {
 	m.detailErr = map[string]string{}
 	m.set = newSettingsState()
 	m.plan = newPlanState()
+	m.plug = newPluginState()
 	return m
 }
 
@@ -307,6 +311,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setNotice(msg.notice, false)
 		}
 		m.wft = wfTabState{}
+		m.plug = newPluginState()
 		return m, tea.Batch(m.tasksCmd(), m.ticketsCmd(false), m.settingsCmd(), m.wfListCmd())
 
 	case toolsMsg:
@@ -377,6 +382,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case wsMsg:
 		m.onWsMsg(msg)
+		return m, nil
+
+	case pluginsMsg:
+		return m, m.onPluginsMsg(msg)
+
+	case inspectMsg:
+		m.onInspectMsg(msg)
+		return m, nil
+
+	case installedMsg:
+		m.onInstalledMsg(msg)
 		return m, nil
 
 	case finishInfoMsg:

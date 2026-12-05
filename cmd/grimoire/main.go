@@ -31,10 +31,12 @@ import (
 	"github.com/JuanD0958/grimoire/internal/adapters/linear"
 	"github.com/JuanD0958/grimoire/internal/adapters/logfile"
 	"github.com/JuanD0958/grimoire/internal/adapters/pty"
+	"github.com/JuanD0958/grimoire/internal/adapters/reposcan"
 	"github.com/JuanD0958/grimoire/internal/adapters/vt"
 	"github.com/JuanD0958/grimoire/internal/app/environments"
 	"github.com/JuanD0958/grimoire/internal/app/integrations"
 	"github.com/JuanD0958/grimoire/internal/app/onboarding"
+	"github.com/JuanD0958/grimoire/internal/app/plugins"
 	"github.com/JuanD0958/grimoire/internal/app/sessions"
 	"github.com/JuanD0958/grimoire/internal/app/tasks"
 	"github.com/JuanD0958/grimoire/internal/app/tickets"
@@ -173,6 +175,7 @@ func runTUI() error {
 		Tickets:        ticketSvc,
 		Integrations:   integSvc,
 		Workflows:      wfSvc,
+		Plugins:        plugins.New(rt, reposcan.Scanner{}, home, home, nil),
 		SkillPreview:   claude.SkillMarkdown,
 		Cwd:            cwd,
 		Version:        buildinfo.Short(),
