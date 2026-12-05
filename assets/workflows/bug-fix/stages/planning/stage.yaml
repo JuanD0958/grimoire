@@ -1,0 +1,11 @@
+version: 1
+id: planning
+name: Fix plan
+skill: plan
+description: Plan the fix and its regression test.
+depends_on: 
+  - { stage: research, requires: done }
+inputs: [ticket.md, research.md]
+outputs: [plan.md]
+approval: after
+optional: false

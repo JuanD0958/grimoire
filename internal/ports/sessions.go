@@ -7,6 +7,7 @@ import (
 
 	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 )
 
 // Size is a terminal size in cells.
@@ -39,6 +40,9 @@ type LaunchRequest struct {
 	ExtraArgs      []string
 	// Env holds extra variables (GRIMOIRE_*) added to the inherited environment.
 	Env []string
+	// Workflow is the task's effective workflow; the runtime turns its stages
+	// into skills (nil = no skills).
+	Workflow *workflow.Effective
 }
 
 // SessionRuntime is the part of Runtime used to launch and observe sessions.
@@ -125,6 +129,8 @@ type TaskStore interface {
 	SaveTask(repo string, t task.Task) error
 	// WriteArtifact writes a Grimoire-owned file (e.g. ticket.md) into the task folder.
 	WriteArtifact(repo, key, name, content string) error
+	// ReadArtifact reads a file from the task folder (fs.ErrNotExist if absent).
+	ReadArtifact(repo, key, name string) ([]byte, error)
 	// CopyIntoWorktree copies listed untracked files from repo to worktree,
 	// skipping missing ones. Returns the files copied.
 	CopyIntoWorktree(repo, worktree string, files []string) ([]string, error)
@@ -150,4 +156,6 @@ type EventLog interface {
 	ReadNew(sessionID string) ([]HookLine, error)
 	// SkipExisting makes ReadNew ignore lines already in the file.
 	SkipExisting(sessionID string)
+	// WriteFile writes a Grimoire-owned file into the session's runtime dir.
+	WriteFile(sessionID, name string, data []byte) error
 }

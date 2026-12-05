@@ -1,0 +1,11 @@
+version: 1
+id: planning
+name: Planning
+skill: plan
+description: Produce an implementation plan for the ticket based on research.
+depends_on: 
+  - { stage: research, requires: done }
+inputs: [ticket.md, research.md]
+outputs: [plan.md]
+approval: after
+optional: false

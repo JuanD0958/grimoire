@@ -1,0 +1,460 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/glamour/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/JuanD0958/grimoire/internal/app/sessions"
+	"github.com/JuanD0958/grimoire/internal/app/workflows"
+	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/session"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
+	"github.com/JuanD0958/grimoire/internal/tui/theme"
+)
+
+// Workflows is the subset of the workflow service the TUI uses.
+type Workflows interface {
+	List(ctx context.Context, env environment.Environment) ([]workflows.Summary, error)
+	Resolve(ctx context.Context, env environment.Environment, id string) (workflow.Effective, error)
+	ScaffoldOverride(ctx context.Context, env environment.Environment, id string) (string, error)
+	ForTask(ctx context.Context, env environment.Environment, key string) (workflows.TaskView, error)
+	Adopt(ctx context.Context, env environment.Environment, key string) error
+	OnPrompt(ctx context.Context, env environment.Environment, key, prompt string) (bool, error)
+	ScanArtifacts(ctx context.Context, env environment.Environment, key string) ([]string, error)
+	Approve(ctx context.Context, env environment.Environment, key, stageID string) error
+	Reject(ctx context.Context, env environment.Environment, key, stageID, note string) error
+	Skip(ctx context.Context, env environment.Environment, key, stageID string) error
+	Next(ctx context.Context, env environment.Environment, key string) (workflow.Stage, bool, string, error)
+	Artifact(ctx context.Context, env environment.Environment, key, name string) (string, error)
+}
+
+type planState struct {
+	key      string // task shown in the Plan tab
+	view     workflows.TaskView
+	loaded   bool
+	err      string
+	idx      int               // selected stage
+	artifact map[string]string // stage id → rendered artifact
+	scroll   int
+	note     textinput.Model
+	scans    int
+}
+
+func newPlanState() planState {
+	p := planState{artifact: map[string]string{}}
+	p.note = textinput.New()
+	p.note.Prompt = "Note › "
+	p.note.Placeholder = "what should change?"
+	p.note.CharLimit = 2000
+	return p
+}
+
+// planTask is the task the Plan tab shows: the attached session's task, or
+// the selected Tickets-tab row's task.
+func (m *Model) planTask() (string, bool) {
+	if v, ok := m.currentView(); ok {
+		return v.TaskKey, true
+	}
+	if row, ok := m.selectedRow(); ok && row.hasTask {
+		return row.task.Key, true
+	}
+	return "", false
+}
+
+// ---------------------------------------------------------------- messages
+
+type planMsg2 struct {
+	key  string
+	view workflows.TaskView
+	err  error
+}
+
+type artifactMsg struct {
+	key, stage, rendered string
+}
+
+type wfActionMsg struct {
+	notice string
+	err    error
+	key    string
+	send   string // text to type into the session (f / reject follow-up)
+}
+
+type scannedMsg struct {
+	key     string
+	changed []string
+}
+
+// ---------------------------------------------------------------- commands
+
+func (m *Model) planTabCmd() tea.Cmd {
+	key, ok := m.planTask()
+	if !ok || m.opts.Workflows == nil || !m.hasEnv {
+		return nil
+	}
+	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
+	return func() tea.Msg {
+		v, err := wf.ForTask(ctx, env, key)
+		return planMsg2{key: key, view: v, err: err}
+	}
+}
+
+func (m *Model) artifactCmd(key string, st workflow.Stage) tea.Cmd {
+	if len(st.Outputs) == 0 || m.opts.Workflows == nil {
+		return nil
+	}
+	wf, ctx, env, width := m.opts.Workflows, m.ctx, m.env, max(m.paneSize.Cols-2, 30)
+	return func() tea.Msg {
+		md, err := wf.Artifact(ctx, env, key, st.Outputs[0])
+		if err != nil {
+			return artifactMsg{key: key, stage: st.ID, rendered: theme.Bad.Render(err.Error())}
+		}
+		if strings.TrimSpace(md) == "" {
+			return artifactMsg{key: key, stage: st.ID, rendered: theme.Dim.Render(st.Outputs[0] + " not written yet. Run /grimoire:" + st.Skill + " (f).")}
+		}
+		out := md
+		if r, err := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"), glamour.WithWordWrap(width)); err == nil {
+			if s, err := r.Render(md); err == nil {
+				out = s
+			}
+		}
+		return artifactMsg{key: key, stage: st.ID, rendered: strings.Trim(out, "\n")}
+	}
+}
+
+func (m *Model) wfAction(busy string, fn func() (string, string, error)) tea.Cmd {
+	key, _ := m.planTask()
+	m.busy = busy
+	return func() tea.Msg {
+		notice, send, err := fn()
+		return wfActionMsg{notice: notice, err: err, key: key, send: send}
+	}
+}
+
+// runNextStage is `f`: check readiness, then type /grimoire:<skill> into the
+// task's live session (the runtime submits it as a prompt).
+func (m *Model) runNextStage() tea.Cmd {
+	key, ok := m.planTask()
+	if !ok || m.opts.Workflows == nil {
+		m.setNotice("Select a task first", true)
+		return nil
+	}
+	if _, live := m.liveFor(key); !live {
+		m.setNotice("Open "+key+"'s session first (⏎), then press f", true)
+		return nil
+	}
+	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
+	return m.wfAction("Checking next stage…", func() (string, string, error) {
+		st, ready, why, err := wf.Next(ctx, env, key)
+		switch {
+		case err != nil:
+			return "", "", err
+		case st.ID == "":
+			return why, "", nil
+		case !ready && strings.HasPrefix(why, st.Name):
+			return "", "", errors.New(why)
+		case !ready:
+			return "", "", fmt.Errorf("%s is blocked: %s", st.Name, why)
+		}
+		return "Running " + st.Name, "/grimoire:" + st.Skill, nil
+	})
+}
+
+func (m *Model) scanCmd(keys []string) tea.Cmd {
+	if m.opts.Workflows == nil || len(keys) == 0 {
+		return nil
+	}
+	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
+	var cmds []tea.Cmd
+	for _, k := range keys {
+		cmds = append(cmds, func() tea.Msg {
+			ch, _ := wf.ScanArtifacts(ctx, env, k)
+			return scannedMsg{key: k, changed: ch}
+		})
+	}
+	return tea.Batch(cmds...)
+}
+
+// onEvents feeds hook events to the workflow engine: a "/grimoire:<skill>"
+// prompt marks its stage in-progress. Every 4th poll (≈1 s) the output
+// artifacts of live tasks are scanned for stage transitions.
+func (m *Model) onEvents(events []sessions.TaskEvent) tea.Cmd {
+	if m.opts.Workflows == nil {
+		return nil
+	}
+	var cmds []tea.Cmd
+	wf, ctx := m.opts.Workflows, m.ctx
+	for _, e := range events {
+		if e.Event.Kind != session.EventPrompt {
+			continue
+		}
+		if _, ok := workflow.SkillFromPrompt(e.Event.Detail); !ok {
+			continue
+		}
+		cmds = append(cmds, func() tea.Msg {
+			_, err := wf.OnPrompt(ctx, e.Env, e.Task, e.Event.Detail)
+			return wfActionMsg{err: err, key: e.Task}
+		})
+	}
+	m.plan.scans++
+	if m.plan.scans%4 == 0 {
+		var keys []string
+		for _, v := range m.live {
+			if v.State.Live() && v.EnvID == m.env.ID {
+				keys = append(keys, v.TaskKey)
+			}
+		}
+		cmds = append(cmds, m.scanCmd(keys))
+	}
+	return tea.Batch(cmds...)
+}
+
+// ---------------------------------------------------------------- update
+
+func (m *Model) onPlanMsg(msg planMsg2) tea.Cmd {
+	if key, ok := m.planTask(); !ok || key != msg.key {
+		return nil
+	}
+	if m.plan.key != msg.key {
+		m.plan.idx, m.plan.scroll = 0, 0
+		m.plan.artifact = map[string]string{}
+	}
+	m.plan.key, m.plan.view, m.plan.loaded = msg.key, msg.view, true
+	m.plan.err = ""
+	if msg.err != nil {
+		m.plan.err = msg.err.Error()
+	} else if msg.view.Err != nil {
+		m.plan.err = msg.view.Err.Error()
+	}
+	if m.plan.idx >= len(msg.view.Workflow.Stages) {
+		m.plan.idx = 0
+	}
+	// Default selection: the stage awaiting approval, else the next stage.
+	if m.plan.idx == 0 {
+		for i, s := range msg.view.Workflow.Stages {
+			if msg.view.State.State(s.ID).State == workflow.AwaitingApproval {
+				m.plan.idx = i
+				break
+			}
+		}
+	}
+	if st, ok := m.planStage(); ok {
+		return m.artifactCmd(msg.key, st)
+	}
+	return nil
+}
+
+func (m *Model) planStage() (workflow.Stage, bool) {
+	stages := m.plan.view.Workflow.Stages
+	if m.plan.idx < 0 || m.plan.idx >= len(stages) {
+		return workflow.Stage{}, false
+	}
+	return stages[m.plan.idx], true
+}
+
+func (m *Model) onWfAction(msg wfActionMsg) tea.Cmd {
+	m.busy = ""
+	if msg.err != nil {
+		m.setNotice(msg.err.Error(), true)
+	} else if msg.notice != "" {
+		m.setNotice(msg.notice, false)
+	}
+	if msg.send != "" {
+		if id, ok := m.liveFor(msg.key); ok {
+			m.opts.Sessions.TypeText(id, msg.send)
+			m.attach(id)
+			m.mode = modeTERM
+			m.workspaceTab = 0
+		}
+	}
+	return m.planTabCmd()
+}
+
+// onPlanKey handles keys when the Plan tab has focus (NAV mode).
+func (m *Model) onPlanKey(k string) (tea.Model, tea.Cmd, bool) {
+	key, ok := m.planTask()
+	if !ok || m.opts.Workflows == nil {
+		return m, nil, false
+	}
+	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
+	st, hasStage := m.planStage()
+	n := len(m.plan.view.Workflow.Stages)
+	switch k {
+	case "j", "down":
+		if n > 0 {
+			m.plan.idx = (m.plan.idx + 1) % n
+			m.plan.scroll = 0
+			st, _ := m.planStage()
+			return m, m.artifactCmd(key, st), true
+		}
+	case "k", "up":
+		if n > 0 {
+			m.plan.idx = (m.plan.idx - 1 + n) % n
+			m.plan.scroll = 0
+			st, _ := m.planStage()
+			return m, m.artifactCmd(key, st), true
+		}
+	case "pgdown", "ctrl+d", "space":
+		m.plan.scroll += 10
+		return m, nil, true
+	case "pgup", "ctrl+u":
+		m.plan.scroll = max(m.plan.scroll-10, 0)
+		return m, nil, true
+	case "a":
+		if hasStage {
+			return m, m.wfAction("Approving…", func() (string, string, error) {
+				return st.Name + " approved", "", wf.Approve(ctx, env, key, st.ID)
+			}), true
+		}
+	case "r":
+		if hasStage {
+			m.modal = modalReject
+			m.plan.note.SetValue("")
+			return m, m.plan.note.Focus(), true
+		}
+	case "s":
+		if hasStage {
+			return m, m.wfAction("Skipping…", func() (string, string, error) {
+				return st.Name + " skipped", "", wf.Skip(ctx, env, key, st.ID)
+			}), true
+		}
+	case "A":
+		if m.plan.view.Changed {
+			return m, m.wfAction("Adopting workflow…", func() (string, string, error) {
+				return "Adopted the updated workflow · resume the session to load new skills", "", wf.Adopt(ctx, env, key)
+			}), true
+		}
+	}
+	return m, nil, false
+}
+
+func (m *Model) onRejectKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.modal = modalNone
+		return m, nil
+	case "enter":
+		key, _ := m.planTask()
+		st, ok := m.planStage()
+		if !ok {
+			m.modal = modalNone
+			return m, nil
+		}
+		note := strings.TrimSpace(m.plan.note.Value())
+		wf, ctx, env := m.opts.Workflows, m.ctx, m.env
+		m.modal = modalNone
+		send := ""
+		if _, live := m.liveFor(key); live && len(st.Outputs) > 0 {
+			send = fmt.Sprintf("Revise %s based on the %s feedback in feedback.md (task folder).", st.Outputs[0], st.Name)
+		}
+		return m, m.wfAction("Rejecting…", func() (string, string, error) {
+			return st.Name + " sent back with feedback", send, wf.Reject(ctx, env, key, st.ID, note)
+		})
+	}
+	var cmd tea.Cmd
+	m.plan.note, cmd = m.plan.note.Update(msg)
+	return m, cmd
+}
+
+// ---------------------------------------------------------------- views
+
+func stateGlyph(s workflow.StageStatus) string {
+	switch s.State {
+	case workflow.InProgress:
+		return theme.Good.Render("◐")
+	case workflow.AwaitingApproval:
+		return theme.Warning.Render(theme.Attention)
+	case workflow.Approved:
+		if s.Stale {
+			return theme.Warning.Render("✔")
+		}
+		return lipgloss.NewStyle().Foreground(theme.Accent).Render("✔")
+	case workflow.Done:
+		return theme.Good.Render("✓")
+	case workflow.Skipped:
+		return theme.Dim.Render("⤼")
+	}
+	return theme.Dim.Render("○")
+}
+
+func (m *Model) planLines(w, h int) []string {
+	key, ok := m.planTask()
+	switch {
+	case m.opts.Workflows == nil:
+		return []string{theme.Dim.Render("Workflows unavailable.")}
+	case !ok:
+		return strings.Split(place(w, h, theme.Dim.Render("Select a task (Tickets tab) or open a session to see its plan.")), "\n")
+	case !m.plan.loaded || m.plan.key != key:
+		return []string{theme.Dim.Render("Loading " + key + "…")}
+	case m.plan.err != "":
+		return wrap(theme.Bad.Render(m.plan.err), w)
+	}
+	v := m.plan.view
+	var lines []string
+	head := theme.Text.Bold(true).Render(v.Workflow.Name) + theme.Dim.Render(" · "+string(v.Workflow.Source))
+	if v.Workflow.Extends != "" {
+		head += theme.Dim.Render(" override")
+	}
+	lines = append(lines, head)
+	if v.Changed {
+		lines = append(lines, theme.Warning.Render("Workflow changed since this task started · A adopt"))
+	}
+	for i, s := range v.Workflow.Stages {
+		st := v.State.State(s.ID)
+		label := fmt.Sprintf("%s %-15s %s", stateGlyph(st), s.Name, theme.Dim.Render("/grimoire:"+s.Skill))
+		state := theme.Dim.Render(string(st.State))
+		if st.Stale {
+			state = theme.Warning.Render("approved · stale")
+		} else if st.State == workflow.AwaitingApproval {
+			state = theme.Warning.Render("awaiting approval")
+		}
+		lines = append(lines, selectRow(i == m.plan.idx, spread(label, state, w-1)))
+	}
+	lines = append(lines, theme.Dim.Render(strings.Repeat("─", w)))
+	rest := h - len(lines) - 1
+	art := strings.Split(m.plan.artifact[m.stageKey()], "\n")
+	if m.plan.scroll > 0 && m.plan.scroll < len(art) {
+		art = art[m.plan.scroll:]
+	}
+	lines = append(lines, fitRows(art, max(rest, 0))...)
+	hints := "j/k stage · a approve · r reject · s skip · f run next · pgdn scroll"
+	return append(lines, theme.Info.Render(hints))
+}
+
+func (m *Model) stageKey() string {
+	if st, ok := m.planStage(); ok {
+		return st.ID
+	}
+	return ""
+}
+
+func (m *Model) onArtifactMsg(msg artifactMsg) {
+	if msg.key == m.plan.key {
+		m.plan.artifact[msg.stage] = msg.rendered
+	}
+}
+
+func (m *Model) rejectView() string {
+	st, _ := m.planStage()
+	var b strings.Builder
+	b.WriteString(theme.Title.Render("Reject "+st.Name) + "\n\n")
+	b.WriteString(theme.Dim.Render("The note is appended to feedback.md and the stage goes back to in-progress.") + "\n")
+	b.WriteString(theme.Dim.Render("If the session is running, Grimoire asks the agent to revise.") + "\n\n")
+	b.WriteString(m.plan.note.View() + "\n\n")
+	b.WriteString(theme.Dim.Render("⏎ reject · esc cancel"))
+	return theme.Modal().Width(min(72, m.w-4)).Render(b.String())
+}
+
+// skillsChanged is the Q-07 badge: the session's skills were generated from
+// an older workflow than the one now in effect.
+func (m *Model) skillsChanged(v sessions.View) bool {
+	return v.State.Live() && v.WorkflowHash != "" && m.plan.loaded && m.plan.key == v.TaskKey &&
+		m.plan.view.Workflow.Hash != "" && m.plan.view.Workflow.Hash != v.WorkflowHash
+}

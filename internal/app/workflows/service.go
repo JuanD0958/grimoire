@@ -1,0 +1,332 @@
+// Package workflows is the workflow engine's application layer: it loads,
+// merges and explains workflows, tracks per-task stage state in task.yaml,
+// and turns prompts and artifact writes into stage transitions. It never
+// runs work itself; the coding runtime does.
+package workflows
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/task"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
+	"github.com/JuanD0958/grimoire/internal/ports"
+)
+
+// Service implements workflow use cases.
+type Service struct {
+	src      ports.WorkflowSource
+	projects ports.EnvironmentStore
+	tasks    ports.TaskStore
+	now      func() time.Time
+	user     string
+
+	mu   sync.Mutex
+	seen map[string]string // env/key/artifact → last seen sha
+}
+
+// New builds a Service. user is recorded as the approver.
+func New(src ports.WorkflowSource, projects ports.EnvironmentStore, tasks ports.TaskStore, user string, now func() time.Time) *Service {
+	if now == nil {
+		now = time.Now
+	}
+	if user == "" {
+		user = "user"
+	}
+	return &Service{src: src, projects: projects, tasks: tasks, now: now, user: user, seen: map[string]string{}}
+}
+
+// Summary describes a workflow available in an environment.
+type Summary struct {
+	ID         string
+	Name       string
+	Source     workflow.Source // global, or local (override or purely local)
+	Extends    string
+	Default    bool
+	Overridden bool // a local override shadows the global workflow
+	Err        error
+}
+
+// List returns the environment's effective workflows: global ones, shadowed
+// by local workflows/overrides with the same id.
+func (s *Service) List(ctx context.Context, env environment.Environment) ([]Summary, error) {
+	globals, err := s.src.ListGlobalWorkflows()
+	if err != nil {
+		return nil, err
+	}
+	locals, err := s.src.ListLocalWorkflows(env.Path)
+	if err != nil {
+		return nil, err
+	}
+	def := ""
+	if p, err := s.projects.LoadProject(env.Path); err == nil {
+		def = p.DefaultWorkflow
+	}
+	ids := append(append([]string{}, globals...), locals...)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	var out []Summary
+	for _, id := range ids {
+		e, err := s.Resolve(ctx, env, id)
+		sum := Summary{ID: id, Name: e.Name, Source: e.Source, Extends: e.Extends, Default: id == def, Err: err,
+			Overridden: slices.Contains(locals, id) && slices.Contains(globals, id)}
+		if sum.Source == "" {
+			sum.Source = workflow.Global
+			if slices.Contains(locals, id) {
+				sum.Source = workflow.Local
+			}
+		}
+		out = append(out, sum)
+	}
+	return out, nil
+}
+
+// Resolve returns the effective workflow id for env (merged, validated, hashed).
+func (s *Service) Resolve(ctx context.Context, env environment.Environment, id string) (workflow.Effective, error) {
+	locals, err := s.src.ListLocalWorkflows(env.Path)
+	if err != nil {
+		return workflow.Effective{}, err
+	}
+	var local *workflow.Loaded
+	if slices.Contains(locals, id) {
+		if local, err = s.src.LoadLocalWorkflow(env.Path, id); err != nil {
+			return workflow.Effective{}, fmt.Errorf("local workflow %s: %w", id, err)
+		}
+	}
+	baseID := id
+	if local != nil && local.Def.Extends != "" {
+		baseID = strings.TrimPrefix(local.Def.Extends, "global:")
+	}
+	var base *workflow.Loaded
+	if local == nil || local.Def.Extends != "" {
+		if base, err = s.src.LoadGlobalWorkflow(baseID); err != nil {
+			return workflow.Effective{}, fmt.Errorf("global workflow %s: %w", baseID, err)
+		}
+	}
+	return workflow.Resolve(base, local)
+}
+
+// Default returns the environment's default workflow (project.yaml).
+func (s *Service) Default(ctx context.Context, env environment.Environment) (workflow.Effective, error) {
+	p, err := s.projects.LoadProject(env.Path)
+	if err != nil {
+		return workflow.Effective{}, err
+	}
+	id := p.DefaultWorkflow
+	if id == "" {
+		id = "software-development"
+	}
+	return s.Resolve(ctx, env, id)
+}
+
+// ScaffoldOverride creates a repository override of a global workflow.
+func (s *Service) ScaffoldOverride(ctx context.Context, env environment.Environment, id string) (string, error) {
+	return s.src.ScaffoldOverride(env.Path, id)
+}
+
+// TaskView is a task with its effective workflow.
+type TaskView struct {
+	Task     task.Task
+	Workflow workflow.Effective
+	State    workflow.TaskState
+	Changed  bool  // the effective workflow changed since the task adopted it
+	Err      error // the workflow doesn't resolve
+}
+
+// ForTask returns the task's workflow, initializing task.yaml's workflow
+// section on first use. It never adopts a changed workflow silently.
+func (s *Service) ForTask(ctx context.Context, env environment.Environment, key string) (TaskView, error) {
+	t, err := s.tasks.GetTask(env.Path, key)
+	if err != nil {
+		return TaskView{}, err
+	}
+	id := ""
+	if t.Workflow != nil {
+		id = t.Workflow.ID
+	}
+	var e workflow.Effective
+	if id == "" {
+		e, err = s.Default(ctx, env)
+	} else {
+		e, err = s.Resolve(ctx, env, id)
+	}
+	if err != nil {
+		return TaskView{Task: t, Err: err}, nil
+	}
+	if t.Workflow == nil {
+		st := workflow.NewTaskState(e)
+		t.Workflow = &st
+		if err := s.tasks.SaveTask(env.Path, t); err != nil {
+			return TaskView{}, err
+		}
+	}
+	return TaskView{Task: t, Workflow: e, State: *t.Workflow, Changed: t.Workflow.ResolvedHash != e.Hash}, nil
+}
+
+// Effective is ForTask's workflow (for launching sessions).
+func (s *Service) Effective(ctx context.Context, env environment.Environment, key string) (*workflow.Effective, error) {
+	v, err := s.ForTask(ctx, env, key)
+	if err != nil {
+		return nil, err
+	}
+	if v.Err != nil {
+		return nil, v.Err
+	}
+	return &v.Workflow, nil
+}
+
+// Adopt moves the task to the current effective workflow, carrying states.
+func (s *Service) Adopt(ctx context.Context, env environment.Environment, key string) error {
+	return s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+		st.Adopt(v.Workflow)
+		return true, nil
+	})
+}
+
+// update loads the task's state, applies fn, and saves when fn reports a change.
+func (s *Service) update(ctx context.Context, env environment.Environment, key string, fn func(TaskView, *workflow.TaskState) (bool, error)) error {
+	v, err := s.ForTask(ctx, env, key)
+	if err != nil {
+		return err
+	}
+	if v.Err != nil {
+		return v.Err
+	}
+	st := v.State
+	changed, err := fn(v, &st)
+	if err != nil || !changed {
+		return err
+	}
+	v.Task.Workflow = &st
+	return s.tasks.SaveTask(env.Path, v.Task)
+}
+
+// OnPrompt marks the stage behind a "/grimoire:<skill>" prompt in-progress.
+func (s *Service) OnPrompt(ctx context.Context, env environment.Environment, key, prompt string) (bool, error) {
+	skill, ok := workflow.SkillFromPrompt(prompt)
+	if !ok {
+		return false, nil
+	}
+	changed := false
+	err := s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+		if gate, ok := workflow.Gates(v.Workflow)[skill]; ok {
+			if open, _ := gate.Check(*st); !open {
+				return false, nil // the hook blocked it; nothing ran
+			}
+		}
+		_, changed = st.OnSkillPrompt(v.Workflow, skill)
+		return changed, nil
+	})
+	return changed, err
+}
+
+func digest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// ScanArtifacts checks the task's output artifacts and applies any that
+// appeared or changed since the last scan. Returns the stages that changed.
+func (s *Service) ScanArtifacts(ctx context.Context, env environment.Environment, key string) ([]string, error) {
+	var changed []string
+	err := s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+		for _, stage := range v.Workflow.Stages {
+			for _, out := range stage.Outputs {
+				b, err := s.tasks.ReadArtifact(env.Path, key, out)
+				if errors.Is(err, fs.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					return false, err
+				}
+				sha := digest(b)
+				id := env.ID + "/" + key + "/" + out
+				s.mu.Lock()
+				prev := s.seen[id]
+				s.seen[id] = sha
+				s.mu.Unlock()
+				if prev == sha {
+					continue
+				}
+				changed = append(changed, st.OnArtifact(v.Workflow, out, sha)...)
+			}
+		}
+		return len(changed) > 0, nil
+	})
+	return changed, err
+}
+
+// Approve approves a stage, recording the SHA-256 of its output artifact.
+func (s *Service) Approve(ctx context.Context, env environment.Environment, key, stageID string) error {
+	return s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+		stage, ok := v.Workflow.Stage(stageID)
+		if !ok || len(stage.Outputs) == 0 {
+			return false, fmt.Errorf("stage %s has no artifact to approve", stageID)
+		}
+		b, err := s.tasks.ReadArtifact(env.Path, key, stage.Outputs[0])
+		if err != nil {
+			return false, fmt.Errorf("read %s: %w", stage.Outputs[0], err)
+		}
+		return true, st.Approve(v.Workflow, stageID, s.user, s.now(), digest(b))
+	})
+}
+
+// Reject sends a stage back to in-progress and appends the note to
+// feedback.md under "## <Stage> feedback".
+func (s *Service) Reject(ctx context.Context, env environment.Environment, key, stageID, note string) error {
+	return s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+		if err := st.Reject(v.Workflow, stageID); err != nil {
+			return false, err
+		}
+		if strings.TrimSpace(note) != "" {
+			stage, _ := v.Workflow.Stage(stageID)
+			prev, _ := s.tasks.ReadArtifact(env.Path, key, "feedback.md")
+			entry := fmt.Sprintf("\n## %s feedback (%s)\n\n%s\n", stage.Name, s.now().UTC().Format("2006-01-02 15:04"), strings.TrimSpace(note))
+			if err := s.tasks.WriteArtifact(env.Path, key, "feedback.md", string(prev)+entry); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
+	})
+}
+
+// Skip skips an optional stage.
+func (s *Service) Skip(ctx context.Context, env environment.Environment, key, stageID string) error {
+	return s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+		return true, st.Skip(v.Workflow, stageID)
+	})
+}
+
+// Next returns the next unfinished stage and whether its dependencies are met.
+func (s *Service) Next(ctx context.Context, env environment.Environment, key string) (workflow.Stage, bool, string, error) {
+	v, err := s.ForTask(ctx, env, key)
+	if err != nil {
+		return workflow.Stage{}, false, "", err
+	}
+	if v.Err != nil {
+		return workflow.Stage{}, false, "", v.Err
+	}
+	st, ready, why, ok := v.State.Next(v.Workflow)
+	if !ok {
+		return workflow.Stage{}, false, "all stages are finished", nil
+	}
+	return st, ready, why, nil
+}
+
+// Artifact reads a task artifact (for the Plan tab viewer).
+func (s *Service) Artifact(ctx context.Context, env environment.Environment, key, name string) (string, error) {
+	b, err := s.tasks.ReadArtifact(env.Path, key, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return string(b), err
+}

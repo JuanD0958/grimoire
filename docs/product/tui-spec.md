@@ -86,7 +86,11 @@ The TUI hosts a live interactive program, so keys have to be routed without ambi
 | `t` | Toggle terminal focus (TERM mode) |
 | `w` | Session switcher (modal, fuzzy) |
 | `f` | Run workflow stage: picks the next stage and types `/grimoire:<skill>` into the session (Claude Code itself submits it) |
-| `a` / `r` | Approve / reject the stage awaiting approval (Plan tab) |
+| `a` / `r` / `s` | Approve / reject (with a note) / skip (optional) the selected stage (Plan tab) |
+| `A` | Adopt a changed workflow for the task (Plan tab) |
+| `P`, `[` / `]` | Plan tab; cycle workspace tabs |
+| `n` | New manual task (`LOCAL-n`) |
+| `o` | Scaffold a repo override of the selected workflow (Workflows tab) |
 | `e` | Environment switcher |
 | `/` | Filter the current list |
 | `R` | Refresh tickets |

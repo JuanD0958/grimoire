@@ -104,7 +104,8 @@ any ──skip (optional stages only, user action)──▶ skipped
 approved ──(artifact changed)──▶ approved (stale=true)   → UI warning, re-approve offered
 ```
 
-- Dependency checks (`requires: approved`) are enforced at prompt submission by the hook ([claude-adapter.md § Approval gating](claude-adapter.md#approval-gating)). The TUI's `f` (run next stage) action checks them too.
+- Dependency checks (`requires: approved`) are enforced at prompt submission by the hook ([claude-adapter.md § Approval gating](claude-adapter.md#approval-gating)); the launch writes a per-session `gates.json` (skill → approval dependencies + task folder) so the hook stays fast and offline. Ordering dependencies (`requires: done`) don't block prompts; the TUI's `f` (run next stage) follows all dependencies and stops at stages awaiting approval.
+- Artifact changes are detected by polling output files while a session is live (≈1 Hz, SHA-256 compare).
 - On reject, Grimoire writes the note to `feedback.md` under "## Plan feedback" and offers to send "Revise the plan based on feedback.md" to the session.
 - If the effective workflow changes mid-task (the `resolved_hash` differs), Grimoire shows the change and asks whether to adopt it. Existing stage states carry over by stage id.
 

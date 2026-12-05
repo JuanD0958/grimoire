@@ -22,6 +22,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/domain/ticket"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
 	"github.com/JuanD0958/grimoire/internal/tui/theme"
 )
@@ -45,7 +46,8 @@ type Onboarding interface {
 // without a context are in-memory and safe to call from Update.
 type Sessions interface {
 	WaitNotice(ctx context.Context) sessions.Notice
-	Poll() bool
+	Poll() []sessions.TaskEvent
+	TypeText(id, text string)
 	LiveViews() []sessions.View
 	LiveCount() int
 	History(ctx context.Context, env environment.Environment) ([]sessions.View, error)
@@ -71,6 +73,9 @@ type Options struct {
 	Tasks        Tasks
 	Tickets      Tickets
 	Integrations Integrations
+	Workflows    Workflows
+	// SkillPreview renders a stage's generated skill (wired from the runtime adapter).
+	SkillPreview func(workflow.Effective, workflow.Stage) string
 	Cwd          string
 	Version      string
 	PrefixKey    string // e.g. "ctrl+]"
@@ -101,6 +106,7 @@ const (
 	modalImport
 	modalRemoveJira
 	modalProjects
+	modalReject
 )
 
 type focus int
@@ -199,6 +205,8 @@ type Model struct {
 	pf            tasks.Preflight
 	pfTicket      ticket.Ticket
 	set           settingsState
+	plan          planState
+	wft           wfTabState
 
 	notice    string
 	noticeErr bool
@@ -229,6 +237,7 @@ func New(opts Options) *Model {
 	m.details = map[string]ticket.Ticket{}
 	m.detailErr = map[string]string{}
 	m.set = newSettingsState()
+	m.plan = newPlanState()
 	return m
 }
 
@@ -262,7 +271,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = screenMain
 		if msg.res.Found() {
 			m.env, m.hasEnv, m.branch = msg.res.Env, true, msg.branch
-			return m, tea.Batch(m.tasksCmd(), m.ticketsCmd(false), m.settingsCmd())
+			return m, tea.Batch(m.tasksCmd(), m.ticketsCmd(false), m.settingsCmd(), m.wfListCmd())
 		}
 		return m, m.settingsCmd()
 
@@ -279,7 +288,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.notice != "" {
 			m.setNotice(msg.notice, false)
 		}
-		return m, tea.Batch(m.tasksCmd(), m.ticketsCmd(false), m.settingsCmd())
+		m.wft = wfTabState{}
+		return m, tea.Batch(m.tasksCmd(), m.ticketsCmd(false), m.settingsCmd(), m.wfListCmd())
 
 	case toolsMsg:
 		m.tools, m.toolsDone = msg, true
@@ -319,7 +329,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modal = modalNone
 		m.attach(msg.id)
 		m.mode = modeTERM
-		return m, tea.Batch(m.tasksCmd(), m.ensurePolling(), m.resizeCmd(true))
+		return m, tea.Batch(m.tasksCmd(), m.ensurePolling(), m.resizeCmd(true), m.planTabCmd())
 
 	case resizedMsg:
 		return m, m.renderNow()
@@ -337,11 +347,41 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case polledMsg:
 		m.refreshLive()
+		evCmd := m.onEvents(msg.events)
 		if m.opts.Sessions.LiveCount() == 0 {
 			m.polling = false
+			return m, evCmd
+		}
+		return m, tea.Batch(evCmd, tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return pollMsg{} }))
+
+	case planMsg2:
+		return m, m.onPlanMsg(msg)
+
+	case artifactMsg:
+		m.onArtifactMsg(msg)
+		return m, nil
+
+	case wfActionMsg:
+		return m, m.onWfAction(msg)
+
+	case scannedMsg:
+		if len(msg.changed) == 0 {
 			return m, nil
 		}
-		return m, tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return pollMsg{} })
+		if msg.key == m.plan.key {
+			for _, id := range msg.changed {
+				delete(m.plan.artifact, id)
+			}
+		}
+		m.setNotice(msg.key+": "+strings.Join(msg.changed, ", ")+" updated · Plan tab (P)", false)
+		return m, m.planTabCmd()
+
+	case wfListMsg:
+		return m, m.onWfList(msg)
+
+	case wfEffMsg:
+		m.onWfEff(msg)
+		return m, nil
 
 	case terminatedMsg:
 		m.busy = ""
@@ -408,6 +448,8 @@ func (m *Model) updateInputs(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.newTitle, cmd = m.newTitle.Update(msg)
 	case m.modal == modalNewTask:
 		m.newDesc, cmd = m.newDesc.Update(msg)
+	case m.modal == modalReject:
+		m.plan.note, cmd = m.plan.note.Update(msg)
 	case m.modal == modalJiraForm:
 		m.set.inputs[m.set.focus], cmd = m.set.inputs[m.set.focus].Update(msg)
 	case m.filtering:

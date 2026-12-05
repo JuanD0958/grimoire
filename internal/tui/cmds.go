@@ -60,7 +60,7 @@ type (
 	noticeMsg     sessions.Notice
 	frameMsg      struct{}
 	pollMsg       struct{}
-	polledMsg     struct{}
+	polledMsg     struct{ events []sessions.TaskEvent }
 	resizedMsg    struct{}
 	shutdownMsg   struct{}
 	terminatedMsg struct{}
@@ -150,8 +150,7 @@ func (m *Model) pumpCmd() tea.Cmd {
 func (m *Model) pollCmd() tea.Cmd {
 	s := m.opts.Sessions
 	return func() tea.Msg {
-		s.Poll()
-		return polledMsg{}
+		return polledMsg{events: s.Poll()}
 	}
 }
 

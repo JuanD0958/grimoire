@@ -53,8 +53,11 @@ func layer(pkg string) string {
 
 func internal(imp string) bool { return strings.HasPrefix(imp, module+"/") }
 
-// thirdParty reports whether imp is outside the standard library.
+// thirdParty reports whether imp is outside the standard library and this module.
 func thirdParty(imp string) bool {
+	if internal(imp) {
+		return false
+	}
 	first, _, _ := strings.Cut(imp, "/")
 	return strings.Contains(first, ".")
 }

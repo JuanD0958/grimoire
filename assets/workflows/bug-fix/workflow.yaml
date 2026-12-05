@@ -1,0 +1,7 @@
+version: 1
+id: bug-fix
+name: Bug Fix
+description: Reproduce → root cause → approved fix plan → fix → verify → review
+workflow_version: 1.0.0
+stages: [validation, research, planning, implementation, verification, review]
+requires_capabilities: []

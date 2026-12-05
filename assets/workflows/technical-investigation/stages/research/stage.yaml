@@ -1,0 +1,11 @@
+version: 1
+id: research
+name: Research
+skill: research
+description: Investigate and gather evidence.
+depends_on: 
+  - { stage: validation, requires: present }
+inputs: [ticket.md, validation.md]
+outputs: [research.md]
+approval: none
+optional: false

@@ -1,0 +1,11 @@
+version: 1
+id: feedback
+name: Address feedback
+skill: address-feedback
+description: Address review and pull request feedback.
+depends_on: 
+  - { stage: review, requires: done }
+inputs: [review.md, feedback.md]
+outputs: [feedback.md]
+approval: none
+optional: true

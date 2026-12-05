@@ -86,6 +86,8 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.onRemoveKey(k)
 	case modalProjects:
 		return m.onProjectsKey(k)
+	case modalReject:
+		return m.onRejectKey(msg)
 	case modalTerminate:
 		switch k {
 		case "y", "enter":
@@ -119,6 +121,16 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.onFilterKey(msg)
 	}
 	k := msg.String()
+	if m.workspaceTab == 1 && m.focus == focusWorkspace {
+		if mm, cmd, handled := m.onPlanKey(k); handled {
+			return mm, cmd
+		}
+	}
+	if m.sidebarTab == 2 && m.workspaceTab == 0 {
+		if mm, cmd, handled := m.onWorkflowsKey(k); handled {
+			return mm, cmd
+		}
+	}
 	if m.sidebarTab == 4 {
 		switch k {
 		case "r", "d", "t":
@@ -148,9 +160,26 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "1", "2", "3", "4", "5":
 		m.sidebarTab = int(k[0] - '1')
 		m.focus = focusSidebar
-		if m.sidebarTab == 4 {
+		switch m.sidebarTab {
+		case 4:
 			return m, m.settingsCmd()
+		case 2:
+			m.workspaceTab = 0
+			return m, m.wfListCmd()
 		}
+	case "P":
+		m.workspaceTab = 1
+		m.focus = focusWorkspace
+		return m, m.planTabCmd()
+	case "]", "[":
+		d := map[string]int{"]": 1, "[": len(WorkspaceTabs) - 1}[k]
+		m.workspaceTab = (m.workspaceTab + d) % len(WorkspaceTabs)
+		if m.workspaceTab == 1 {
+			m.focus = focusWorkspace
+			return m, m.planTabCmd()
+		}
+	case "f":
+		return m, m.runNextStage()
 	case "/":
 		if m.sidebarTab == 0 {
 			m.filtering = true
@@ -162,10 +191,10 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.ticketsCmd(true)
 	case "j", "down":
 		m.moveCursor(1)
-		return m, m.scheduleDetail()
+		return m, tea.Batch(m.scheduleDetail(), m.planIfVisible())
 	case "k", "up":
 		m.moveCursor(-1)
-		return m, m.scheduleDetail()
+		return m, tea.Batch(m.scheduleDetail(), m.planIfVisible())
 	case "enter":
 		return m, m.activate()
 	case "t":
@@ -420,6 +449,9 @@ func (m *Model) onTermKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.mode = modeNAV
 			m.workspaceTab = map[string]int{"P": 1, "C": 2, "D": 3, "A": 4}[k]
 			m.focus = focusWorkspace
+			if k == "P" {
+				return m, m.planTabCmd()
+			}
 		case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 			if i := int(k[0] - '1'); i < len(m.live) {
 				return m, m.openView(m.live[i])
@@ -465,4 +497,12 @@ func (m *Model) cycleSession(d int) tea.Cmd {
 func toPortsKey(msg tea.KeyPressMsg) ports.Key {
 	k := tea.Key(msg)
 	return ports.Key{Code: k.Code, Text: k.Text, Mod: int(k.Mod)}
+}
+
+// planIfVisible reloads the Plan tab when the selected task may have changed.
+func (m *Model) planIfVisible() tea.Cmd {
+	if m.workspaceTab == 1 {
+		return m.planTabCmd()
+	}
+	return nil
 }

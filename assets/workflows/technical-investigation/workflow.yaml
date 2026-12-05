@@ -1,0 +1,7 @@
+version: 1
+id: technical-investigation
+name: Technical Investigation
+description: Question → research → report (no implementation)
+workflow_version: 1.0.0
+stages: [validation, research, report]
+requires_capabilities: []

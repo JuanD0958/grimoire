@@ -3,28 +3,32 @@ package tui_test
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/JuanD0958/grimoire/internal/app/sessions"
 	"github.com/JuanD0958/grimoire/internal/app/tasks"
 	"github.com/JuanD0958/grimoire/internal/app/tickets"
+	"github.com/JuanD0958/grimoire/internal/app/workflows"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/integration"
 	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/domain/ticket"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
 // fakeSessions is an in-memory tui.Sessions: "sessions" just record keys.
 type fakeSessions struct {
-	mu       sync.Mutex
-	tasks    []task.Task
-	views    []sessions.View
-	keys     []ports.Key
-	pastes   []string
-	shutdown bool
-	size     ports.Size
-	notices  chan sessions.Notice
+	mu         sync.Mutex
+	tasks      []task.Task
+	views      []sessions.View
+	keys       []ports.Key
+	pastes     []string
+	shutdown   bool
+	typedTexts []string
+	size       ports.Size
+	notices    chan sessions.Notice
 }
 
 func newFakeSessions() *fakeSessions {
@@ -42,7 +46,12 @@ func (f *fakeSessions) WaitNotice(ctx context.Context) sessions.Notice {
 		return sessions.Notice{Canceled: true}
 	}
 }
-func (f *fakeSessions) Poll() bool { return false }
+func (f *fakeSessions) Poll() []sessions.TaskEvent { return nil }
+func (f *fakeSessions) TypeText(_ string, text string) {
+	f.mu.Lock()
+	f.typedTexts = append(f.typedTexts, text)
+	f.mu.Unlock()
+}
 func (f *fakeSessions) LiveViews() []sessions.View {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -243,3 +252,80 @@ func (f *fakeIntegrations) ImportLegacy(ctx context.Context, id string) (string,
 	return f.AddJira(ctx, id, "acme.atlassian.net", "ana@acme.com", "x")
 }
 func (f *fakeIntegrations) OpenTokenPage() error { return nil }
+
+// fakeWorkflows runs the real domain state machine in memory.
+type fakeWorkflows struct {
+	mu       sync.Mutex
+	eff      workflow.Effective
+	state    map[string]*workflow.TaskState
+	approved []string
+}
+
+func newFakeWorkflows() *fakeWorkflows {
+	e, err := workflow.Resolve(&workflow.Loaded{Def: workflow.Def{ID: "software-development", Name: "Software Development"}, Stages: []workflow.Stage{
+		{ID: "research", Name: "Research", Skill: "research", Outputs: []string{"research.md"}},
+		{ID: "planning", Name: "Planning", Skill: "plan", DependsOn: []workflow.Dependency{{Stage: "research"}}, Outputs: []string{"plan.md"}, Approval: workflow.ApprovalAfter},
+		{ID: "implementation", Name: "Implementation", Skill: "implement-plan", DependsOn: []workflow.Dependency{{Stage: "planning", Requires: workflow.RequiresApproved}}, Outputs: []string{"implementation.md"}},
+	}}, nil)
+	if err != nil {
+		panic(err)
+	}
+	return &fakeWorkflows{eff: e, state: map[string]*workflow.TaskState{}}
+}
+
+func (f *fakeWorkflows) st(key string) *workflow.TaskState {
+	if _, ok := f.state[key]; !ok {
+		s := workflow.NewTaskState(f.eff)
+		f.state[key] = &s
+	}
+	return f.state[key]
+}
+func (f *fakeWorkflows) List(context.Context, environment.Environment) ([]workflows.Summary, error) {
+	return []workflows.Summary{{ID: f.eff.ID, Name: f.eff.Name, Source: workflow.Global, Default: true}}, nil
+}
+func (f *fakeWorkflows) Resolve(context.Context, environment.Environment, string) (workflow.Effective, error) {
+	return f.eff, nil
+}
+func (f *fakeWorkflows) ScaffoldOverride(context.Context, environment.Environment, string) (string, error) {
+	return "/x/workflow.yaml", nil
+}
+func (f *fakeWorkflows) ForTask(_ context.Context, _ environment.Environment, key string) (workflows.TaskView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// Deep copy: the real service reloads task.yaml on every call.
+	src := f.st(key)
+	cp := workflow.TaskState{ID: src.ID, ResolvedHash: src.ResolvedHash, Stages: map[string]*workflow.StageStatus{}}
+	for id, s := range src.Stages {
+		c := *s
+		cp.Stages[id] = &c
+	}
+	return workflows.TaskView{Workflow: f.eff, State: cp}, nil
+}
+func (f *fakeWorkflows) Adopt(context.Context, environment.Environment, string) error { return nil }
+func (f *fakeWorkflows) OnPrompt(context.Context, environment.Environment, string, string) (bool, error) {
+	return false, nil
+}
+func (f *fakeWorkflows) ScanArtifacts(context.Context, environment.Environment, string) ([]string, error) {
+	return nil, nil
+}
+func (f *fakeWorkflows) Approve(_ context.Context, _ environment.Environment, key, stage string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.approved = append(f.approved, stage)
+	return f.st(key).Approve(f.eff, stage, "me", time.Now(), "sha")
+}
+func (f *fakeWorkflows) Reject(context.Context, environment.Environment, string, string, string) error {
+	return nil
+}
+func (f *fakeWorkflows) Skip(context.Context, environment.Environment, string, string) error {
+	return nil
+}
+func (f *fakeWorkflows) Next(_ context.Context, _ environment.Environment, key string) (workflow.Stage, bool, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ready, why, _ := f.st(key).Next(f.eff)
+	return s, ready, why, nil
+}
+func (f *fakeWorkflows) Artifact(_ context.Context, _ environment.Environment, _ string, name string) (string, error) {
+	return "# " + name + "\n\nArtifact body for " + name + ".\n", nil
+}

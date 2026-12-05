@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "stage.yaml",
+  "type": "object",
+  "required": ["version", "id", "skill"],
+  "properties": {
+    "version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "name": { "type": "string" },
+    "skill": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "description": { "type": "string" },
+    "depends_on": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object", "required": ["stage"],
+        "properties": { "stage": { "type": "string" }, "requires": { "enum": ["done", "approved", "present"] } },
+        "additionalProperties": false
+      }
+    },
+    "inputs": { "type": ["array", "null"], "items": { "type": "string" } },
+    "outputs": { "type": ["array", "null"], "items": { "type": "string" } },
+    "approval": { "enum": ["none", "after"] },
+    "optional": { "type": "boolean" }
+  },
+  "additionalProperties": false
+}

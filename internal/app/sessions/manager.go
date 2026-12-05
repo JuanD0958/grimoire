@@ -5,6 +5,7 @@ package sessions
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
@@ -28,9 +30,32 @@ type Deps struct {
 	Tasks     ports.TaskStore
 	Sessions  ports.SessionStore
 	Events    ports.EventLog
+	// Workflows gives the task's effective workflow at launch (nil = no skills).
+	Workflows WorkflowProvider
 	Now       func() time.Time
 	NewID     func() string
 	Log       *slog.Logger
+}
+
+// WorkflowProvider resolves a task's effective workflow.
+type WorkflowProvider interface {
+	Effective(ctx context.Context, env environment.Environment, key string) (*workflow.Effective, error)
+}
+
+// GatesFile is the runtime file the hook bridge reads to gate skills.
+const GatesFile = "gates.json"
+
+// Gates is the content of GatesFile.
+type Gates struct {
+	TaskDir string                   `json:"task_dir"`
+	Gates   map[string]workflow.Gate `json:"gates"`
+}
+
+// TaskEvent is a hook event attributed to its task.
+type TaskEvent struct {
+	Env   environment.Environment
+	Task  string
+	Event session.Event
 }
 
 // Config holds settings-derived values.
@@ -64,6 +89,8 @@ type View struct {
 	ExitCode  *int
 	Title     string
 	StartedAt time.Time
+	// WorkflowHash is the workflow the session's skills were generated from.
+	WorkflowHash string
 }
 
 // ErrNoSession is returned for unknown session ids.
@@ -77,7 +104,8 @@ type live struct {
 	term ports.Terminal
 
 	activity    session.Activity // guarded by Manager.mu
-	lastPersist time.Time        // guarded by Manager.mu
+	wfHash      string
+	lastPersist time.Time // guarded by Manager.mu
 	firstOutput atomic.Bool
 	dirty       atomic.Bool
 	unseen      atomic.Bool
@@ -228,7 +256,23 @@ func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task
 	if info, err := m.d.Runtime.Detect(ctx); err == nil {
 		s.RuntimeVersion = info.Version
 	}
+	var wf *workflow.Effective
+	if m.d.Workflows != nil {
+		if wf, err = m.d.Workflows.Effective(ctx, env, t.Key); err != nil {
+			m.d.Log.Warn("workflow", "task", t.Key, "err", err)
+			wf = nil // still launch; skills just won't be available
+		}
+	}
+	gates := Gates{TaskDir: taskDir, Gates: map[string]workflow.Gate{}}
+	if wf != nil {
+		gates.Gates = workflow.Gates(*wf)
+	}
+	gatesJSON, _ := json.Marshal(gates)
+	if err := m.d.Events.WriteFile(s.ID, GatesFile, gatesJSON); err != nil {
+		return err
+	}
 	spec, err := m.d.Runtime.Launch(ctx, ports.LaunchRequest{
+		Workflow:  wf,
 		SessionID: s.ID, Resume: resume,
 		EnvID: env.ID, TaskKey: t.Key, TaskTitle: t.Title, TaskDir: taskDir,
 		Worktree: t.Worktree.Path, Branch: t.Worktree.Branch,
@@ -266,6 +310,9 @@ func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task
 		term:     m.d.Terminals.NewTerminal(size),
 		activity: session.Unknown,
 		done:     make(chan struct{}),
+	}
+	if wf != nil {
+		l.wfHash = wf.Hash
 	}
 	t.LastSession = s.ID
 	t.Status = task.Active
@@ -595,8 +642,8 @@ func (m *Manager) Dirty(id string) bool {
 
 // Poll reads new hook events for live sessions, updates activity, and
 // persists state changes (last_activity_at at most every 5 s). It returns
-// true when anything visible changed.
-func (m *Manager) Poll() bool {
+// the events, attributed to their tasks, so the workflow engine can react.
+func (m *Manager) Poll() []TaskEvent {
 	m.mu.Lock()
 	ls := make([]*live, 0, len(m.live))
 	for _, l := range m.live {
@@ -606,6 +653,7 @@ func (m *Manager) Poll() bool {
 	}
 	m.mu.Unlock()
 
+	var events []TaskEvent
 	changed := false
 	now := m.d.Now().UTC()
 	for _, l := range ls {
@@ -624,6 +672,7 @@ func (m *Manager) Poll() bool {
 			if !ok {
 				continue
 			}
+			events = append(events, TaskEvent{Env: l.env, Task: l.task.Key, Event: ev})
 			if a, ok := session.ActivityAfter(ev.Kind); ok && a != l.activity {
 				l.activity = a
 				changed = true
@@ -646,7 +695,8 @@ func (m *Manager) Poll() bool {
 			}
 		}
 	}
-	return changed
+	_ = changed
+	return events
 }
 
 // ---------------------------------------------------------------- views
@@ -664,6 +714,7 @@ func (m *Manager) LiveViews() []View {
 		v.Live = true
 		v.Unseen = l.unseen.Load()
 		v.Title = l.term.Title()
+		v.WorkflowHash = l.wfHash
 		out = append(out, v)
 	}
 	return out
@@ -723,4 +774,17 @@ func (m *Manager) Lookup(ctx context.Context, env environment.Environment, key, 
 		}
 	}
 	return t, session.Session{}, fmt.Errorf("session %s not found", id)
+}
+
+// TypeText types text into a running session followed by Enter, as if the
+// user typed it (used by "run next stage").
+func (m *Manager) TypeText(id, text string) {
+	l, ok := m.get(id)
+	if !ok || l.ended.Load() {
+		return
+	}
+	for _, r := range text {
+		l.term.SendKey(ports.Key{Code: r, Text: string(r)})
+	}
+	l.term.SendKey(ports.Key{Code: '\r'})
 }

@@ -21,6 +21,11 @@ const MinVersion = "2.1.326"
 // Runtime is the Claude Code runtime adapter.
 type Runtime struct {
 	Binary string // "claude" or an absolute path (settings runtime.claude.binary)
+	// PluginRoot is where per-environment skills plugins are generated
+	// (~/.grimoire/runtime/claude). Empty disables skills.
+	PluginRoot string
+	// GrimoireVersion stamps the generated plugin's version.
+	GrimoireVersion string
 }
 
 var _ ports.Runtime = (*Runtime)(nil)

@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/user"
 	"path/filepath"
 
 	tea "charm.land/bubbletea/v2"
@@ -34,8 +35,11 @@ import (
 	"github.com/JuanD0958/grimoire/internal/app/sessions"
 	"github.com/JuanD0958/grimoire/internal/app/tasks"
 	"github.com/JuanD0958/grimoire/internal/app/tickets"
+	"github.com/JuanD0958/grimoire/internal/app/workflows"
 	"github.com/JuanD0958/grimoire/internal/buildinfo"
 	"github.com/JuanD0958/grimoire/internal/domain/config"
+	"github.com/JuanD0958/grimoire/internal/domain/task"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/tui"
 )
 
@@ -107,6 +111,8 @@ func runTUI() error {
 
 	g := git.New()
 	rt := claude.New(claude.BinaryFromSettings(settings.Runtime.Runtimes[claude.Name]))
+	rt.PluginRoot = filepath.Join(root, "runtime", claude.Name)
+	rt.GrimoireVersion = buildinfo.Short()
 
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -129,9 +135,10 @@ func runTUI() error {
 	}
 
 	envSvc := environments.New(g, home, worktreeRoot, nil)
+	wfSvc := workflows.New(home, home, home, currentUser(), nil)
 	mgr := sessions.New(sessions.Deps{
 		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{},
-		Tasks: home, Sessions: home, Events: home.Events(), Log: log,
+		Tasks: home, Sessions: home, Events: home.Events(), Workflows: wfSvc, Log: log,
 	}, sessions.Config{
 		HookCommand:      []string{exe, "hook"},
 		ProtectedPaths:   protectedPaths(home.SecretsPath()),
@@ -160,6 +167,8 @@ func runTUI() error {
 		Tasks:        taskSvc,
 		Tickets:      ticketSvc,
 		Integrations: integSvc,
+		Workflows:    wfSvc,
+		SkillPreview: claude.SkillMarkdown,
 		Cwd:          cwd,
 		Version:      buildinfo.Short(),
 		PrefixKey:    settings.UI.PrefixKey,
@@ -197,10 +206,47 @@ func runHook(args []string, stdin io.Reader, stderr io.Writer) int {
 	if err != nil {
 		return 0
 	}
-	if err := home.Events().Append(p.SessionID, args[0], payload); err != nil {
+	events := home.Events()
+	if err := events.Append(p.SessionID, args[0], payload); err != nil {
 		fmt.Fprintln(stderr, "grimoire hook:", err)
 	}
+	if args[0] == "prompt" {
+		if ok, reason := gatePrompt(events, p.SessionID, payload); !ok {
+			fmt.Fprintln(stderr, reason)
+			return 2 // UserPromptSubmit exit 2 = block the prompt, show stderr (M0 B3)
+		}
+	}
 	return 0
+}
+
+// gatePrompt enforces approval gating for "/grimoire:<skill>" prompts using
+// the gates written at launch and the task's current state (task.yaml).
+func gatePrompt(events *fsstore.EventLog, sessionID string, payload []byte) (bool, string) {
+	var p struct {
+		Prompt string `json:"prompt"`
+	}
+	_ = json.Unmarshal(payload, &p)
+	skill, ok := workflow.SkillFromPrompt(p.Prompt)
+	if !ok {
+		return true, ""
+	}
+	raw, err := events.ReadFile(sessionID, sessions.GatesFile)
+	if err != nil {
+		return true, "" // not a Grimoire-gated session
+	}
+	var gates sessions.Gates
+	if json.Unmarshal(raw, &gates) != nil {
+		return true, ""
+	}
+	gate, ok := gates.Gates[skill]
+	if !ok || len(gate.Requires) == 0 {
+		return true, ""
+	}
+	var t task.Task
+	if err := fsstore.ReadYAML(filepath.Join(gates.TaskDir, "task.yaml"), fsstore.SchemaTask, &t); err != nil || t.Workflow == nil {
+		return false, "Grimoire couldn't read this task's workflow state, so /grimoire:" + skill + " is blocked. Open the Plan tab in Grimoire."
+	}
+	return gate.Check(*t.Workflow)
 }
 
 // protectedPaths lists the secrets file and, if it's a symlink, its target,
@@ -211,4 +257,12 @@ func protectedPaths(secrets string) []string {
 		out = append(out, real)
 	}
 	return out
+}
+
+// currentUser is recorded as the approver of workflow stages.
+func currentUser() string {
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		return u.Username
+	}
+	return os.Getenv("USER")
 }
