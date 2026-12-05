@@ -186,10 +186,13 @@ func (m *Model) scanCmd(keys []string) tea.Cmd {
 // prompt marks its stage in-progress. Every 4th poll (≈1 s) the output
 // artifacts of live tasks are scanned for stage transitions.
 func (m *Model) onEvents(events []sessions.TaskEvent) tea.Cmd {
-	if m.opts.Workflows == nil {
-		return nil
-	}
 	var cmds []tea.Cmd
+	if c := m.refreshOnEvents(events); c != nil {
+		cmds = append(cmds, c)
+	}
+	if m.opts.Workflows == nil {
+		return tea.Batch(cmds...)
+	}
 	wf, ctx := m.opts.Workflows, m.ctx
 	for _, e := range events {
 		if e.Event.Kind != session.EventPrompt {
@@ -214,6 +217,23 @@ func (m *Model) onEvents(events []sessions.TaskEvent) tea.Cmd {
 		cmds = append(cmds, m.scanCmd(keys))
 	}
 	return tea.Batch(cmds...)
+}
+
+// refreshOnEvents reloads the visible Activity tab when its task got hook
+// events, and the Changes tab when the agent finished a turn.
+func (m *Model) refreshOnEvents(events []sessions.TaskEvent) tea.Cmd {
+	if m.workspaceTab < tabContext {
+		return nil
+	}
+	for _, e := range events {
+		if e.Task != m.ws.key || e.Env.ID != m.env.ID {
+			continue
+		}
+		if m.workspaceTab == tabActivity || m.workspaceTab == tabChanges && e.Event.Kind == session.EventStop {
+			return m.wsTabCmd()
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------- update

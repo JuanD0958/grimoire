@@ -48,6 +48,8 @@ type Sessions interface {
 	WaitNotice(ctx context.Context) sessions.Notice
 	Poll() []sessions.TaskEvent
 	TypeText(id, text string)
+	Timeline(ctx context.Context, env environment.Environment, key string, limit int) ([]sessions.TimelineEntry, error)
+	LastLaunch(ctx context.Context, env environment.Environment, t task.Task) (sessions.LaunchInfo, bool, error)
 	LiveViews() []sessions.View
 	LiveCount() int
 	History(ctx context.Context, env environment.Environment) ([]sessions.View, error)
@@ -78,6 +80,7 @@ type Options struct {
 	SkillPreview func(workflow.Effective, workflow.Stage) string
 	Cwd          string
 	Version      string
+	LogPath      string // shown in the help overlay
 	PrefixKey    string // e.g. "ctrl+]"
 	FPS          int
 }
@@ -107,6 +110,7 @@ const (
 	modalRemoveJira
 	modalProjects
 	modalReject
+	modalFinish
 )
 
 type focus int
@@ -207,9 +211,12 @@ type Model struct {
 	set           settingsState
 	plan          planState
 	wft           wfTabState
+	ws            wsState
+	fin           finishState
 
-	notice    string
-	noticeErr bool
+	notice     string
+	noticeErr  bool
+	helpScroll int
 }
 
 // New returns the root model.
@@ -356,6 +363,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case planMsg2:
 		return m, m.onPlanMsg(msg)
+
+	case wsMsg:
+		m.onWsMsg(msg)
+		return m, nil
+
+	case finishInfoMsg:
+		m.onFinishInfo(msg)
+		return m, nil
+
+	case finishedMsg:
+		return m, m.onFinished(msg)
 
 	case artifactMsg:
 		m.onArtifactMsg(msg)

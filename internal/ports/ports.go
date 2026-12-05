@@ -63,6 +63,8 @@ type EnvironmentStore interface {
 	LoadProject(repo string) (environment.ProjectConfig, error)
 	// SaveProject rewrites project.yaml, keeping the user's comments.
 	SaveProject(repo string, p environment.ProjectConfig) error
+	// MemoryFiles lists the absolute paths of <repo>/.grimoire/memory/*.md.
+	MemoryFiles(repo string) ([]string, error)
 }
 
 // SettingsStore loads settings.yaml.

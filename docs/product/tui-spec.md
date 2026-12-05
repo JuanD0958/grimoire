@@ -47,9 +47,11 @@ The **environment switcher** (`e`) is a modal list of registered environments pl
 |---|---|
 | Terminal | The live PTY. The primary view. |
 | Plan | Workflow stages with states, artifact status, approve/reject actions, and a rendered artifact viewer (`research.md`, `plan.md`, …) |
-| Context | Ticket details, memory files offered to Claude, and the launch command or flags (for transparency) |
-| Changes | `git status` and the diff of the worktree against the base branch (read-only in the MVP) |
-| Activity | Timeline of hook events (prompts, tool uses, stops, notifications) and Grimoire actions |
+| Context | Task (branch, base, worktree, task folder, workflow, files), memory files offered to Claude, the last launch command one flag per line (argv, cwd, `GRIMOIRE_*` env from `launch.json`), then the rendered `ticket.md` |
+| Changes | Push/merge state of the branch, uncommitted files (`git status`, untracked included), and the diff against the merge-base with the base branch (committed + uncommitted; capped at 4000 lines). Read-only. Refreshes on `r` and when the agent stops |
+| Activity | Timeline of hook events (prompts, tool uses, stops, notifications) merged with Grimoire actions from `activity.jsonl` (`✦`: task created, session started/resumed/ended, stage transitions, approvals, finish). Newest at the bottom; refreshes live |
+
+Context, Changes and Activity show the attached session's task, or the selected Tickets-tab row's task. With the workspace focused: `j/k` scroll, `pgdn/pgup`, `g/G` top/bottom, `r` refresh.
 
 If no session is selected, the workspace shows the selected ticket's details and a **Start work** action.
 
@@ -70,7 +72,7 @@ The TUI hosts a live interactive program, so keys have to be routed without ambi
 | `prefix n` / `prefix p` | Next / previous session |
 | `prefix 1..9` | Jump to session N |
 | `prefix z` | Zoom: hide the sidebar, terminal goes full width |
-| `prefix P` / `C` / `D` / `A` | Show Plan / Context / Changes (Diff) / Activity tab, in NAV mode (uppercase so they don't collide with `n`/`p`) |
+| `prefix P` / `C` / `D` / `A` | Show Plan / Context / Changes (Diff) / Activity tab, in NAV mode (uppercase so they don't collide with `n`/`p`). In NAV mode `P C D A` and `[ ]` switch tabs directly (in a focused Plan tab, `A` adopts a changed workflow first) |
 | `prefix prefix` | Send a literal prefix byte to the PTY |
 
 > The default prefix must not clash with Claude Code's own keybindings. Validate it in the M0 spike ([Q-02](../open-questions.md)).
@@ -95,7 +97,8 @@ The TUI hosts a live interactive program, so keys have to be routed without ambi
 | `/` | Filter the current list |
 | `R` | Refresh tickets |
 | `x` | Terminate the focused session (confirm) |
-| `?` | Help overlay with all bindings |
+| `d` | Finish the selected/attached task (J5): mark done, optionally remove the clean worktree, then optionally delete the branch, each with its own confirmation |
+| `?` | Help overlay with all bindings (scrolls with `j/k` when the terminal is short; shows the log file path) |
 | `Esc` | Close modal or panel, go back |
 | `q` | Quit (confirm if sessions are live) |
 

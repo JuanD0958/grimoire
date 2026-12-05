@@ -186,14 +186,16 @@ func (s *Service) Effective(ctx context.Context, env environment.Environment, ke
 
 // Adopt moves the task to the current effective workflow, carrying states.
 func (s *Service) Adopt(ctx context.Context, env environment.Environment, key string) error {
-	return s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+	return s.update(ctx, env, key, task.ActWorkflowAdopted, func(v TaskView, st *workflow.TaskState) (bool, error) {
 		st.Adopt(v.Workflow)
 		return true, nil
 	})
 }
 
-// update loads the task's state, applies fn, and saves when fn reports a change.
-func (s *Service) update(ctx context.Context, env environment.Environment, key string, fn func(TaskView, *workflow.TaskState) (bool, error)) error {
+// update loads the task's state, applies fn, saves when fn reports a
+// change, and records each stage transition in the task's activity log
+// (as kind; "" = a plain stage transition).
+func (s *Service) update(ctx context.Context, env environment.Environment, key string, kind task.ActivityKind, fn func(TaskView, *workflow.TaskState) (bool, error)) error {
 	v, err := s.ForTask(ctx, env, key)
 	if err != nil {
 		return err
@@ -201,13 +203,54 @@ func (s *Service) update(ctx context.Context, env environment.Environment, key s
 	if v.Err != nil {
 		return v.Err
 	}
-	st := v.State
+	before := map[string]workflow.StageStatus{}
+	for id, ss := range v.State.Stages {
+		if ss != nil {
+			before[id] = *ss
+		}
+	}
+	st := v.State.Clone()
 	changed, err := fn(v, &st)
 	if err != nil || !changed {
 		return err
 	}
 	v.Task.Workflow = &st
-	return s.tasks.SaveTask(env.Path, v.Task)
+	if err := s.tasks.SaveTask(env.Path, v.Task); err != nil {
+		return err
+	}
+	s.recordTransitions(env, key, kind, v.Workflow, before, st)
+	return nil
+}
+
+func (s *Service) recordTransitions(env environment.Environment, key string, kind task.ActivityKind, e workflow.Effective, before map[string]workflow.StageStatus, after workflow.TaskState) {
+	if kind == task.ActWorkflowAdopted {
+		s.record(env, key, kind, e.ID+" "+e.Hash)
+		return
+	}
+	if kind == "" {
+		kind = task.ActStageChanged
+	}
+	for _, stage := range e.Stages {
+		old, now := before[stage.ID], after.State(stage.ID)
+		if old.State == "" {
+			old.State = workflow.Pending
+		}
+		if old.State == now.State && old.Stale == now.Stale {
+			continue
+		}
+		detail := fmt.Sprintf("%s: %s → %s", stage.Name, old.State, now.State)
+		if now.Stale && !old.Stale {
+			detail = stage.Name + ": artifact changed after approval"
+		}
+		if kind == task.ActApproved && now.Approval != nil {
+			detail += " (by " + now.Approval.By + ")"
+		}
+		s.record(env, key, kind, detail)
+	}
+}
+
+func (s *Service) record(env environment.Environment, key string, kind task.ActivityKind, detail string) {
+	_ = s.tasks.AppendActivity(env.Path, key, task.ActivityEntry{At: s.now().UTC(), Kind: kind, Detail: detail})
 }
 
 // OnPrompt marks the stage behind a "/grimoire:<skill>" prompt in-progress.
@@ -217,7 +260,7 @@ func (s *Service) OnPrompt(ctx context.Context, env environment.Environment, key
 		return false, nil
 	}
 	changed := false
-	err := s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+	err := s.update(ctx, env, key, "", func(v TaskView, st *workflow.TaskState) (bool, error) {
 		if gate, ok := workflow.Gates(v.Workflow)[skill]; ok {
 			if open, _ := gate.Check(*st); !open {
 				return false, nil // the hook blocked it; nothing ran
@@ -238,7 +281,7 @@ func digest(b []byte) string {
 // appeared or changed since the last scan. Returns the stages that changed.
 func (s *Service) ScanArtifacts(ctx context.Context, env environment.Environment, key string) ([]string, error) {
 	var changed []string
-	err := s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+	err := s.update(ctx, env, key, "", func(v TaskView, st *workflow.TaskState) (bool, error) {
 		for _, stage := range v.Workflow.Stages {
 			for _, out := range stage.Outputs {
 				b, err := s.tasks.ReadArtifact(env.Path, key, out)
@@ -267,7 +310,7 @@ func (s *Service) ScanArtifacts(ctx context.Context, env environment.Environment
 
 // Approve approves a stage, recording the SHA-256 of its output artifact.
 func (s *Service) Approve(ctx context.Context, env environment.Environment, key, stageID string) error {
-	return s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+	return s.update(ctx, env, key, task.ActApproved, func(v TaskView, st *workflow.TaskState) (bool, error) {
 		stage, ok := v.Workflow.Stage(stageID)
 		if !ok || len(stage.Outputs) == 0 {
 			return false, fmt.Errorf("stage %s has no artifact to approve", stageID)
@@ -283,7 +326,7 @@ func (s *Service) Approve(ctx context.Context, env environment.Environment, key,
 // Reject sends a stage back to in-progress and appends the note to
 // feedback.md under "## <Stage> feedback".
 func (s *Service) Reject(ctx context.Context, env environment.Environment, key, stageID, note string) error {
-	return s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+	return s.update(ctx, env, key, task.ActRejected, func(v TaskView, st *workflow.TaskState) (bool, error) {
 		if err := st.Reject(v.Workflow, stageID); err != nil {
 			return false, err
 		}
@@ -301,7 +344,7 @@ func (s *Service) Reject(ctx context.Context, env environment.Environment, key, 
 
 // Skip skips an optional stage.
 func (s *Service) Skip(ctx context.Context, env environment.Environment, key, stageID string) error {
-	return s.update(ctx, env, key, func(v TaskView, st *workflow.TaskState) (bool, error) {
+	return s.update(ctx, env, key, task.ActSkipped, func(v TaskView, st *workflow.TaskState) (bool, error) {
 		return true, st.Skip(v.Workflow, stageID)
 	})
 }

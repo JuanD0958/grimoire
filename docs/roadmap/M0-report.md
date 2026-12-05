@@ -89,7 +89,7 @@ Not covered headless (needs the interactive run): `Notification` hook payload, a
 ## Surprises
 
 1. **`x/vt` is deprecated → `charm.land/cvt`.** Update the docs.
-2. **cvt gaps:** no kitty keyboard protocol, `?2026` not advertised, color queries unanswered without defaults. All three were worked around in about 40 lines of spike code. Worth upstream issues/PRs.
+2. **cvt gaps:** no kitty keyboard protocol, `?2026` not advertised, color queries unanswered without defaults. All three were worked around in about 40 lines of spike code. Worth upstream issues/PRs. *(M5 found a fourth gap: OSC strings end at the first non-ASCII byte, so UTF-8 window titles leak onto the screen; `adapters/vt/osc.go` filters them.)*
 3. **Permission-rule path semantics:** `/x` is relative to the settings file; absolute needs `//x`. Verified: the single-slash form leaks the file.
 4. **Trust dialog per new directory.** Claude Code asks "Do you trust this folder?" the first time it starts in a path. Each new worktree is a new path, so every new task shows the dialog once. Options: accept it (it shows inside the PTY and works), or ask the user once to trust `~/.grimoire/worktrees` if Claude supports parent-directory trust. Needs a decision → **Q-18**.
 5. **Global gitignore pitfall (dev machine):** a global `*.md` ignore hid new Markdown files. This repo now has a `.gitignore` that re-includes `*.md`.

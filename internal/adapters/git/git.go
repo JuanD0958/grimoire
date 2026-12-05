@@ -182,8 +182,6 @@ func (g *CLI) AddInfoExclude(ctx context.Context, repo, pattern string) error {
 	return err
 }
 
-var _ ports.Worktrees = (*CLI)(nil)
-
 // EnsureWorktree implements ports.Worktrees:
 //   - an existing directory that is a worktree of repo is reused;
 //   - an existing branch is checked out into a new worktree;

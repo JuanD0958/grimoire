@@ -105,7 +105,26 @@ Notes from M4:
 - Hardening: error states, empty states, narrow-terminal layout, `?` help overlay, logs.
 - Dogfood: build part of Grimoire **with Grimoire** for at least 3 real tickets.
 
-**Acceptance:** the [MVP success criterion](../product/vision.md#mvp-success-criterion) passes start to finish on a clean macOS account, following a written script (`docs/roadmap/e2e-script.md`, to be written during M5).
+**Acceptance:** the [MVP success criterion](../product/vision.md#mvp-success-criterion) passes start to finish on a clean macOS account, following a written script ([e2e-script.md](e2e-script.md)).
+
+> **Status: Implemented on `milestone/m5-e2e-slice`, 2026-12-04.** The tabs, the finish flow and hardening are done. The MVP flow passes headless with real Claude Code 2.1.326 (Haiku) on manual tasks. **Still open:** a run of [e2e-script.md](e2e-script.md) with real Jira on a clean account, and the 3-ticket dogfood. Both need the user.
+
+Results (2026-12-04, real Claude Code, Haiku, scratch repo, manual tasks):
+- [x] Context tab: task paths, 3 memory files, launch argv/cwd/`GRIMOIRE_*` env, rendered `ticket.md`.
+- [x] Changes tab: the branch state ("never pushed · 1 commit(s) not on main"), untracked files, and a colored diff against the merge-base.
+- [x] Activity tab: Grimoire actions (✦) merged with hook events, refreshed live.
+- [x] MVP flow: `/grimoire:research` → `/grimoire:plan` → `a` in the Plan tab → `/grimoire:implement-plan` → `/grimoire:review` wrote `research.md`, `plan.md`, `implementation.md` and `review.md`. The Plan tab showed done/approved/done/done.
+- [x] Switched to a second task (LOCAL-3 answered PONG) and back (`prefix p`): LOCAL-2's screen was intact.
+- [x] Quit: no `claude` processes left and every session `suspended`. Reopened and resumed LOCAL-2 from the Sessions tab: it listed the four skills it had run and what `Farewell()` returns.
+- [x] Finish (J5) on real git: a dirty worktree blocks removal. When clean, `w` → `y` removed the worktree. The branch-delete step warned "1 commit(s) are not on main and not pushed; they will be lost", and `y` deleted it. The task became `done` and its artifacts were kept.
+- [x] Narrow layout (60×20): tabs, help and the finish dialog all fit (`TestNarrowTabsHelpFinish`).
+
+Notes from M5:
+- **Emulator fix:** cvt ended OSC strings at the first non-ASCII byte. Claude Code's titles (`✳ …`) therefore leaked onto the screen, e.g. as "commit thise creation" in the input box. `adapters/vt` now filters OSC sequences before cvt: titles (OSC 0/1/2) are handled directly, and other OSCs with non-ASCII bytes are dropped. Worth reporting upstream.
+- The session's launch (`argv`, cwd, `GRIMOIRE_*` env only) is saved as `runtime/sessions/<id>/launch.json` for the Context tab. Grimoire actions go to `tasks/<KEY>/activity.jsonl`.
+- Memory files (`.grimoire/memory/*.md`) are now listed in the appended system prompt, as claude-adapter.md specifies.
+- The Changes diff is against the merge-base with the base, or with `<x>` when the base `origin/<x>` doesn't exist (a repo without a remote). Untracked files are listed but aren't in the diff.
+- Deleting a branch uses `git branch -D` only after the user confirms losing unmerged and unpushed commits. Removing a worktree never forces.
 
 ## M6 — Linear & GitHub
 

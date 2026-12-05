@@ -3,7 +3,8 @@
 //   - default colors are seeded so OSC 10/11 queries are always answered;
 //   - DECRQM ?2026 reports synchronized output as supported, and frames inside
 //     a synchronized update are not rendered (100 ms safety timeout);
-//   - Shift+Enter is sent as ESC CR (cvt has no kitty/CSI-u encoding yet).
+//   - Shift+Enter is sent as ESC CR (cvt has no kitty/CSI-u encoding yet);
+//   - OSC strings with UTF-8 (e.g. "✳ title") are filtered before cvt (osc.go).
 package vt
 
 import (
@@ -40,6 +41,7 @@ func (f Factory) NewTerminal(size ports.Size) ports.Terminal {
 		bg = color.RGBA{0x0B, 0x0B, 0x10, 0xff}
 	}
 	t := &terminal{emu: cvt.NewEmulator(max(size.Cols, 1), max(size.Rows, 1))}
+	t.osc.title = func(s string) { t.title.Store(s) }
 	t.emu.SetDefaultForegroundColor(fg)
 	t.emu.SetDefaultBackgroundColor(bg)
 	t.title.Store("")
@@ -77,6 +79,7 @@ type terminal struct {
 	emu       *cvt.Emulator
 	title     atomic.Value
 	syncSince atomic.Int64
+	osc       oscFilter // guarded by mu
 }
 
 // Write feeds program output into the emulator. Query replies generated while
@@ -84,7 +87,12 @@ type terminal struct {
 func (t *terminal) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.emu.Write(p)
+	if out := t.osc.filter(p); len(out) > 0 {
+		if _, err := t.emu.Write(out); err != nil {
+			return 0, err
+		}
+	}
+	return len(p), nil
 }
 
 func (t *terminal) Responses() io.Reader { return t.emu }

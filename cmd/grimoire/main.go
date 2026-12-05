@@ -138,7 +138,7 @@ func runTUI() error {
 	wfSvc := workflows.New(home, home, home, currentUser(), nil)
 	mgr := sessions.New(sessions.Deps{
 		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{},
-		Tasks: home, Sessions: home, Events: home.Events(), Workflows: wfSvc, Log: log,
+		Tasks: home, Sessions: home, Events: home.Events(), Workflows: wfSvc, Memory: home, Log: log,
 	}, sessions.Config{
 		HookCommand:      []string{exe, "hook"},
 		ProtectedPaths:   protectedPaths(home.SecretsPath()),
@@ -157,7 +157,7 @@ func runTUI() error {
 	integSvc := integrations.New(home, secrets, jira.Factory{}, legacy.Config{Path: filepath.Join(root, "config.yaml")}, browser.System{})
 	ticketSvc := tickets.New(home, integSvc, home, nil)
 	taskSvc := tasks.New(tasks.Deps{
-		Git: g, Worktrees: g, Projects: home, Tasks: home, Sessions: home, Runtime: rt, Live: mgr,
+		Git: g, Worktrees: g, Changes: g, Projects: home, Tasks: home, Sessions: home, Runtime: rt, Live: mgr,
 	}, worktreeRoot)
 
 	m := tui.New(tui.Options{
@@ -171,6 +171,7 @@ func runTUI() error {
 		SkillPreview: claude.SkillMarkdown,
 		Cwd:          cwd,
 		Version:      buildinfo.Short(),
+		LogPath:      home.LogPath(),
 		PrefixKey:    settings.UI.PrefixKey,
 		FPS:          settings.UI.FPS,
 	})

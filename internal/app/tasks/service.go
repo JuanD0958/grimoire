@@ -26,6 +26,7 @@ type LiveChecker interface {
 type Deps struct {
 	Git       ports.Git
 	Worktrees ports.Worktrees
+	Changes   ports.Changes
 	Projects  ports.EnvironmentStore
 	Tasks     ports.TaskStore
 	Sessions  ports.SessionStore
@@ -129,7 +130,6 @@ func (s *Service) Preflight(ctx context.Context, env environment.Environment, ke
 			add(Check{Name: "Session", OK: true, Detail: "no live session"})
 		}
 	}
-	add(Check{Name: "Workflow", OK: true, Detail: "skills arrive in M4"})
 	return pf
 }
 
@@ -193,6 +193,7 @@ func (s *Service) StartFromTicket(ctx context.Context, env environment.Environme
 	if err := s.d.Tasks.WriteArtifact(env.Path, nt.Key, "ticket.md", t.Markdown(s.d.Now())); err != nil {
 		return task.Task{}, err
 	}
+	s.record(env, nt.Key, task.ActTaskCreated, nt.Worktree.Branch)
 	return nt, nil
 }
 
