@@ -3,22 +3,22 @@
 │No session selected                                    /code/esm-api│
 │Terminal  Plan  Context  Changes  Activity                          │
 │────────────────────────────────────────────────────────────────────│
+│ESM-123  Add retry policy                                           │
+│Story · In Progress · High · api                                    │
+│                                                                    │
+│Loading description…                                                │
 │                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │
-│                         LOCAL-1 First task                         │
-│                      task/local-1-first-task                       │
-│                                                                    │
-│                      ⏎ start / resume session                      │
 │                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │
-│                                                                    │
+│⏎ start work                                                        │
 ╰────────────────────────────────────────────────────────────────────╯
  NAV  ↑↓ move · ⏎ open · t terminal · n new · w sessions · e env · ?… 

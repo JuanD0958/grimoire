@@ -60,6 +60,8 @@ type EnvironmentStore interface {
 	// It never overwrites existing files.
 	InitProject(repo string, p environment.ProjectConfig) error
 	LoadProject(repo string) (environment.ProjectConfig, error)
+	// SaveProject rewrites project.yaml, keeping the user's comments.
+	SaveProject(repo string, p environment.ProjectConfig) error
 }
 
 // SettingsStore loads settings.yaml.

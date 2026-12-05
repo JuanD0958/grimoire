@@ -127,12 +127,12 @@ func (m *Model) activateCmd(id, notice string) tea.Cmd {
 // ---------------------------------------------------------------- session commands
 
 func (m *Model) tasksCmd() tea.Cmd {
-	if m.opts.Sessions == nil || !m.hasEnv {
+	if m.opts.Sessions == nil || m.opts.Tasks == nil || !m.hasEnv {
 		return nil
 	}
-	s, ctx, env := m.opts.Sessions, m.ctx, m.env
+	s, ts, ctx, env := m.opts.Sessions, m.opts.Tasks, m.ctx, m.env
 	return func() tea.Msg {
-		tasks, err := s.ListTasks(ctx, env)
+		tasks, err := ts.List(ctx, env)
 		if err != nil {
 			return tasksMsg{err: err}
 		}
@@ -164,15 +164,6 @@ func (m *Model) ensurePolling() tea.Cmd {
 	return m.pollCmd()
 }
 
-func (m *Model) openCmd(t task.Task) tea.Cmd {
-	s, ctx, env := m.opts.Sessions, m.ctx, m.env
-	m.busy = "Starting " + t.Key + "…"
-	return func() tea.Msg {
-		id, err := s.Open(ctx, env, t)
-		return openedMsg{id: id, err: err}
-	}
-}
-
 func (m *Model) resumeCmd(key, id string) tea.Cmd {
 	s, ctx, env := m.opts.Sessions, m.ctx, m.env
 	m.busy = "Resuming " + key + "…"
@@ -183,19 +174,6 @@ func (m *Model) resumeCmd(key, id string) tea.Cmd {
 		}
 		rid, err := s.Resume(ctx, env, t, sess)
 		return openedMsg{id: rid, err: err}
-	}
-}
-
-func (m *Model) createTaskCmd(key, title string) tea.Cmd {
-	s, ctx, env := m.opts.Sessions, m.ctx, m.env
-	m.busy = "Creating " + key + "…"
-	return func() tea.Msg {
-		t, err := s.CreateScratchTask(ctx, env, key, title)
-		if err != nil {
-			return openedMsg{err: err}
-		}
-		id, err := s.Open(ctx, env, t)
-		return openedMsg{id: id, err: err}
 	}
 }
 

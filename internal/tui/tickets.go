@@ -1,0 +1,488 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/JuanD0958/grimoire/internal/app/tasks"
+	"github.com/JuanD0958/grimoire/internal/app/tickets"
+	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/task"
+	"github.com/JuanD0958/grimoire/internal/domain/ticket"
+	"github.com/JuanD0958/grimoire/internal/ports"
+	"github.com/JuanD0958/grimoire/internal/tui/theme"
+)
+
+// Tasks is the subset of the tasks service the TUI uses.
+type Tasks interface {
+	List(ctx context.Context, env environment.Environment) ([]task.Task, error)
+	Preflight(ctx context.Context, env environment.Environment, key, issueType, title string) tasks.Preflight
+	StartFromTicket(ctx context.Context, env environment.Environment, t ticket.Ticket) (task.Task, error)
+	CreateManual(ctx context.Context, env environment.Environment, title, description string) (task.Task, error)
+}
+
+// Tickets is the subset of the tickets service the TUI uses.
+type Tickets interface {
+	Assigned(ctx context.Context, env environment.Environment, force bool) tickets.List
+	Get(ctx context.Context, env environment.Environment, key string) (ticket.Ticket, error)
+	Binding(env environment.Environment) (tickets.Binding, error)
+	Bind(env environment.Environment, source string, projects []string) error
+	AvailableProjects(ctx context.Context, source string) ([]ports.TrackerProject, error)
+}
+
+type rowKind int
+
+const (
+	rowTicket rowKind = iota
+	rowTask
+	rowNew
+)
+
+type tickRow struct {
+	kind    rowKind
+	ticket  ticket.Ticket
+	task    task.Task // set for rowTask, and for rowTicket when a task exists
+	hasTask bool
+}
+
+// ticketRows builds the Tickets tab: assigned tickets (filtered), then local
+// tasks that aren't in the ticket list (manual or no longer assigned), then
+// the "new manual task" action.
+func (m *Model) ticketRows() []tickRow {
+	byKey := map[string]task.Task{}
+	for _, t := range m.tasks {
+		byKey[t.Key] = t
+	}
+	var rows []tickRow
+	seen := map[string]bool{}
+	for _, t := range m.tick.Tickets {
+		if !t.Matches(m.filterText()) {
+			continue
+		}
+		tk, ok := byKey[t.Key]
+		rows = append(rows, tickRow{kind: rowTicket, ticket: t, task: tk, hasTask: ok})
+		seen[t.Key] = true
+	}
+	for _, t := range m.tasks {
+		if seen[t.Key] {
+			continue
+		}
+		tt := ticket.Ticket{Key: t.Key, Title: t.Title, Source: t.Source}
+		if !tt.Matches(m.filterText()) {
+			continue
+		}
+		rows = append(rows, tickRow{kind: rowTask, ticket: tt, task: t, hasTask: true})
+	}
+	return append(rows, tickRow{kind: rowNew})
+}
+
+func (m *Model) filterText() string {
+	if m.filtering {
+		return m.filter.Value()
+	}
+	return m.filterApplied
+}
+
+func (m *Model) selectedRow() (tickRow, bool) {
+	rows := m.ticketRows()
+	if m.taskIdx < 0 || m.taskIdx >= len(rows) {
+		return tickRow{}, false
+	}
+	return rows[m.taskIdx], true
+}
+
+// ---------------------------------------------------------------- messages
+
+type ticketsMsg struct {
+	list tickets.List
+	env  string
+}
+
+type detailMsg struct {
+	key    string
+	ticket ticket.Ticket
+	err    error
+}
+
+type detailTickMsg struct{ seq int }
+
+type preflightMsg struct {
+	pf     tasks.Preflight
+	ticket ticket.Ticket
+}
+
+// ---------------------------------------------------------------- commands
+
+func (m *Model) ticketsCmd(force bool) tea.Cmd {
+	if m.opts.Tickets == nil || !m.hasEnv {
+		return nil
+	}
+	svc, ctx, env := m.opts.Tickets, m.ctx, m.env
+	m.tickLoading = true
+	return func() tea.Msg {
+		return ticketsMsg{list: svc.Assigned(ctx, env, force), env: env.ID}
+	}
+}
+
+// scheduleDetail debounces detail fetches while the cursor moves.
+func (m *Model) scheduleDetail() tea.Cmd {
+	row, ok := m.selectedRow()
+	if !ok || row.kind != rowTicket || m.opts.Tickets == nil {
+		return nil
+	}
+	if _, cached := m.details[row.ticket.Key]; cached {
+		return nil
+	}
+	m.detailSeq++
+	seq := m.detailSeq
+	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return detailTickMsg{seq: seq} })
+}
+
+func (m *Model) detailCmd(key string) tea.Cmd {
+	svc, ctx, env := m.opts.Tickets, m.ctx, m.env
+	return func() tea.Msg {
+		t, err := svc.Get(ctx, env, key)
+		return detailMsg{key: key, ticket: t, err: err}
+	}
+}
+
+func (m *Model) preflightCmd(t ticket.Ticket) tea.Cmd {
+	svc, ctx, env := m.opts.Tasks, m.ctx, m.env
+	m.busy = "Checking " + t.Key + "…"
+	return func() tea.Msg {
+		return preflightMsg{pf: svc.Preflight(ctx, env, t.Key, t.Type, t.Title), ticket: t}
+	}
+}
+
+// startCmd creates/reuses the task, then resumes its latest session
+// (resume=true) or starts a fresh one.
+func (m *Model) startCmd(t ticket.Ticket, resume bool) tea.Cmd {
+	tasksSvc, sess, ctx, env := m.opts.Tasks, m.opts.Sessions, m.ctx, m.env
+	if d, ok := m.details[t.Key]; ok {
+		t = d // snapshot with the description
+	}
+	m.busy = "Starting " + t.Key + "…"
+	return func() tea.Msg {
+		tk, err := tasksSvc.StartFromTicket(ctx, env, t)
+		if err != nil {
+			return openedMsg{err: err}
+		}
+		var id string
+		if resume {
+			id, err = sess.Open(ctx, env, tk)
+		} else {
+			id, err = sess.StartNew(ctx, env, tk)
+		}
+		return openedMsg{id: id, err: err}
+	}
+}
+
+func (m *Model) createManualCmd(title, desc string) tea.Cmd {
+	tasksSvc, sess, ctx, env := m.opts.Tasks, m.opts.Sessions, m.ctx, m.env
+	m.busy = "Creating task…"
+	return func() tea.Msg {
+		tk, err := tasksSvc.CreateManual(ctx, env, title, desc)
+		if err != nil {
+			return openedMsg{err: err}
+		}
+		id, err := sess.StartNew(ctx, env, tk)
+		return openedMsg{id: id, err: err}
+	}
+}
+
+// ---------------------------------------------------------------- update
+
+func (m *Model) onTicketsMsg(msg ticketsMsg) tea.Cmd {
+	m.tickLoading = false
+	if !m.hasEnv || msg.env != m.env.ID {
+		return nil
+	}
+	m.tick = msg.list
+	m.tickLoaded = true
+	m.clampCursors()
+	switch err := msg.list.Err; {
+	case err == nil, errors.Is(err, tickets.ErrNotConfigured), errors.Is(err, ports.ErrUnavailable):
+	case errors.Is(err, ports.ErrUnauthorized):
+		m.setNotice("Jira rejected the token · rotate it in Settings (5)", true)
+	default:
+		m.setNotice(err.Error(), true)
+	}
+	return m.scheduleDetail()
+}
+
+func (m *Model) onDetailMsg(msg detailMsg) {
+	if msg.err == nil {
+		m.details[msg.key] = msg.ticket
+	} else {
+		m.detailErr[msg.key] = msg.err.Error()
+	}
+}
+
+func (m *Model) onPreflightMsg(msg preflightMsg) tea.Cmd {
+	m.busy = ""
+	m.pf, m.pfTicket = msg.pf, msg.ticket
+	if msg.pf.LiveSession != "" {
+		m.attach(msg.pf.LiveSession)
+		m.mode = modeTERM
+		return m.resizeCmd(true)
+	}
+	m.modal = modalPreflight
+	return nil
+}
+
+// activateTicketRow handles Enter on the Tickets tab.
+func (m *Model) activateTicketRow() tea.Cmd {
+	row, ok := m.selectedRow()
+	if !ok || m.opts.Tasks == nil {
+		return nil
+	}
+	switch row.kind {
+	case rowNew:
+		return m.openNewTask()
+	default:
+		if row.hasTask {
+			if id, live := m.liveFor(row.task.Key); live {
+				m.attach(id)
+				m.mode = modeTERM
+				return m.resizeCmd(true)
+			}
+		}
+		return m.preflightCmd(row.ticket)
+	}
+}
+
+func (m *Model) onPreflightKey(k string) (tea.Model, tea.Cmd) {
+	switch k {
+	case "esc", "q":
+		m.modal = modalNone
+	case "enter":
+		if !m.pf.OK() {
+			return m, nil
+		}
+		m.modal = modalNone
+		return m, m.startCmd(m.pfTicket, true) // Open resumes the latest session if any
+	case "n":
+		if m.pf.OK() && m.pf.HasSessions {
+			m.modal = modalNone
+			return m, m.startCmd(m.pfTicket, false)
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) onFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.filtering = false
+		m.filterApplied = ""
+		m.filter.SetValue("")
+		m.filter.Blur()
+		m.taskIdx = 0
+		return m, nil
+	case "enter":
+		m.filtering = false
+		m.filterApplied = m.filter.Value()
+		m.filter.Blur()
+		return m, m.scheduleDetail()
+	case "down", "up":
+		m.moveCursor(map[string]int{"down": 1, "up": -1}[msg.String()])
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.filter, cmd = m.filter.Update(msg)
+	m.taskIdx = 0
+	return m, cmd
+}
+
+// ---------------------------------------------------------------- views
+
+func (m *Model) ticketTabHeader(w int) []string {
+	if m.opts.Tickets == nil {
+		return nil
+	}
+	var line string
+	l := m.tick
+	switch {
+	case !m.tickLoaded && m.tickLoading:
+		line = theme.Dim.Render("Loading tickets…")
+	case errors.Is(l.Err, tickets.ErrNotConfigured):
+		line = theme.Warning.Render("No ticket source · Settings (5)")
+	case l.Stale:
+		line = theme.Warning.Render(fmt.Sprintf("stale · %s · R retry", ago(l.FetchedAt)))
+	case l.Err != nil:
+		lines := wrap(theme.Bad.Render(shortErr(l.Err)), w)
+		if len(lines) > 5 {
+			lines = append(lines[:4], theme.Bad.Render("…"))
+		}
+		return append(lines, "")
+	default:
+		line = theme.Dim.Render(fmt.Sprintf("%s · %d · %s", strings.Join(l.Projects, ","), len(l.Tickets), ago(l.FetchedAt)))
+		if m.tickLoading {
+			line += theme.Dim.Render(" · ↻")
+		}
+	}
+	out := []string{line}
+	if m.filtering {
+		out = append(out, m.filter.View())
+	} else if m.filterApplied != "" {
+		out = append(out, theme.Info.Render("/ "+m.filterApplied)+theme.Dim.Render("  esc clears"))
+	}
+	return out
+}
+
+func shortErr(err error) string {
+	switch {
+	case errors.Is(err, ports.ErrUnauthorized):
+		return "Jira rejected the token · rotate in Settings"
+	case errors.Is(err, ports.ErrUnavailable):
+		return "Jira unreachable · R retry"
+	}
+	return err.Error()
+}
+
+func ago(t time.Time) string {
+	if t.IsZero() {
+		return "never"
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	default:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	}
+}
+
+func (m *Model) ticketList(w int) []string {
+	out := m.ticketTabHeader(w)
+	rows := m.ticketRows()
+	if len(rows) == 1 && !m.tickLoading && m.tick.Err == nil && m.tickLoaded {
+		out = append(out, theme.Dim.Render("No assigned tickets."))
+	}
+	for i, r := range rows {
+		sel := i == m.taskIdx
+		switch r.kind {
+		case rowNew:
+			out = append(out, selectRow(sel, theme.Info.Render("+ New manual task")+theme.Dim.Render(" (n)")))
+		default:
+			glyph := " "
+			if r.hasTask {
+				glyph = theme.Dim.Render("◇")
+				if id, ok := m.liveFor(r.task.Key); ok {
+					glyph = m.glyphFor(id)
+				}
+			}
+			title := r.ticket.Title
+			if title == "" {
+				title = theme.Dim.Render("untitled")
+			}
+			out = append(out, selectRow(sel, glyph+" "+theme.Text.Bold(true).Render(r.ticket.Key)+" "+title))
+			var meta []string
+			if r.kind == rowTicket {
+				meta = append(meta, r.ticket.Status)
+				if r.ticket.Priority != "" {
+					meta = append(meta, priorityStyle(r.ticket.Priority).Render(r.ticket.Priority))
+				}
+				meta = append(meta, r.ticket.Components...)
+			} else {
+				meta = append(meta, "local task", r.task.Worktree.Branch)
+			}
+			out = append(out, "    "+theme.Dim.Render(strings.Join(meta, " · ")))
+		}
+	}
+	return out
+}
+
+func priorityStyle(p string) lipgloss.Style {
+	switch strings.ToLower(p) {
+	case "highest", "high", "critical", "blocker", "urgent":
+		return theme.Warning
+	}
+	return theme.Dim
+}
+
+// ticketDetail renders the selected ticket in the workspace (no session).
+func (m *Model) ticketDetail(w, h int) []string {
+	row, ok := m.selectedRow()
+	if !ok || row.kind == rowNew {
+		return strings.Split(place(w, h, theme.Dim.Render("Select a ticket and press ⏎ to start work,\nor n for a manual task.")), "\n")
+	}
+	t := row.ticket
+	if d, ok := m.details[t.Key]; ok {
+		t = d
+	}
+	var lines []string
+	lines = append(lines, wrap(theme.Text.Bold(true).Render(t.Key)+"  "+theme.Text.Render(t.Title), w)...)
+	var meta []string
+	for _, v := range []string{t.Type, t.Status, t.Priority, strings.Join(t.Components, ", ")} {
+		if v != "" {
+			meta = append(meta, v)
+		}
+	}
+	if len(meta) > 0 {
+		lines = append(lines, theme.Dim.Render(strings.Join(meta, " · ")))
+	}
+	if t.URL != "" {
+		lines = append(lines, theme.Info.Render(t.URL))
+	}
+	if row.hasTask {
+		lines = append(lines, theme.Dim.Render("task "+theme.Branch+" "+row.task.Worktree.Branch))
+	}
+	lines = append(lines, "")
+	switch {
+	case row.kind == rowTask:
+		lines = append(lines, theme.Dim.Render("Local task. ⏎ opens its session."))
+	case m.detailErr[t.Key] != "":
+		lines = append(lines, theme.Bad.Render(m.detailErr[t.Key]))
+	case t.Description == "" && !m.hasDetail(t.Key):
+		lines = append(lines, theme.Dim.Render("Loading description…"))
+	default:
+		for _, l := range strings.Split(strings.TrimSpace(t.Description), "\n") {
+			lines = append(lines, wrap(theme.Text.Render(l), w)...)
+		}
+	}
+	hint := "⏎ start work"
+	if row.hasTask {
+		hint = "⏎ open / resume"
+	}
+	lines = fitRows(lines, h-1)
+	return append(lines, theme.Info.Render(hint))
+}
+
+func (m *Model) hasDetail(key string) bool {
+	_, ok := m.details[key]
+	return ok
+}
+
+func (m *Model) preflightView() string {
+	pf := m.pf
+	var b strings.Builder
+	b.WriteString(theme.Title.Render("Start "+pf.Key) + "  " + theme.Text.Render(m.pfTicket.Title) + "\n\n")
+	for _, c := range pf.Checks {
+		if c.OK {
+			b.WriteString(theme.Good.Render("✓ ") + fmt.Sprintf("%-13s", c.Name) + theme.Dim.Render(c.Detail) + "\n")
+		} else {
+			b.WriteString(theme.Bad.Render("✕ ") + fmt.Sprintf("%-13s", c.Name) + theme.Bad.Render(c.Detail) + "\n")
+			b.WriteString(theme.Dim.Render("  "+c.Fix) + "\n")
+		}
+	}
+	b.WriteString("\n")
+	switch {
+	case !pf.OK():
+		b.WriteString(theme.Dim.Render("Fix the problems above · esc close"))
+	case pf.HasSessions:
+		b.WriteString(theme.KeyHint.Render("⏎") + theme.Dim.Render(" resume last session · ") +
+			theme.KeyHint.Render("n") + theme.Dim.Render(" new session · esc cancel"))
+	default:
+		b.WriteString(theme.KeyHint.Render("⏎") + theme.Dim.Render(" create worktree + start session · esc cancel"))
+	}
+	return theme.Modal().Width(min(78, m.w-4)).Render(b.String())
+}

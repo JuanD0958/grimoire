@@ -60,3 +60,22 @@ func DefaultProject(id, name, defaultBranch string) ProjectConfig {
 		ResearchSources: []string{},
 	}
 }
+
+// PrefixFor returns the branch prefix for a ticket kind: "feature", "bug",
+// or anything else (default). Falls back to "task/" (Q-15).
+func (b BranchPrefix) PrefixFor(kind string) string {
+	var p string
+	switch kind {
+	case "feature":
+		p = b.Feature
+	case "bug":
+		p = b.Bug
+	}
+	if p == "" {
+		p = b.Default
+	}
+	if p == "" {
+		p = "task/"
+	}
+	return p
+}

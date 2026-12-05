@@ -1,0 +1,55 @@
+// Package legacy reads Jira credentials from an older Grimoire config file
+// (~/.grimoire/config.yaml with jira_base_url / jira_email / jira_api_token)
+// so they can be imported once. The file is never modified.
+package legacy
+
+import (
+	"errors"
+	"os"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/JuanD0958/grimoire/internal/ports"
+)
+
+// Config is the legacy config file.
+type Config struct{ Path string }
+
+var _ ports.LegacyConfig = Config{}
+
+type legacyFile struct {
+	JiraBaseURL  string `yaml:"jira_base_url"`
+	JiraEmail    string `yaml:"jira_email"`
+	JiraAPIToken string `yaml:"jira_api_token"`
+}
+
+func (c Config) read() (legacyFile, bool) {
+	var f legacyFile
+	data, err := os.ReadFile(c.Path)
+	if err != nil {
+		return f, false
+	}
+	if yaml.Unmarshal(data, &f) != nil {
+		return f, false
+	}
+	return f, strings.TrimSpace(f.JiraBaseURL) != "" && strings.TrimSpace(f.JiraEmail) != ""
+}
+
+// Jira returns site and email (never the token) when present.
+func (c Config) Jira() (ports.LegacyJira, bool) {
+	f, ok := c.read()
+	if !ok {
+		return ports.LegacyJira{}, false
+	}
+	return ports.LegacyJira{Site: strings.TrimSpace(f.JiraBaseURL), Email: strings.TrimSpace(f.JiraEmail), HasToken: strings.TrimSpace(f.JiraAPIToken) != ""}, true
+}
+
+// JiraToken returns the token for import.
+func (c Config) JiraToken() (string, error) {
+	f, ok := c.read()
+	if !ok || strings.TrimSpace(f.JiraAPIToken) == "" {
+		return "", errors.New("no Jira token in " + c.Path)
+	}
+	return strings.TrimSpace(f.JiraAPIToken), nil
+}

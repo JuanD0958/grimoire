@@ -123,6 +123,8 @@ type TaskStore interface {
 	GetTask(repo, key string) (task.Task, error)
 	CreateTask(repo string, t task.Task) error
 	SaveTask(repo string, t task.Task) error
+	// WriteArtifact writes a Grimoire-owned file (e.g. ticket.md) into the task folder.
+	WriteArtifact(repo, key, name, content string) error
 	// CopyIntoWorktree copies listed untracked files from repo to worktree,
 	// skipping missing ones. Returns the files copied.
 	CopyIntoWorktree(repo, worktree string, files []string) ([]string, error)

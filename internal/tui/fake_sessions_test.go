@@ -5,9 +5,13 @@ import (
 	"sync"
 
 	"github.com/JuanD0958/grimoire/internal/app/sessions"
+	"github.com/JuanD0958/grimoire/internal/app/tasks"
+	"github.com/JuanD0958/grimoire/internal/app/tickets"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/integration"
 	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
+	"github.com/JuanD0958/grimoire/internal/domain/ticket"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
@@ -133,3 +137,109 @@ func (f *fakeSessions) typed() string {
 	}
 	return string(b)
 }
+
+func (f *fakeSessions) StartNew(ctx context.Context, env environment.Environment, t task.Task) (string, error) {
+	return f.Open(ctx, env, t)
+}
+
+// fakeTasks is an in-memory tui.Tasks sharing the task list with fakeSessions.
+type fakeTasks struct{ s *fakeSessions }
+
+func (f fakeTasks) List(context.Context, environment.Environment) ([]task.Task, error) {
+	f.s.mu.Lock()
+	defer f.s.mu.Unlock()
+	return append([]task.Task(nil), f.s.tasks...), nil
+}
+func (f fakeTasks) Preflight(_ context.Context, _ environment.Environment, key, _, _ string) tasks.Preflight {
+	return tasks.Preflight{Key: key, Checks: []tasks.Check{{Name: "Repository", OK: true, Detail: "/code/esm-api"}}}
+}
+func (f fakeTasks) StartFromTicket(_ context.Context, _ environment.Environment, t ticket.Ticket) (task.Task, error) {
+	f.s.mu.Lock()
+	defer f.s.mu.Unlock()
+	for _, tk := range f.s.tasks {
+		if tk.Key == t.Key {
+			return tk, nil
+		}
+	}
+	tk := task.Task{Key: t.Key, Title: t.Title, Worktree: task.Worktree{Branch: task.BranchName("feat/", t.Key, t.Title)}}
+	f.s.tasks = append(f.s.tasks, tk)
+	return tk, nil
+}
+func (f fakeTasks) CreateManual(ctx context.Context, env environment.Environment, title, desc string) (task.Task, error) {
+	return f.StartFromTicket(ctx, env, ticket.Ticket{Key: "LOCAL-9", Title: title})
+}
+
+type fakeTickets struct {
+	mu     sync.Mutex
+	list   tickets.List
+	bound  []string
+	source string
+}
+
+func newFakeTickets() *fakeTickets {
+	return &fakeTickets{list: tickets.List{Source: "jira:work", Projects: []string{"ESM"}, Tickets: []ticket.Ticket{
+		{Key: "ESM-123", Title: "Add retry policy", Status: "In Progress", Priority: "High", Type: "Story", Components: []string{"api"}},
+		{Key: "ESM-130", Title: "Fix pagination bug", Status: "To Do", Priority: "Medium", Type: "Bug"},
+	}}}
+}
+func (f *fakeTickets) Assigned(context.Context, environment.Environment, bool) tickets.List {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.list
+}
+func (f *fakeTickets) Get(_ context.Context, _ environment.Environment, key string) (ticket.Ticket, error) {
+	for _, t := range f.list.Tickets {
+		if t.Key == key {
+			t.Description = "Description of " + key
+			return t, nil
+		}
+	}
+	return ticket.Ticket{}, ports.ErrTicketNotFound
+}
+func (f *fakeTickets) Binding(environment.Environment) (tickets.Binding, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return tickets.Binding{Source: f.source, Projects: f.bound}, nil
+}
+func (f *fakeTickets) Bind(_ environment.Environment, source string, projects []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.source, f.bound = source, projects
+	return nil
+}
+func (f *fakeTickets) AvailableProjects(context.Context, string) ([]ports.TrackerProject, error) {
+	return []ports.TrackerProject{{Key: "ESM", Name: "Event Service"}, {Key: "WEB", Name: "Web"}}, nil
+}
+
+type fakeIntegrations struct {
+	mu       sync.Mutex
+	cfg      integration.Config
+	imported bool
+}
+
+func (f *fakeIntegrations) List(context.Context) (integration.Config, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cfg, nil
+}
+func (f *fakeIntegrations) AddJira(_ context.Context, id, site, email, token string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_ = f.cfg.PutJira(integration.Jira{ID: id, Site: "https://" + site, Email: email, TokenRef: integration.JiraTokenRef(id)})
+	return "Ana", nil
+}
+func (f *fakeIntegrations) RotateJira(context.Context, string, string) (string, error) {
+	return "Ana", nil
+}
+func (f *fakeIntegrations) RemoveJira(context.Context, string) error          { return nil }
+func (f *fakeIntegrations) CheckJira(context.Context, string) (string, error) { return "Ana", nil }
+func (f *fakeIntegrations) Legacy() (ports.LegacyJira, bool) {
+	return ports.LegacyJira{Site: "https://acme.atlassian.net", Email: "ana@acme.com", HasToken: true}, true
+}
+func (f *fakeIntegrations) ImportLegacy(ctx context.Context, id string) (string, error) {
+	f.mu.Lock()
+	f.imported = true
+	f.mu.Unlock()
+	return f.AddJira(ctx, id, "acme.atlassian.net", "ana@acme.com", "x")
+}
+func (f *fakeIntegrations) OpenTokenPage() error { return nil }
