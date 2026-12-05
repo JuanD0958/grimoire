@@ -2,7 +2,7 @@
 
 Grimoire is a local-first, terminal-native command center for AI-assisted software development. You launch it with `grimoire`. Inside one TUI you browse tickets, open real Claude Code sessions (embedded PTYs, one git worktree per ticket), and drive them through declarative workflows.
 
-These docs replace [`../idea.md`](../idea.md) as the source of truth. `idea.md` stays as the original brainstorm. Where the two disagree, these docs and the ADRs win.
+These docs and the ADRs are the source of truth.
 
 ## Reading order
 
