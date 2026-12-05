@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "task.yaml",
+  "type": "object",
+  "required": ["version", "key", "title", "status", "worktree"],
+  "properties": {
+    "version": { "const": 1 },
+    "key": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*-[0-9]+$" },
+    "source": { "type": "string" },
+    "title": { "type": "string" },
+    "status": { "enum": ["new", "active", "paused", "done", "abandoned"] },
+    "created_at": { "type": "string" },
+    "worktree": {
+      "type": "object",
+      "required": ["path", "branch"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^/" },
+        "branch": { "type": "string", "minLength": 1 },
+        "base": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "workflow": { "type": "object" },
+    "last_session": { "type": "string" }
+  },
+  "additionalProperties": false
+}

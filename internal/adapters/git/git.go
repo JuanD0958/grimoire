@@ -181,3 +181,40 @@ func (g *CLI) AddInfoExclude(ctx context.Context, repo, pattern string) error {
 	_, err = f.WriteString(prefix + "# added by grimoire\n" + pattern + "\n")
 	return err
 }
+
+var _ ports.Worktrees = (*CLI)(nil)
+
+// EnsureWorktree implements ports.Worktrees:
+//   - an existing directory that is a worktree of repo is reused;
+//   - an existing branch is checked out into a new worktree;
+//   - otherwise a new branch is created from base (falling back to HEAD when
+//     base doesn't resolve, e.g. a repo without an origin remote).
+func (g *CLI) EnsureWorktree(ctx context.Context, req ports.WorktreeRequest) (bool, error) {
+	if _, err := os.Stat(req.Path); err == nil {
+		want, err := g.commonDir(ctx, req.Repo)
+		if err != nil {
+			return false, err
+		}
+		got, err := g.commonDir(ctx, req.Path)
+		if err != nil || realpath(got) != realpath(want) {
+			return false, fmt.Errorf("%s exists and is not a worktree of %s", req.Path, req.Repo)
+		}
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(req.Path), 0o755); err != nil {
+		return false, err
+	}
+	if _, err := g.run(ctx, req.Repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+req.Branch); err == nil {
+		_, err := g.run(ctx, req.Repo, "worktree", "add", req.Path, req.Branch)
+		return err == nil, err
+	}
+	base := req.Base
+	if base == "" {
+		base = "HEAD"
+	}
+	if _, err := g.run(ctx, req.Repo, "rev-parse", "--verify", "--quiet", base+"^{commit}"); err != nil {
+		base = "HEAD"
+	}
+	_, err := g.run(ctx, req.Repo, "worktree", "add", "-b", req.Branch, req.Path, base)
+	return err == nil, err
+}

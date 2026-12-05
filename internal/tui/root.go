@@ -1,22 +1,26 @@
 // Package tui is the Bubble Tea presentation layer. It holds no business
-// logic: every service call runs inside a tea.Cmd and comes back as a message.
-// It never imports adapters (enforced by internal/archtest).
+// logic: every service call that does I/O runs inside a tea.Cmd and comes
+// back as a message. It never imports adapters (enforced by internal/archtest).
 package tui
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/JuanD0958/grimoire/internal/app/environments"
 	"github.com/JuanD0958/grimoire/internal/app/onboarding"
+	"github.com/JuanD0958/grimoire/internal/app/sessions"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/session"
+	"github.com/JuanD0958/grimoire/internal/domain/task"
+	"github.com/JuanD0958/grimoire/internal/ports"
+	"github.com/JuanD0958/grimoire/internal/tui/theme"
 )
 
 // Environments is the subset of the environments service the TUI uses.
@@ -34,12 +38,39 @@ type Onboarding interface {
 	CheckTools(ctx context.Context) []onboarding.ToolCheck
 }
 
+// Sessions is the subset of the session manager the TUI uses. Methods
+// without a context are in-memory and safe to call from Update.
+type Sessions interface {
+	WaitNotice(ctx context.Context) sessions.Notice
+	Poll() bool
+	LiveViews() []sessions.View
+	LiveCount() int
+	History(ctx context.Context, env environment.Environment) ([]sessions.View, error)
+	ListTasks(ctx context.Context, env environment.Environment) ([]task.Task, error)
+	SuggestScratchKey(ctx context.Context, env environment.Environment) string
+	CreateScratchTask(ctx context.Context, env environment.Environment, key, title string) (task.Task, error)
+	Open(ctx context.Context, env environment.Environment, t task.Task) (string, error)
+	Lookup(ctx context.Context, env environment.Environment, key, id string) (task.Task, session.Session, error)
+	Resume(ctx context.Context, env environment.Environment, t task.Task, s session.Session) (string, error)
+	Terminate(id string) error
+	Dismiss(id string)
+	Shutdown()
+	Resize(size ports.Size)
+	SendKey(id string, k ports.Key)
+	Paste(id, text string)
+	SetVisible(id string)
+	Render(id string, force bool) (sessions.Frame, bool)
+}
+
 // Options wires the TUI to the application layer.
 type Options struct {
 	Envs       Environments
 	Onboarding Onboarding
+	Sessions   Sessions
 	Cwd        string
 	Version    string
+	PrefixKey  string // e.g. "ctrl+]"
+	FPS        int
 }
 
 type screen int
@@ -57,6 +88,10 @@ const (
 	modalHelp
 	modalSwitcher
 	modalExclude
+	modalNewTask
+	modalSessions
+	modalQuit
+	modalTerminate
 )
 
 type focus int
@@ -64,6 +99,13 @@ type focus int
 const (
 	focusSidebar focus = iota
 	focusWorkspace
+)
+
+type inputMode int
+
+const (
+	modeNAV inputMode = iota
+	modeTERM
 )
 
 type regStep int
@@ -85,13 +127,18 @@ var WorkspaceTabs = []string{"Terminal", "Plan", "Context", "Changes", "Activity
 type Model struct {
 	opts Options
 	ctx  context.Context
+	stop context.CancelFunc
 
-	w, h       int
-	screen     screen
-	modal      modal
-	focus      focus
-	drawerOpen bool
-	sidebarTab int
+	w, h         int
+	screen       screen
+	modal        modal
+	focus        focus
+	mode         inputMode
+	prefix       bool // prefix key pressed in TERM mode, waiting for the chord
+	zoom         bool
+	drawerOpen   bool
+	sidebarTab   int
+	workspaceTab int
 
 	envs   []environment.Environment
 	env    environment.Environment
@@ -110,123 +157,62 @@ type Model struct {
 	}
 	switcherIdx int
 
+	// tasks and sessions
+	tasks       []task.Task
+	taskIdx     int
+	live        []sessions.View
+	history     []sessions.View
+	sessIdx     int
+	modalIdx    int
+	current     string // session shown in the Terminal tab
+	frame       sessions.Frame
+	paneSize    ports.Size
+	framePend   bool
+	polling     bool
+	newKey      textinput.Model
+	newTitle    textinput.Model
+	newFocus    int
+	newErr      string
+	busy        string // e.g. "Stopping sessions…"
+	attention   map[string]bool
+	lastFrameAt time.Time
+
 	notice    string
 	noticeErr bool
 }
 
 // New returns the root model.
 func New(opts Options) *Model {
-	ti := textinput.New()
-	ti.Placeholder = "/path/to/your/repo"
-	ti.Prompt = "› "
-	m := &Model{opts: opts, ctx: context.Background()}
-	m.reg.input = ti
+	if opts.PrefixKey == "" {
+		opts.PrefixKey = "ctrl+]"
+	}
+	if opts.FPS <= 0 {
+		opts.FPS = 30
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	m := &Model{opts: opts, ctx: ctx, stop: stop, attention: map[string]bool{}}
+	m.reg.input = textinput.New()
+	m.reg.input.Placeholder = "/path/to/your/repo"
+	m.reg.input.Prompt = "› "
+	m.newKey = textinput.New()
+	m.newKey.Prompt = "Key   › "
+	m.newKey.CharLimit = 32
+	m.newTitle = textinput.New()
+	m.newTitle.Prompt = "Title › "
+	m.newTitle.CharLimit = 120
 	return m
 }
 
-// ---------------------------------------------------------------- messages
-
-type startupMsg struct {
-	envs   []environment.Environment
-	res    environments.Resolution
-	branch string
-	err    error
-}
-
-type activatedMsg struct {
-	envs   []environment.Environment
-	env    environment.Environment
-	branch string
-	err    error
-	notice string
-}
-
-type toolsMsg []onboarding.ToolCheck
-
-type planMsg struct {
-	plan      environments.RegisterPlan
-	err       error
-	fromInput bool
-}
-
-type registeredMsg struct {
-	env      environment.Environment
-	excluded bool
-	err      error
-}
-
-// ---------------------------------------------------------------- commands
-
-func (m *Model) startupCmd() tea.Cmd {
-	envs, ctx, cwd := m.opts.Envs, m.ctx, m.opts.Cwd
-	return func() tea.Msg {
-		list, err := envs.List(ctx)
-		if err != nil {
-			return startupMsg{err: err}
-		}
-		res, err := envs.Resolve(ctx, cwd)
-		if err != nil {
-			return startupMsg{envs: list, err: err}
-		}
-		msg := startupMsg{envs: list, res: res}
-		if res.Found() {
-			msg.branch, _ = envs.Branch(ctx, res.Env)
-		}
-		return msg
-	}
-}
-
-func (m *Model) toolsCmd() tea.Cmd {
-	ob, ctx := m.opts.Onboarding, m.ctx
-	return func() tea.Msg { return toolsMsg(ob.CheckTools(ctx)) }
-}
-
-func (m *Model) planCmd(path string, fromInput bool) tea.Cmd {
-	envs, ctx := m.opts.Envs, m.ctx
-	return func() tea.Msg {
-		p, err := envs.PlanRegister(ctx, expandTilde(path))
-		return planMsg{plan: p, err: err, fromInput: fromInput}
-	}
-}
-
-func (m *Model) registerCmd(plan environments.RegisterPlan, approve bool) tea.Cmd {
-	envs, ctx := m.opts.Envs, m.ctx
-	return func() tea.Msg {
-		env, err := envs.Register(ctx, plan, approve)
-		return registeredMsg{env: env, excluded: approve || !plan.NeedsExclude, err: err}
-	}
-}
-
-func (m *Model) activateCmd(id, notice string) tea.Cmd {
-	envs, ctx := m.opts.Envs, m.ctx
-	return func() tea.Msg {
-		env, err := envs.Select(ctx, id)
-		if err != nil {
-			return activatedMsg{err: err}
-		}
-		list, err := envs.List(ctx)
-		if err != nil {
-			return activatedMsg{err: err}
-		}
-		branch, _ := envs.Branch(ctx, env)
-		return activatedMsg{envs: list, env: env, branch: branch, notice: notice}
-	}
-}
-
-// ---------------------------------------------------------------- update
-
 // Init implements tea.Model.
-func (m *Model) Init() tea.Cmd { return tea.Batch(m.startupCmd(), m.toolsCmd()) }
+func (m *Model) Init() tea.Cmd {
+	cmds := []tea.Cmd{m.startupCmd(), m.toolsCmd()}
+	if m.opts.Sessions != nil {
+		cmds = append(cmds, m.pumpCmd())
+	}
+	return tea.Batch(cmds...)
+}
 
 func (m *Model) setNotice(s string, isErr bool) { m.notice, m.noticeErr = s, isErr }
-
-func (m *Model) startRegister(cancelable bool) tea.Cmd {
-	m.screen = screenOnboarding
-	m.reg.step = regPlanning
-	m.reg.err = ""
-	m.reg.cancelable = cancelable
-	return m.planCmd(m.opts.Cwd, false)
-}
 
 // Update implements tea.Model.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -234,7 +220,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 		m.reg.input.SetWidth(max(min(m.w-16, 60), 10))
-		return m, nil
+		return m, m.relayout()
 
 	case startupMsg:
 		if msg.err != nil {
@@ -247,6 +233,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = screenMain
 		if msg.res.Found() {
 			m.env, m.hasEnv, m.branch = msg.res.Env, true, msg.branch
+			return m, m.tasksCmd()
 		}
 		return m, nil
 
@@ -257,10 +244,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.envs, m.env, m.hasEnv, m.branch = msg.envs, msg.env, true, msg.branch
 		m.screen = screenMain
+		m.taskIdx, m.sessIdx = 0, 0
 		if msg.notice != "" {
 			m.setNotice(msg.notice, false)
 		}
-		return m, nil
+		return m, m.tasksCmd()
 
 	case toolsMsg:
 		m.tools, m.toolsDone = msg, true
@@ -276,193 +264,200 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reg.err = msg.err.Error()
 			return m, m.reg.input.Focus()
 		}
-		notice := fmt.Sprintf("Registered %s", msg.env.ID)
+		notice := "Registered " + msg.env.ID
 		if !msg.excluded {
 			notice += " · .grimoire/ is not excluded from git"
 		}
 		return m, m.activateCmd(msg.env.ID, notice)
 
+	case tasksMsg:
+		if msg.err != nil {
+			m.setNotice(msg.err.Error(), true)
+		}
+		m.tasks, m.history = msg.tasks, msg.history
+		m.refreshLive()
+		m.clampCursors()
+		return m, nil
+
+	case openedMsg:
+		m.busy = ""
+		if msg.err != nil {
+			m.setNotice(msg.err.Error(), true)
+			return m, m.tasksCmd()
+		}
+		m.modal = modalNone
+		m.attach(msg.id)
+		m.mode = modeTERM
+		return m, tea.Batch(m.tasksCmd(), m.ensurePolling(), m.resizeCmd(true))
+
+	case resizedMsg:
+		return m, m.renderNow()
+
+	case noticeMsg:
+		return m.onNotice(sessions.Notice(msg))
+
+	case frameMsg:
+		m.framePend = false
+		m.renderFrame(false)
+		return m, nil
+
+	case pollMsg:
+		return m, m.pollCmd()
+
+	case polledMsg:
+		m.refreshLive()
+		if m.opts.Sessions.LiveCount() == 0 {
+			m.polling = false
+			return m, nil
+		}
+		return m, tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return pollMsg{} })
+
+	case terminatedMsg:
+		m.busy = ""
+		m.refreshLive()
+		m.renderFrame(true)
+		return m, m.tasksCmd()
+
+	case shutdownMsg:
+		return m, tea.Quit
+
+	case tea.PasteMsg:
+		if m.mode == modeTERM && m.current != "" {
+			m.opts.Sessions.Paste(m.current, msg.Content)
+			return m, nil
+		}
+		return m.updateInputs(msg)
+
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
 	}
+	return m.updateInputs(msg)
+}
 
-	if m.screen == screenOnboarding && m.reg.step == regPath {
-		var cmd tea.Cmd
+// updateInputs feeds non-key messages (cursor blink…) to focused inputs.
+func (m *Model) updateInputs(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	switch {
+	case m.modal == modalNewTask && m.newFocus == 0:
+		m.newKey, cmd = m.newKey.Update(msg)
+	case m.modal == modalNewTask:
+		m.newTitle, cmd = m.newTitle.Update(msg)
+	case m.screen == screenOnboarding && m.reg.step == regPath:
 		m.reg.input, cmd = m.reg.input.Update(msg)
-		return m, cmd
 	}
-	return m, nil
+	return m, cmd
 }
 
-func (m *Model) onPlan(msg planMsg) (tea.Model, tea.Cmd) {
-	if msg.err != nil {
-		m.reg.step = regPath
-		if !msg.fromInput && errors.Is(msg.err, environments.ErrNotARepo) {
-			m.reg.err = "The current directory isn't a git repository. Enter the path of one."
-		} else {
-			m.reg.err = msg.err.Error()
-		}
-		return m, m.reg.input.Focus()
-	}
-	m.reg.plan = msg.plan
-	m.reg.err = ""
-	m.reg.step = regConfirm
-	m.reg.input.Blur()
-	return m, nil
-}
-
-func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	k := msg.String()
-	if k == "ctrl+c" {
-		return m, tea.Quit
-	}
-	switch m.modal {
-	case modalHelp:
-		if k == "esc" || k == "?" || k == "q" {
-			m.modal = modalNone
-		}
-		return m, nil
-	case modalExclude:
-		switch k {
-		case "y":
-			m.reg.step = regWorking
-			m.modal = modalNone
-			return m, m.registerCmd(m.reg.plan, true)
-		case "n":
-			m.reg.step = regWorking
-			m.modal = modalNone
-			return m, m.registerCmd(m.reg.plan, false)
-		case "esc":
-			m.modal = modalNone
-		}
-		return m, nil
-	case modalSwitcher:
-		return m.onSwitcherKey(k)
-	}
-
-	if m.screen == screenOnboarding {
-		return m.onOnboardingKey(msg)
-	}
-	if m.screen != screenMain {
-		if k == "q" {
-			return m, tea.Quit
-		}
+func (m *Model) onNotice(n sessions.Notice) (tea.Model, tea.Cmd) {
+	if n.Canceled {
 		return m, nil
 	}
-
-	switch k {
-	case "q":
-		// M1 has no live sessions, so nothing to confirm (J4 arrives in M2).
-		return m, tea.Quit
-	case "?":
-		m.modal = modalHelp
-	case "e":
-		m.modal = modalSwitcher
-		m.switcherIdx = 0
-		for i, e := range m.envs {
-			if m.hasEnv && e.ID == m.env.ID {
-				m.switcherIdx = i
+	cmds := []tea.Cmd{m.pumpCmd()}
+	if n.Exited != "" {
+		m.refreshLive()
+		if n.Exited == m.current {
+			m.renderFrame(true)
+			if m.mode == modeTERM {
+				m.prefix = false
 			}
 		}
-	case "tab", "shift+tab":
-		m.toggleFocus()
-	case "1", "2", "3", "4", "5":
-		m.sidebarTab = int(k[0] - '1')
-		m.focus = focusSidebar
-	case "esc":
-		m.notice = ""
+		for _, v := range m.live {
+			if v.ID == n.Exited && v.State == session.Crashed {
+				m.setNotice(v.TaskKey+" session crashed", true)
+			}
+		}
+		cmds = append(cmds, m.tasksCmd())
 	}
-	return m, nil
+	if n.Output && !m.framePend && m.current != "" {
+		m.framePend = true
+		cmds = append(cmds, tea.Tick(time.Second/time.Duration(m.opts.FPS), func(time.Time) tea.Msg { return frameMsg{} }))
+	}
+	if n.Output {
+		m.refreshUnseen()
+	}
+	return m, tea.Batch(cmds...)
 }
 
-func (m *Model) toggleFocus() {
-	if m.narrow() {
-		m.drawerOpen = !m.drawerOpen
-		if m.drawerOpen {
-			m.focus = focusSidebar
-		} else {
-			m.focus = focusWorkspace
-		}
+// refreshLive reloads the in-memory live views and raises a notice when a
+// background session newly needs attention.
+func (m *Model) refreshLive() {
+	if m.opts.Sessions == nil {
 		return
 	}
-	if m.focus == focusSidebar {
-		m.focus = focusWorkspace
-	} else {
-		m.focus = focusSidebar
+	m.live = m.opts.Sessions.LiveViews()
+	for _, v := range m.live {
+		need := v.Activity == session.NeedsAttention && v.State.Live()
+		if need && !m.attention[v.ID] && v.ID != m.current {
+			m.setNotice(theme.Attention+" "+v.TaskKey+" needs attention", false)
+		}
+		m.attention[v.ID] = need
 	}
 }
 
-func (m *Model) onSwitcherKey(k string) (tea.Model, tea.Cmd) {
-	n := len(m.envs) + 1 // + "Register new…"
-	switch k {
-	case "esc", "e", "q":
-		m.modal = modalNone
-	case "j", "down":
-		m.switcherIdx = (m.switcherIdx + 1) % n
-	case "k", "up":
-		m.switcherIdx = (m.switcherIdx - 1 + n) % n
-	case "enter":
-		m.modal = modalNone
-		if m.switcherIdx == len(m.envs) {
-			return m, m.startRegister(true)
-		}
-		return m, m.activateCmd(m.envs[m.switcherIdx].ID, "")
-	}
-	return m, nil
+func (m *Model) refreshUnseen() {
+	m.live = m.opts.Sessions.LiveViews()
 }
 
-func (m *Model) onOnboardingKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	k := msg.String()
-	switch m.reg.step {
-	case regConfirm:
-		switch k {
-		case "enter":
-			if m.reg.plan.NeedsExclude {
-				m.modal = modalExclude
-				return m, nil
-			}
-			m.reg.step = regWorking
-			return m, m.registerCmd(m.reg.plan, false)
-		case "p":
-			m.reg.step = regPath
-			m.reg.err = ""
-			return m, m.reg.input.Focus()
-		case "esc":
-			if m.reg.cancelable {
-				m.screen = screenMain
-			}
-		case "q":
-			if !m.reg.cancelable {
-				return m, tea.Quit
-			}
-		}
-		return m, nil
-	case regPath:
-		switch k {
-		case "enter":
-			path := m.reg.input.Value()
-			if path == "" {
-				return m, nil
-			}
-			m.reg.step = regPlanning
-			return m, m.planCmd(path, true)
-		case "esc":
-			if m.reg.plan.Path != "" {
-				m.reg.step = regConfirm
-				m.reg.input.Blur()
-			} else if m.reg.cancelable {
-				m.screen = screenMain
-			}
-			return m, nil
-		}
-		var cmd tea.Cmd
-		m.reg.input, cmd = m.reg.input.Update(msg)
-		return m, cmd
+// attach makes id the visible session.
+func (m *Model) attach(id string) {
+	m.current = id
+	m.workspaceTab = 0
+	m.opts.Sessions.SetVisible(id)
+	m.refreshLive()
+	m.renderFrame(true)
+}
+
+func (m *Model) renderFrame(force bool) {
+	if m.current == "" || m.opts.Sessions == nil {
+		return
 	}
-	if k == "esc" && m.reg.cancelable {
-		m.screen = screenMain
+	if f, ok := m.opts.Sessions.Render(m.current, force); ok {
+		m.frame = f
+		m.lastFrameAt = time.Now()
 	}
-	return m, nil
+}
+
+func (m *Model) renderNow() tea.Cmd {
+	m.renderFrame(true)
+	return nil
+}
+
+func (m *Model) currentView() (sessions.View, bool) {
+	for _, v := range m.live {
+		if v.ID == m.current {
+			return v, true
+		}
+	}
+	return sessions.View{}, false
+}
+
+func (m *Model) envLive() []sessions.View {
+	var out []sessions.View
+	for _, v := range m.live {
+		if !m.hasEnv || v.EnvID == m.env.ID {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (m *Model) runningLive() []sessions.View {
+	var out []sessions.View
+	for _, v := range m.live {
+		if v.State.Live() {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (m *Model) clampCursors() {
+	if n := len(m.tasks) + 1; m.taskIdx >= n {
+		m.taskIdx = n - 1
+	}
+	if n := len(m.envLive()) + len(m.history); m.sessIdx >= n {
+		m.sessIdx = max(n-1, 0)
+	}
 }
 
 // expandTilde expands a leading ~ (called inside commands, never in Update).

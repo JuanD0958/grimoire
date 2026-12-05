@@ -7,6 +7,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,8 +22,11 @@ import (
 	"github.com/JuanD0958/grimoire/internal/adapters/fsstore"
 	"github.com/JuanD0958/grimoire/internal/adapters/git"
 	"github.com/JuanD0958/grimoire/internal/adapters/logfile"
+	"github.com/JuanD0958/grimoire/internal/adapters/pty"
+	"github.com/JuanD0958/grimoire/internal/adapters/vt"
 	"github.com/JuanD0958/grimoire/internal/app/environments"
 	"github.com/JuanD0958/grimoire/internal/app/onboarding"
+	"github.com/JuanD0958/grimoire/internal/app/sessions"
 	"github.com/JuanD0958/grimoire/internal/buildinfo"
 	"github.com/JuanD0958/grimoire/internal/domain/config"
 	"github.com/JuanD0958/grimoire/internal/tui"
@@ -38,10 +43,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "grimoire", buildinfo.String())
 			return 0
 		case "hook":
-			// Hidden hook bridge. M2 implements event recording and gating; until
-			// then it must never block the runtime, so drain stdin and succeed.
-			_, _ = io.Copy(io.Discard, stdin)
-			return 0
+			return runHook(args[1:], stdin, stderr)
 		default:
 			fmt.Fprintf(stderr, "grimoire: unknown argument %q\nRun `grimoire` to start, or `grimoire --version`.\n", args[0])
 			return 2
@@ -103,13 +105,84 @@ func runTUI() error {
 	if err != nil {
 		return err
 	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
+	var extra []string
+	if raw, ok := settings.Runtime.Runtimes[claude.Name]["extra_args"].([]any); ok {
+		for _, a := range raw {
+			if s, ok := a.(string); ok {
+				extra = append(extra, s)
+			}
+		}
+	}
+
+	envSvc := environments.New(g, home, worktreeRoot, nil)
+	mgr := sessions.New(sessions.Deps{
+		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{}, Worktrees: g,
+		Projects: home, Tasks: home, Sessions: home, Events: home.Events(), Log: log,
+	}, sessions.Config{
+		WorktreeRoot:     worktreeRoot,
+		HookCommand:      []string{exe, "hook"},
+		ProtectedPaths:   []string{filepath.Join(root, "secrets.yaml")},
+		ExtraArgs:        extra,
+		TerminateTimeout: settings.Sessions.TerminateTimeout.Duration,
+		HomeDir:          root,
+	})
+	if envs, err := envSvc.List(context.Background()); err == nil {
+		if n, err := mgr.Recover(context.Background(), envs); n > 0 || err != nil {
+			log.Info("recovered sessions", "suspended", n, "err", err)
+		}
+	}
+	defer mgr.Shutdown() // safety net; normally done by the quit flow
+
 	m := tui.New(tui.Options{
-		Envs:       environments.New(g, home, worktreeRoot, nil),
+		Envs:       envSvc,
 		Onboarding: onboarding.New(g, rt),
+		Sessions:   mgr,
 		Cwd:        cwd,
 		Version:    buildinfo.Short(),
+		PrefixKey:  settings.UI.PrefixKey,
+		FPS:        settings.UI.FPS,
 	})
-	_, err = tea.NewProgram(m).Run()
+	_, err = tea.NewProgram(m, tea.WithFPS(max(settings.UI.FPS, 30))).Run()
 	log.Info("exit", "err", err)
 	return err
+}
+
+// runHook is the hidden hook bridge (`grimoire hook <event>`): it appends the
+// hook payload to ~/.grimoire/runtime/sessions/<session_id>/events.jsonl.
+// It must be fast, never touch the network, and never block the runtime, so
+// every failure is logged to stderr and it still exits 0 (security S10).
+func runHook(args []string, stdin io.Reader, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "grimoire hook: expected one event name")
+		return 0
+	}
+	payload, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+	if err != nil {
+		return 0
+	}
+	var p struct {
+		SessionID string `json:"session_id"`
+	}
+	if json.Unmarshal(payload, &p) != nil || p.SessionID == "" {
+		return 0
+	}
+	root, err := fsstore.DefaultHomeDir()
+	if err != nil {
+		return 0
+	}
+	home, err := fsstore.NewHome(root, config.Settings{})
+	if err != nil {
+		return 0
+	}
+	if err := home.Events().Append(p.SessionID, args[0], payload); err != nil {
+		fmt.Fprintln(stderr, "grimoire hook:", err)
+	}
+	return 0
 }

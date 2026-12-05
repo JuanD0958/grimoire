@@ -1,6 +1,6 @@
 # ADR-0010: Session processes live as long as Grimoire; persistence via native resume
 
-- **Status:** Proposed
+- **Status:** Accepted (verified in M2 with real Claude Code: quit → suspended → `--resume` restores the conversation)
 - **Date:** 2026-12-04
 
 ## Context

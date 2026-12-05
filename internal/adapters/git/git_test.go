@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
 // newRepo creates a repo with one commit on main and a linked worktree.
@@ -83,5 +85,36 @@ func TestInfoExclude(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(repo, ".gitignore")); !os.IsNotExist(err) {
 		t.Error(".gitignore was touched")
+	}
+}
+
+func TestEnsureWorktree(t *testing.T) {
+	ctx := context.Background()
+	g := New()
+	repo, _ := newRepo(t)
+	path := filepath.Join(filepath.Dir(repo), "wts", "env", "LOCAL-1")
+	req := ports.WorktreeRequest{Repo: repo, Path: path, Branch: "task/local-1", Base: "origin/main"} // no origin → HEAD
+	created, err := g.EnsureWorktree(ctx, req)
+	if err != nil || !created {
+		t.Fatalf("create: %v %v", created, err)
+	}
+	if b, _ := g.CurrentBranch(ctx, path); b != "task/local-1" {
+		t.Errorf("branch %q", b)
+	}
+	if created, err := g.EnsureWorktree(ctx, req); err != nil || created {
+		t.Errorf("reuse: %v %v", created, err)
+	}
+	// Existing branch, new path.
+	if _, err := g.run(ctx, repo, "worktree", "remove", path); err != nil {
+		t.Fatal(err)
+	}
+	if created, err := g.EnsureWorktree(ctx, req); err != nil || !created {
+		t.Errorf("existing branch: %v %v", created, err)
+	}
+	// A non-worktree directory in the way is an error.
+	other := filepath.Join(filepath.Dir(repo), "plain")
+	_ = os.MkdirAll(other, 0o755)
+	if _, err := g.EnsureWorktree(ctx, ports.WorktreeRequest{Repo: repo, Path: other, Branch: "x"}); err == nil {
+		t.Error("plain dir accepted")
 	}
 }

@@ -23,6 +23,7 @@ claude \
 ```
 
 - **cwd** = the task's worktree.
+- **Environment:** inherited, minus the *parent* Claude Code session's variables (`CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SSE_PORT`). They're present when Grimoire is launched from a Claude Code terminal; passing them on turns off transcript saving (which breaks `--resume`) and leaks a token. User config such as `CLAUDE_CONFIG_DIR` is kept. Grimoire adds `TERM`, `COLORTERM`, and `GRIMOIRE_SESSION_ID/TASK_DIR/ENV_ID/HOME`.
 - **Resume:** `claude --resume <uuid>` plus the same `--plugin-dir`, `--settings`, `--add-dir`, and `--append-system-prompt-file`.
 - For cross-repo research, each `research_sources` environment's **main checkout** is added as an extra `--add-dir`, and the generated instructions tell Claude to treat those directories as read-only ([Q-09](../open-questions.md) covers enforcement).
 
@@ -101,6 +102,7 @@ Write your findings to `$GRIMOIRE_TASK_DIR/research.md` using the structure belo
     "SessionStart":     [{ "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook session-start" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook prompt" }] }],
     "PreToolUse":       [{ "matcher": "*", "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook pre-tool" }] }],
+    "PostToolUse":      [{ "matcher": "*", "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook post-tool" }] }],
     "Stop":             [{ "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook stop" }] }],
     "Notification":     [{ "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook notification" }] }],
     "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "/opt/homebrew/bin/grimoire hook session-end" }] }]
@@ -119,7 +121,8 @@ Activity state mapping (to verify in M0):
 
 | Hook | Activity |
 |---|---|
-| `UserPromptSubmit`, `PreToolUse` | `working` |
+| `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | `working` (PostToolUse clears `needs-attention` after a permission is granted) |
+| `SessionStart` | `idle` |
 | `Stop` | `idle` |
 | `Notification` (permission / idle prompt) | `needs-attention` |
 | `SessionEnd` | process state follows PTY exit |

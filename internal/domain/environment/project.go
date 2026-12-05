@@ -27,6 +27,9 @@ type TicketsConfig struct {
 type WorktreesConfig struct {
 	BranchPrefix BranchPrefix `yaml:"branch_prefix"`
 	Base         string       `yaml:"base"`
+	// Copy lists untracked files (relative to the repo root) copied into a new
+	// worktree once, e.g. [.env]. Empty by default (Q-06).
+	Copy []string `yaml:"copy"`
 }
 
 // BranchPrefix maps ticket types to branch prefixes.
@@ -51,6 +54,7 @@ func DefaultProject(id, name, defaultBranch string) ProjectConfig {
 		Worktrees: WorktreesConfig{
 			BranchPrefix: BranchPrefix{Feature: "feat/", Bug: "fix/", Default: "task/"},
 			Base:         "origin/" + defaultBranch,
+			Copy:         []string{},
 		},
 		Setup:           []string{},
 		ResearchSources: []string{},
