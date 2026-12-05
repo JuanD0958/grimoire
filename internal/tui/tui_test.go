@@ -90,7 +90,12 @@ func newModel(envs *fakeEnvs) *tui.Model {
 }
 
 func newModelWith(envs *fakeEnvs, s *fakeSessions) *tui.Model {
-	return tui.New(tui.Options{Envs: envs, Onboarding: fakeOnboarding{}, Sessions: s, Cwd: "/code/esm-api", Version: "v0.1.0", PrefixKey: "ctrl+]"})
+	return newModelFull(envs, s, newFakeTickets(), &fakeIntegrations{})
+}
+
+func newModelFull(envs *fakeEnvs, s *fakeSessions, tk *fakeTickets, in *fakeIntegrations) *tui.Model {
+	return tui.New(tui.Options{Envs: envs, Onboarding: fakeOnboarding{}, Sessions: s, Tasks: fakeTasks{s}, Tickets: tk, Integrations: in,
+		Cwd: "/code/esm-api", Version: "v0.1.0", PrefixKey: "ctrl+]"})
 }
 
 func registered() *fakeEnvs {
@@ -217,8 +222,10 @@ func TestOnboardingApproveExclude(t *testing.T) {
 func TestTermModeRouting(t *testing.T) {
 	fs := newFakeSessions()
 	tm := teatest.NewTestModel(t, newModelWith(registered(), fs), teatest.WithInitialTermSize(120, 40))
-	waitFor(t, tm, "LOCAL-1")
-	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter}) // open LOCAL-1
+	waitFor(t, tm, "ESM-123")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter}) // ESM-123 → preflight
+	waitFor(t, tm, "Start ESM-123")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter}) // start
 	waitFor(t, tm, "TERM")
 	tm.Type("qe?") // single-letter NAV shortcuts must reach the PTY in TERM mode
 	tm.Send(tea.PasteMsg{Content: "pasted"})
@@ -243,18 +250,51 @@ func TestTermModeRouting(t *testing.T) {
 	}
 }
 
-func TestNewScratchTask(t *testing.T) {
+func TestNewManualTask(t *testing.T) {
 	fs := newFakeSessions()
 	tm := teatest.NewTestModel(t, newModelWith(registered(), fs), teatest.WithInitialTermSize(120, 40))
-	waitFor(t, tm, "LOCAL-1")
+	waitFor(t, tm, "ESM-123")
 	tm.Type("n")
-	waitFor(t, tm, "New scratch task")
-	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
+	waitFor(t, tm, "New manual task")
 	tm.Type("Try things")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
-	waitFor(t, tm, "Try things")
+	waitFor(t, tm, "TERM")
 	frame := finalFrame(t, tm)
-	if !strings.Contains(frame, "TERM") || !strings.Contains(frame, "fake pty for") {
-		t.Errorf("expected attached session in TERM mode:\n%s", frame)
+	if !strings.Contains(frame, "LOCAL-9") || !strings.Contains(frame, "fake pty for") {
+		t.Errorf("expected attached session for the manual task:\n%s", frame)
+	}
+}
+
+func TestTicketFilterAndDetail(t *testing.T) {
+	tm := teatest.NewTestModel(t, newModel(registered()), teatest.WithInitialTermSize(120, 40))
+	waitFor(t, tm, "ESM-130")
+	tm.Type("/pagination")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "Description of ESM-130") // detail fetched for the only match
+	frame := finalFrame(t, tm)
+	if strings.Contains(frame, "Add retry policy") {
+		t.Errorf("filter didn't hide ESM-123:\n%s", frame)
+	}
+}
+
+// Import from old config → project picker → binding saved.
+func TestImportLegacyThenBindProjects(t *testing.T) {
+	tk := newFakeTickets()
+	in := &fakeIntegrations{}
+	tm := teatest.NewTestModel(t, newModelFull(registered(), newFakeSessions(), tk, in), teatest.WithInitialTermSize(120, 40))
+	waitFor(t, tm, "ESM-123")
+	tm.Type("5")
+	waitFor(t, tm, "Import Jira from old config")
+	tm.Type("j") // "+ Add Jira" → "↓ Import"
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "Import Jira from old config?")
+	tm.Type("y")
+	waitFor(t, tm, "Projects for esm-api")
+	tm.Type(" ") // check ESM
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "Saved ticket projects")
+	_ = finalFrame(t, tm)
+	if !in.imported || tk.source != "jira:work" || len(tk.bound) != 1 || tk.bound[0] != "ESM" {
+		t.Errorf("imported=%v source=%q bound=%v", in.imported, tk.source, tk.bound)
 	}
 }

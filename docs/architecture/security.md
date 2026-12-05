@@ -3,7 +3,7 @@
 | # | Requirement | Where enforced |
 |---|---|---|
 | S1 | Secrets only in `~/.grimoire/secrets.yaml` (0600, refused if wider), never in other config files or logs | `adapters/filesecrets`; log redaction; `integrations.yaml` holds refs only ([ADR-0012](../decisions/0012-credentials-in-config-files.md)) |
-| S1b | Claude sessions can't read the secrets file through their file tools | permission deny rules in per-session `--settings` (`adapters/claude`) |
+| S1b | Claude sessions can't read the secrets file through their file tools (if `secrets.yaml` is a symlink, its target is denied too) | permission deny rules in per-session `--settings` (`adapters/claude`, `cmd/grimoire`) |
 | S2 | No plugin install without explicit approval + inspection screen | `app/plugins` |
 | S3 | Plugin inspection never executes plugin code | manifest/file parsing only |
 | S4 | Never modify `CLAUDE.md`, `CLAUDE.local.md`, `.gitignore`, `<repo>/.claude/*` (except approved plugin install at chosen scope) | `fsstore` write-root allowlist |

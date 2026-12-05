@@ -18,6 +18,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/adapters/vt"
 	"github.com/JuanD0958/grimoire/internal/app/environments"
 	"github.com/JuanD0958/grimoire/internal/app/sessions"
+	"github.com/JuanD0958/grimoire/internal/app/tasks"
 	"github.com/JuanD0958/grimoire/internal/domain/config"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/session"
@@ -66,11 +67,12 @@ func (f *fakeRuntime) ParseHookEvent(hook string, _ []byte) (session.Event, bool
 const echoScript = `echo "READY:$1"; sleep 300 & echo $! > "$GRIMOIRE_TASK_DIR/child.pid"; while IFS= read -r l; do echo "got:$l"; done`
 
 type fixture struct {
-	m    *sessions.Manager
-	rt   *fakeRuntime
-	home *fsstore.Home
-	env  environment.Environment
-	evs  *fsstore.EventLog
+	m     *sessions.Manager
+	tasks *tasks.Service
+	rt    *fakeRuntime
+	home  *fsstore.Home
+	env   environment.Environment
+	evs   *fsstore.EventLog
 }
 
 func setup(t *testing.T) fixture {
@@ -106,14 +108,14 @@ func setup(t *testing.T) fixture {
 	rt := &fakeRuntime{script: echoScript}
 	evs := home.Events()
 	m := sessions.New(sessions.Deps{
-		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{}, Worktrees: g,
-		Projects: home, Tasks: home, Sessions: home, Events: evs,
+		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{},
+		Tasks: home, Sessions: home, Events: evs,
 	}, sessions.Config{
-		WorktreeRoot: filepath.Join(base, "home", "worktrees"), HookCommand: []string{"/bin/true"},
-		TerminateTimeout: 300 * time.Millisecond, HomeDir: home.Root,
+		HookCommand: []string{"/bin/true"}, TerminateTimeout: 300 * time.Millisecond, HomeDir: home.Root,
 	})
 	t.Cleanup(m.Shutdown)
-	return fixture{m: m, rt: rt, home: home, env: env, evs: evs}
+	ts := tasks.New(tasks.Deps{Git: g, Worktrees: g, Projects: home, Tasks: home, Sessions: home, Runtime: rt, Live: m}, filepath.Join(base, "home", "worktrees"))
+	return fixture{m: m, tasks: ts, rt: rt, home: home, env: env, evs: evs}
 }
 
 func waitScreen(t *testing.T, m *sessions.Manager, id, want string) string {
@@ -162,15 +164,11 @@ func TestTwoSessionsSwitchTerminateResume(t *testing.T) {
 	ctx := context.Background()
 	f := setup(t)
 
-	key := f.m.SuggestScratchKey(ctx, f.env)
-	if key != "LOCAL-1" {
-		t.Fatalf("key %q", key)
-	}
-	t1, err := f.m.CreateScratchTask(ctx, f.env, "LOCAL-1", "First task")
+	t1, err := f.tasks.CreateManual(ctx, f.env, "First task", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t2, err := f.m.CreateScratchTask(ctx, f.env, "LOCAL-2", "Second")
+	t2, err := f.tasks.CreateManual(ctx, f.env, "Second", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,9 +249,9 @@ func TestTwoSessionsSwitchTerminateResume(t *testing.T) {
 	// "Next run": a fresh manager resumes the same session id.
 	f2 := f
 	f2.m = sessions.New(sessions.Deps{
-		Runtime: f.rt, Host: pty.Host{}, Terminals: vt.Factory{}, Worktrees: git.New(),
-		Projects: f.home, Tasks: f.home, Sessions: f.home, Events: f.evs,
-	}, sessions.Config{WorktreeRoot: filepath.Dir(filepath.Dir(t1.Worktree.Path)), HookCommand: []string{"/bin/true"}, TerminateTimeout: 300 * time.Millisecond, HomeDir: f.home.Root})
+		Runtime: f.rt, Host: pty.Host{}, Terminals: vt.Factory{},
+		Tasks: f.home, Sessions: f.home, Events: f.evs,
+	}, sessions.Config{HookCommand: []string{"/bin/true"}, TerminateTimeout: 300 * time.Millisecond, HomeDir: f.home.Root})
 	t.Cleanup(f2.m.Shutdown)
 	hist, err := f2.m.History(ctx, f.env)
 	if err != nil || len(hist) != 2 {
@@ -286,7 +284,7 @@ func activityOf(m *sessions.Manager, id string) session.Activity {
 func TestRecoverMarksSuspended(t *testing.T) {
 	ctx := context.Background()
 	f := setup(t)
-	tk, err := f.m.CreateScratchTask(ctx, f.env, "LOCAL-7", "x")
+	tk, err := f.tasks.CreateManual(ctx, f.env, "x", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +306,7 @@ func TestCrashedSession(t *testing.T) {
 	ctx := context.Background()
 	f := setup(t)
 	f.rt.script = `echo boom; exit 3`
-	tk, _ := f.m.CreateScratchTask(ctx, f.env, "LOCAL-9", "")
+	tk, _ := f.tasks.CreateManual(ctx, f.env, "crash", "")
 	id, err := f.m.Open(ctx, f.env, tk)
 	if err != nil {
 		t.Fatal(err)

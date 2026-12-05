@@ -16,9 +16,12 @@ import (
 	"github.com/JuanD0958/grimoire/internal/app/environments"
 	"github.com/JuanD0958/grimoire/internal/app/onboarding"
 	"github.com/JuanD0958/grimoire/internal/app/sessions"
+	"github.com/JuanD0958/grimoire/internal/app/tasks"
+	"github.com/JuanD0958/grimoire/internal/app/tickets"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
+	"github.com/JuanD0958/grimoire/internal/domain/ticket"
 	"github.com/JuanD0958/grimoire/internal/ports"
 	"github.com/JuanD0958/grimoire/internal/tui/theme"
 )
@@ -46,10 +49,8 @@ type Sessions interface {
 	LiveViews() []sessions.View
 	LiveCount() int
 	History(ctx context.Context, env environment.Environment) ([]sessions.View, error)
-	ListTasks(ctx context.Context, env environment.Environment) ([]task.Task, error)
-	SuggestScratchKey(ctx context.Context, env environment.Environment) string
-	CreateScratchTask(ctx context.Context, env environment.Environment, key, title string) (task.Task, error)
 	Open(ctx context.Context, env environment.Environment, t task.Task) (string, error)
+	StartNew(ctx context.Context, env environment.Environment, t task.Task) (string, error)
 	Lookup(ctx context.Context, env environment.Environment, key, id string) (task.Task, session.Session, error)
 	Resume(ctx context.Context, env environment.Environment, t task.Task, s session.Session) (string, error)
 	Terminate(id string) error
@@ -64,13 +65,16 @@ type Sessions interface {
 
 // Options wires the TUI to the application layer.
 type Options struct {
-	Envs       Environments
-	Onboarding Onboarding
-	Sessions   Sessions
-	Cwd        string
-	Version    string
-	PrefixKey  string // e.g. "ctrl+]"
-	FPS        int
+	Envs         Environments
+	Onboarding   Onboarding
+	Sessions     Sessions
+	Tasks        Tasks
+	Tickets      Tickets
+	Integrations Integrations
+	Cwd          string
+	Version      string
+	PrefixKey    string // e.g. "ctrl+]"
+	FPS          int
 }
 
 type screen int
@@ -92,6 +96,11 @@ const (
 	modalSessions
 	modalQuit
 	modalTerminate
+	modalPreflight
+	modalJiraForm
+	modalImport
+	modalRemoveJira
+	modalProjects
 )
 
 type focus int
@@ -169,13 +178,27 @@ type Model struct {
 	paneSize    ports.Size
 	framePend   bool
 	polling     bool
-	newKey      textinput.Model
 	newTitle    textinput.Model
+	newDesc     textinput.Model
 	newFocus    int
 	newErr      string
 	busy        string // e.g. "Stopping sessions…"
 	attention   map[string]bool
 	lastFrameAt time.Time
+
+	// tickets (M3)
+	tick          tickets.List
+	tickLoaded    bool
+	tickLoading   bool
+	filter        textinput.Model
+	filtering     bool
+	filterApplied string
+	details       map[string]ticket.Ticket
+	detailErr     map[string]string
+	detailSeq     int
+	pf            tasks.Preflight
+	pfTicket      ticket.Ticket
+	set           settingsState
 
 	notice    string
 	noticeErr bool
@@ -194,12 +217,18 @@ func New(opts Options) *Model {
 	m.reg.input = textinput.New()
 	m.reg.input.Placeholder = "/path/to/your/repo"
 	m.reg.input.Prompt = "› "
-	m.newKey = textinput.New()
-	m.newKey.Prompt = "Key   › "
-	m.newKey.CharLimit = 32
 	m.newTitle = textinput.New()
-	m.newTitle.Prompt = "Title › "
+	m.newTitle.Prompt = "Title       › "
 	m.newTitle.CharLimit = 120
+	m.newDesc = textinput.New()
+	m.newDesc.Prompt = "Description › "
+	m.newDesc.CharLimit = 2000
+	m.filter = textinput.New()
+	m.filter.Prompt = "/ "
+	m.filter.Placeholder = "filter tickets"
+	m.details = map[string]ticket.Ticket{}
+	m.detailErr = map[string]string{}
+	m.set = newSettingsState()
 	return m
 }
 
@@ -233,9 +262,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = screenMain
 		if msg.res.Found() {
 			m.env, m.hasEnv, m.branch = msg.res.Env, true, msg.branch
-			return m, m.tasksCmd()
+			return m, tea.Batch(m.tasksCmd(), m.ticketsCmd(false), m.settingsCmd())
 		}
-		return m, nil
+		return m, m.settingsCmd()
 
 	case activatedMsg:
 		if msg.err != nil {
@@ -245,10 +274,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.envs, m.env, m.hasEnv, m.branch = msg.envs, msg.env, true, msg.branch
 		m.screen = screenMain
 		m.taskIdx, m.sessIdx = 0, 0
+		m.tick, m.tickLoaded = tickets.List{}, false
+		m.details, m.detailErr = map[string]ticket.Ticket{}, map[string]string{}
 		if msg.notice != "" {
 			m.setNotice(msg.notice, false)
 		}
-		return m, m.tasksCmd()
+		return m, tea.Batch(m.tasksCmd(), m.ticketsCmd(false), m.settingsCmd())
 
 	case toolsMsg:
 		m.tools, m.toolsDone = msg, true
@@ -321,6 +352,41 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shutdownMsg:
 		return m, tea.Quit
 
+	case ticketsMsg:
+		return m, m.onTicketsMsg(msg)
+
+	case detailTickMsg:
+		if row, ok := m.selectedRow(); ok && msg.seq == m.detailSeq && row.kind == rowTicket {
+			return m, m.detailCmd(row.ticket.Key)
+		}
+		return m, nil
+
+	case detailMsg:
+		m.onDetailMsg(msg)
+		return m, nil
+
+	case preflightMsg:
+		return m, m.onPreflightMsg(msg)
+
+	case settingsMsg:
+		m.onSettingsMsg(msg)
+		return m, nil
+
+	case integrationDoneMsg:
+		return m, m.onIntegrationDone(msg)
+
+	case projectsMsg:
+		m.onProjectsMsg(msg)
+		return m, nil
+
+	case boundMsg:
+		if msg.err != nil {
+			m.setNotice(msg.err.Error(), true)
+			return m, nil
+		}
+		m.setNotice("Saved ticket projects to project.yaml", false)
+		return m, tea.Batch(m.settingsCmd(), m.ticketsCmd(true))
+
 	case tea.PasteMsg:
 		if m.mode == modeTERM && m.current != "" {
 			m.opts.Sessions.Paste(m.current, msg.Content)
@@ -339,9 +405,13 @@ func (m *Model) updateInputs(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch {
 	case m.modal == modalNewTask && m.newFocus == 0:
-		m.newKey, cmd = m.newKey.Update(msg)
-	case m.modal == modalNewTask:
 		m.newTitle, cmd = m.newTitle.Update(msg)
+	case m.modal == modalNewTask:
+		m.newDesc, cmd = m.newDesc.Update(msg)
+	case m.modal == modalJiraForm:
+		m.set.inputs[m.set.focus], cmd = m.set.inputs[m.set.focus].Update(msg)
+	case m.filtering:
+		m.filter, cmd = m.filter.Update(msg)
 	case m.screen == screenOnboarding && m.reg.step == regPath:
 		m.reg.input, cmd = m.reg.input.Update(msg)
 	}
@@ -452,7 +522,7 @@ func (m *Model) runningLive() []sessions.View {
 }
 
 func (m *Model) clampCursors() {
-	if n := len(m.tasks) + 1; m.taskIdx >= n {
+	if n := len(m.ticketRows()); m.taskIdx >= n {
 		m.taskIdx = n - 1
 	}
 	if n := len(m.envLive()) + len(m.history); m.sessIdx >= n {

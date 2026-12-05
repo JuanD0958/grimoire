@@ -18,15 +18,22 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/JuanD0958/grimoire/internal/adapters/browser"
 	"github.com/JuanD0958/grimoire/internal/adapters/claude"
+	"github.com/JuanD0958/grimoire/internal/adapters/filesecrets"
 	"github.com/JuanD0958/grimoire/internal/adapters/fsstore"
 	"github.com/JuanD0958/grimoire/internal/adapters/git"
+	"github.com/JuanD0958/grimoire/internal/adapters/jira"
+	"github.com/JuanD0958/grimoire/internal/adapters/legacy"
 	"github.com/JuanD0958/grimoire/internal/adapters/logfile"
 	"github.com/JuanD0958/grimoire/internal/adapters/pty"
 	"github.com/JuanD0958/grimoire/internal/adapters/vt"
 	"github.com/JuanD0958/grimoire/internal/app/environments"
+	"github.com/JuanD0958/grimoire/internal/app/integrations"
 	"github.com/JuanD0958/grimoire/internal/app/onboarding"
 	"github.com/JuanD0958/grimoire/internal/app/sessions"
+	"github.com/JuanD0958/grimoire/internal/app/tasks"
+	"github.com/JuanD0958/grimoire/internal/app/tickets"
 	"github.com/JuanD0958/grimoire/internal/buildinfo"
 	"github.com/JuanD0958/grimoire/internal/domain/config"
 	"github.com/JuanD0958/grimoire/internal/tui"
@@ -123,12 +130,11 @@ func runTUI() error {
 
 	envSvc := environments.New(g, home, worktreeRoot, nil)
 	mgr := sessions.New(sessions.Deps{
-		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{}, Worktrees: g,
-		Projects: home, Tasks: home, Sessions: home, Events: home.Events(), Log: log,
+		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{},
+		Tasks: home, Sessions: home, Events: home.Events(), Log: log,
 	}, sessions.Config{
-		WorktreeRoot:     worktreeRoot,
 		HookCommand:      []string{exe, "hook"},
-		ProtectedPaths:   []string{filepath.Join(root, "secrets.yaml")},
+		ProtectedPaths:   protectedPaths(home.SecretsPath()),
 		ExtraArgs:        extra,
 		TerminateTimeout: settings.Sessions.TerminateTimeout.Duration,
 		HomeDir:          root,
@@ -140,14 +146,24 @@ func runTUI() error {
 	}
 	defer mgr.Shutdown() // safety net; normally done by the quit flow
 
+	secrets := filesecrets.New(home.SecretsPath())
+	integSvc := integrations.New(home, secrets, jira.Factory{}, legacy.Config{Path: filepath.Join(root, "config.yaml")}, browser.System{})
+	ticketSvc := tickets.New(home, integSvc, home, nil)
+	taskSvc := tasks.New(tasks.Deps{
+		Git: g, Worktrees: g, Projects: home, Tasks: home, Sessions: home, Runtime: rt, Live: mgr,
+	}, worktreeRoot)
+
 	m := tui.New(tui.Options{
-		Envs:       envSvc,
-		Onboarding: onboarding.New(g, rt),
-		Sessions:   mgr,
-		Cwd:        cwd,
-		Version:    buildinfo.Short(),
-		PrefixKey:  settings.UI.PrefixKey,
-		FPS:        settings.UI.FPS,
+		Envs:         envSvc,
+		Onboarding:   onboarding.New(g, rt),
+		Sessions:     mgr,
+		Tasks:        taskSvc,
+		Tickets:      ticketSvc,
+		Integrations: integSvc,
+		Cwd:          cwd,
+		Version:      buildinfo.Short(),
+		PrefixKey:    settings.UI.PrefixKey,
+		FPS:          settings.UI.FPS,
 	})
 	_, err = tea.NewProgram(m, tea.WithFPS(max(settings.UI.FPS, 30))).Run()
 	log.Info("exit", "err", err)
@@ -185,4 +201,14 @@ func runHook(args []string, stdin io.Reader, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "grimoire hook:", err)
 	}
 	return 0
+}
+
+// protectedPaths lists the secrets file and, if it's a symlink, its target,
+// so deny rules can't be bypassed through the resolved path (ADR-0012).
+func protectedPaths(secrets string) []string {
+	out := []string{secrets}
+	if real, err := filepath.EvalSymlinks(secrets); err == nil && real != secrets {
+		out = append(out, real)
+	}
+	return out
 }

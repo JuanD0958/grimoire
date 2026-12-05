@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -26,8 +25,6 @@ type Deps struct {
 	Runtime   ports.SessionRuntime
 	Host      ports.ProcessHost
 	Terminals ports.TerminalFactory
-	Worktrees ports.Worktrees
-	Projects  ports.EnvironmentStore
 	Tasks     ports.TaskStore
 	Sessions  ports.SessionStore
 	Events    ports.EventLog
@@ -38,7 +35,6 @@ type Deps struct {
 
 // Config holds settings-derived values.
 type Config struct {
-	WorktreeRoot     string   // absolute
 	HookCommand      []string // absolute grimoire binary + "hook"
 	ProtectedPaths   []string // e.g. ~/.grimoire/secrets.yaml
 	ExtraArgs        []string
@@ -154,72 +150,6 @@ func (m *Manager) signalOutput() {
 	case m.output <- struct{}{}:
 	default:
 	}
-}
-
-// ---------------------------------------------------------------- tasks
-
-// ListTasks returns the environment's tasks, newest first.
-func (m *Manager) ListTasks(ctx context.Context, env environment.Environment) ([]task.Task, error) {
-	return m.d.Tasks.ListTasks(env.Path)
-}
-
-// SuggestScratchKey returns the next free LOCAL-<n> key.
-func (m *Manager) SuggestScratchKey(ctx context.Context, env environment.Environment) string {
-	tasks, _ := m.d.Tasks.ListTasks(env.Path)
-	keys := make([]string, len(tasks))
-	for i, t := range tasks {
-		keys[i] = t.Key
-	}
-	return task.NextLocalKey(keys)
-}
-
-// CreateScratchTask creates a manual task with its worktree and branch. It is
-// the temporary M2 stand-in for "start work on a ticket" (M3 replaces it).
-func (m *Manager) CreateScratchTask(ctx context.Context, env environment.Environment, key, title string) (task.Task, error) {
-	if !task.ValidKey(key) {
-		return task.Task{}, task.ErrInvalidKey{Key: key}
-	}
-	if _, err := m.d.Tasks.GetTask(env.Path, key); err == nil {
-		return task.Task{}, fmt.Errorf("task %s already exists", key)
-	}
-	proj, err := m.d.Projects.LoadProject(env.Path)
-	if err != nil {
-		return task.Task{}, fmt.Errorf("project.yaml: %w", err)
-	}
-	prefix := proj.Worktrees.BranchPrefix.Default
-	if prefix == "" {
-		prefix = "task/"
-	}
-	t := task.Task{
-		Version:   task.Version,
-		Key:       key,
-		Source:    "manual",
-		Title:     title,
-		Status:    task.Active,
-		CreatedAt: m.d.Now().UTC().Truncate(time.Second),
-		Worktree: task.Worktree{
-			Path:   filepath.Join(m.cfg.WorktreeRoot, env.ID, key),
-			Branch: task.BranchName(prefix, key, title),
-			Base:   proj.Worktrees.Base,
-		},
-	}
-	created, err := m.d.Worktrees.EnsureWorktree(ctx, ports.WorktreeRequest{
-		Repo: env.Path, Path: t.Worktree.Path, Branch: t.Worktree.Branch, Base: t.Worktree.Base,
-	})
-	if err != nil {
-		return task.Task{}, fmt.Errorf("worktree: %w", err)
-	}
-	if created && len(proj.Worktrees.Copy) > 0 {
-		copied, err := m.d.Tasks.CopyIntoWorktree(env.Path, t.Worktree.Path, proj.Worktrees.Copy)
-		if err != nil {
-			return task.Task{}, fmt.Errorf("copy into worktree: %w", err)
-		}
-		m.d.Log.Info("copied into worktree", "task", key, "files", copied)
-	}
-	if err := m.d.Tasks.CreateTask(env.Path, t); err != nil {
-		return task.Task{}, err
-	}
-	return t, nil
 }
 
 // ---------------------------------------------------------------- lifecycle

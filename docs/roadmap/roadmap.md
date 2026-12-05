@@ -51,6 +51,8 @@ M0 Spikes ─▶ M1 Foundation ─▶ M2 Embedded sessions ─▶ M3 Jira & task
 
 ## M3 — Jira & tasks
 
+> **Status: Implemented on `milestone/m3-jira-tasks`, 2026-12-04.** Acceptance verified against a real Jira Cloud site (see below).
+
 - `adapters/filesecrets` (`secrets:` and `env:` refs, 0600 enforcement), Settings → Integrations (add, test, rotate, remove Jira) with the guided token setup.
 - `adapters/jira`: list assigned tickets, get issue, ADF→Markdown, cache.
 - Tickets tab: list, filter, detail panel, refresh, stale/offline states.
@@ -58,6 +60,19 @@ M0 Spikes ─▶ M1 Foundation ─▶ M2 Embedded sessions ─▶ M3 Jira & task
 - Manual tasks (`LOCAL-n`) replace the M2 scratch action.
 
 **Acceptance:** with a real Jira Cloud site, assigned tickets for the configured project keys appear in under 3 s (cold). `Enter` produces `tasks/<KEY>/`, a worktree on a correctly named branch, and a live session. Re-selecting the ticket offers resume. The token exists only in `~/.grimoire/secrets.yaml` (mode 0600) and nowhere else on disk or in logs. Loosening the file to 0644 makes Grimoire refuse it with a clear fix. Inside a Grimoire session, asking Claude to read `secrets.yaml` is denied.
+
+Results (2026-12-04, real Jira Cloud, Claude Code 2.1.326):
+- [x] 36 assigned ESM tickets in 482 ms cold.
+- [x] `Enter` → preflight checklist → `tasks/ESM-84083/{task.yaml,ticket.md}`, worktree on `task/esm-84083-…` (type Task → `task/`; Bug → `fix/`, Story/Improvement → `feat/`), live session. Claude read `ticket.md` from the task folder.
+- [x] Re-selecting the ticket offers **⏎ resume last session · n new session**.
+- [x] Token scan of the test home, repo, worktree, logs and Claude transcripts: no copies (only `~/.grimoire/secrets.yaml`).
+- [x] 0644 → "secrets file is readable by other users (mode 0644)… Fix: chmod 600 …" in the Tickets tab and status bar.
+- [x] Asking Claude (in a session) to read `secrets.yaml` → denied by the `--settings` deny rule ("File is in a directory that is denied by your permission settings").
+
+Notes from M3:
+- **Import from old config:** Settings → Integrations offers to import `jira_base_url/jira_email/jira_api_token` from a legacy `~/.grimoire/config.yaml` (tested first; the old file is untouched).
+- If `secrets.yaml` is a symlink, its target is added to the deny rules too.
+- `git worktree prune` runs before creating a worktree, so a worktree folder deleted by hand can be recreated.
 
 ## M4 — Workflows & skills
 

@@ -183,7 +183,7 @@ func (m *Model) sidebar(w, h int) string {
 func (m *Model) tabList(w int) []string {
 	switch m.sidebarTab {
 	case 0:
-		return m.taskList(w)
+		return m.ticketList(w)
 	case 1:
 		return m.sessionList(w)
 	case 2:
@@ -191,31 +191,8 @@ func (m *Model) tabList(w int) []string {
 	case 3:
 		return wrap(theme.Dim.Render("Plugin recommendations arrive in M7."), w)
 	default:
-		return wrap(theme.Dim.Render("Settings: edit ~/.grimoire/config/settings.yaml for now."), w)
+		return m.settingsList(w)
 	}
-}
-
-func (m *Model) taskList(w int) []string {
-	var out []string
-	if len(m.tasks) == 0 {
-		out = append(out, wrap(theme.Dim.Render("No tasks yet. Jira tickets arrive in M3."), w)...)
-		out = append(out, "")
-	}
-	for i, t := range m.tasks {
-		sel := i == m.taskIdx
-		title := t.Title
-		if title == "" {
-			title = theme.Dim.Render("untitled")
-		}
-		out = append(out, selectRow(sel, theme.Text.Bold(true).Render(t.Key)+" "+title))
-		meta := t.Worktree.Branch
-		if id, ok := m.liveFor(t.Key); ok {
-			meta = m.glyphFor(id) + " " + meta
-		}
-		out = append(out, "  "+theme.Dim.Render(meta))
-	}
-	out = append(out, selectRow(m.taskIdx == len(m.tasks), theme.Info.Render("+ New scratch task")+theme.Dim.Render(" (n)")))
-	return out
 }
 
 func (m *Model) sessionList(w int) []string {
@@ -343,6 +320,8 @@ func (m *Model) workspace(w, h int) string {
 	rest := ih - len(lines)
 
 	switch {
+	case !hasSession && m.sidebarTab == 0 && m.opts.Tickets != nil:
+		lines = append(lines, m.ticketDetail(iw, rest)...)
 	case !hasSession:
 		lines = append(lines, strings.Split(place(iw, rest, m.workspaceHint()), "\n")...)
 	case m.workspaceTab != 0:
@@ -355,13 +334,7 @@ func (m *Model) workspace(w, h int) string {
 }
 
 func (m *Model) workspaceHint() string {
-	if m.sidebarTab == 0 && m.taskIdx < len(m.tasks) {
-		t := m.tasks[m.taskIdx]
-		return theme.Text.Bold(true).Render(t.Key) + " " + theme.Text.Render(t.Title) + "\n" +
-			theme.Dim.Render(t.Worktree.Branch) + "\n\n" + theme.Info.Render("⏎ start / resume session")
-	}
-	return theme.Dim.Render("Select a task and press ⏎, or press n for a new scratch task.") + "\n\n" +
-		theme.Dim.Render("Jira tickets arrive in M3")
+	return theme.Dim.Render("Select a ticket (1) and press ⏎, or n for a manual task.")
 }
 
 // terminalLines renders the PTY screen, dimmed with a footer once it ended.
@@ -482,11 +455,21 @@ func (m *Model) modalView() string {
 		b.WriteString(theme.KeyHint.Render("y") + theme.Dim.Render(" approve · ") +
 			theme.KeyHint.Render("n") + theme.Dim.Render(" skip · esc back"))
 		return theme.Modal().Render(b.String())
+	case modalPreflight:
+		return m.preflightView()
+	case modalJiraForm:
+		return m.jiraFormView()
+	case modalImport:
+		return m.importView()
+	case modalRemoveJira:
+		return m.removeView()
+	case modalProjects:
+		return m.projectsView()
 	case modalNewTask:
 		var b strings.Builder
-		b.WriteString(theme.Title.Render("New scratch task") + "\n\n")
-		b.WriteString(m.newKey.View() + "\n" + m.newTitle.View() + "\n\n")
-		b.WriteString(theme.Dim.Render("Creates a worktree + branch and starts a session.") + "\n")
+		b.WriteString(theme.Title.Render("New manual task") + theme.Dim.Render("  (LOCAL-n, no tracker)") + "\n\n")
+		b.WriteString(m.newTitle.View() + "\n" + m.newDesc.View() + "\n\n")
+		b.WriteString(theme.Dim.Render("Creates ticket.md, a worktree + branch, and starts a session.") + "\n")
 		if m.newErr != "" {
 			b.WriteString(theme.Bad.Render(m.newErr) + "\n")
 		}

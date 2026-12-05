@@ -50,7 +50,8 @@ secrets:
 - `adapters/filesecrets` implements `ports.Secrets`. It resolves `secrets:` and `env:` refs, writes atomically with mode 0600, and **refuses to load** the file if it's group- or world-readable (error message includes the `chmod 600` fix).
 - Users may edit `secrets.yaml` by hand. The guided setup is just a convenience.
 - Secrets are never logged. The HTTP client's debug logging redacts `Authorization`.
-- Settings → Integrations offers: add, test, rotate token, remove (which deletes the entry from `secrets.yaml` after confirmation).
+- Settings → Integrations offers: add, test, rotate token, remove (which deletes the entry from `secrets.yaml` after confirmation), and **import from an older Grimoire config** (`~/.grimoire/config.yaml` with `jira_base_url`, `jira_email`, `jira_api_token`): the credentials are tested, then stored like a normal add; the old file is never modified and its token is never displayed.
+- **This environment → Tickets** opens a project picker (from `/rest/api/3/project/search`) and saves `tickets.source` + `tickets.projects` to `project.yaml`, keeping comments.
 
 ### Jira setup flow (guided)
 

@@ -2,9 +2,14 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │Tickets  Sessions  Workflows  Plugins  Settings                               ││No session selected                                                                                      /code/esm-api│
 │──────────────────────────────────────────────────────────────────────────────││Terminal  Plan  Context  Changes  Activity                                                                            │
-│▌LOCAL-1 First task                                                           ││──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│  task/local-1-first-task                                                     ││                                                                                                                      │
-│ + New scratch task (n)                                                       ││                                                                                                                      │
+│ESM · 2 · never                                                               ││──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│▌  ESM-123 Add retry policy                                                   ││ESM-123  Add retry policy                                                                                             │
+│    In Progress · High · api                                                  ││Story · In Progress · High · api                                                                                      │
+│   ESM-130 Fix pagination bug                                                 ││                                                                                                                      │
+│    To Do · Medium                                                            ││Loading description…                                                                                                  │
+│ ◇ LOCAL-1 First task                                                         ││                                                                                                                      │
+│    local task · task/local-1-first-task                                      ││                                                                                                                      │
+│ + New manual task (n)                                                        ││                                                                                                                      │
 │                                                                              ││                                                                                                                      │
 │                                                                              ││                                                                                                                      │
 │                                                                              ││                                                                                                                      │
@@ -21,11 +26,6 @@
 │                                                                              ││                                                                                                                      │
 │                                                                              ││                                                                                                                      │
 │                                                                              ││                                                                                                                      │
-│                                                                              ││                                                                                                                      │
-│                                                                              ││                                                  LOCAL-1 First task                                                  │
-│                                                                              ││                                               task/local-1-first-task                                                │
-│                                                                              ││                                                                                                                      │
-│                                                                              ││                                               ⏎ start / resume session                                               │
 │                                                                              ││                                                                                                                      │
 │                                                                              ││                                                                                                                      │
 │                                                                              ││                                                                                                                      │
@@ -45,6 +45,6 @@
 │                                                                              ││                                                                                                                      │
 │──────────────────────────────────────────────────────────────────────────────││                                                                                                                      │
 │SESSIONS                                                                      ││                                                                                                                      │
-│No sessions yet                                                               ││                                                                                                                      │
+│No sessions yet                                                               ││⏎ start work                                                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  NAV  ↑↓ move · ⏎ open · t terminal · n new · w sessions · e env · ? help · q quit                                                                                                                      

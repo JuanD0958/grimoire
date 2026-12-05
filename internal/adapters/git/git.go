@@ -204,6 +204,11 @@ func (g *CLI) EnsureWorktree(ctx context.Context, req ports.WorktreeRequest) (bo
 	if err := os.MkdirAll(filepath.Dir(req.Path), 0o755); err != nil {
 		return false, err
 	}
+	// A worktree folder deleted by hand stays registered and blocks `add`;
+	// prune only drops entries whose directories are gone.
+	if _, err := g.run(ctx, req.Repo, "worktree", "prune"); err != nil {
+		return false, err
+	}
 	if _, err := g.run(ctx, req.Repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+req.Branch); err == nil {
 		_, err := g.run(ctx, req.Repo, "worktree", "add", req.Path, req.Branch)
 		return err == nil, err

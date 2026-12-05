@@ -8,7 +8,6 @@ import (
 
 	"github.com/JuanD0958/grimoire/internal/app/environments"
 	"github.com/JuanD0958/grimoire/internal/app/sessions"
-	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
@@ -77,6 +76,16 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.modal = modalNone
 		}
 		return m, nil
+	case modalPreflight:
+		return m.onPreflightKey(k)
+	case modalJiraForm:
+		return m.onJiraFormKey(msg)
+	case modalImport:
+		return m.onImportKey(k)
+	case modalRemoveJira:
+		return m.onRemoveKey(k)
+	case modalProjects:
+		return m.onProjectsKey(k)
 	case modalTerminate:
 		switch k {
 		case "y", "enter":
@@ -106,7 +115,16 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // ---------------------------------------------------------------- NAV
 
 func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.filtering {
+		return m.onFilterKey(msg)
+	}
 	k := msg.String()
+	if m.sidebarTab == 4 {
+		switch k {
+		case "r", "d", "t":
+			return m.onSettingsKey(k)
+		}
+	}
 	switch k {
 	case "q", "ctrl+c":
 		if m.opts.Sessions != nil && m.opts.Sessions.LiveCount() > 0 {
@@ -130,10 +148,24 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "1", "2", "3", "4", "5":
 		m.sidebarTab = int(k[0] - '1')
 		m.focus = focusSidebar
+		if m.sidebarTab == 4 {
+			return m, m.settingsCmd()
+		}
+	case "/":
+		if m.sidebarTab == 0 {
+			m.filtering = true
+			m.filter.SetValue(m.filterApplied)
+			m.filter.CursorEnd()
+			return m, m.filter.Focus()
+		}
+	case "R":
+		return m, m.ticketsCmd(true)
 	case "j", "down":
 		m.moveCursor(1)
+		return m, m.scheduleDetail()
 	case "k", "up":
 		m.moveCursor(-1)
+		return m, m.scheduleDetail()
 	case "enter":
 		return m, m.activate()
 	case "t":
@@ -190,8 +222,12 @@ func (m *Model) toggleFocus() {
 func (m *Model) moveCursor(d int) {
 	switch m.sidebarTab {
 	case 0:
-		n := len(m.tasks) + 1
+		n := len(m.ticketRows())
 		m.taskIdx = (m.taskIdx + d + n) % n
+	case 4:
+		if n := len(m.settingsRows()); n > 0 {
+			m.set.idx = (m.set.idx + d + n) % n
+		}
 	case 1:
 		if n := len(m.envLive()) + len(m.history); n > 0 {
 			m.sessIdx = (m.sessIdx + d + n) % n
@@ -206,12 +242,9 @@ func (m *Model) activate() tea.Cmd {
 	}
 	switch m.sidebarTab {
 	case 0:
-		if m.taskIdx == len(m.tasks) {
-			return m.openNewTask()
-		}
-		if m.taskIdx < len(m.tasks) {
-			return m.openCmd(m.tasks[m.taskIdx])
-		}
+		return m.activateTicketRow()
+	case 4:
+		return m.activateSettingsRow()
 	case 1:
 		live := m.envLive()
 		if m.sessIdx < len(live) {
@@ -236,21 +269,16 @@ func (m *Model) openView(v sessions.View) tea.Cmd {
 }
 
 func (m *Model) openNewTask() tea.Cmd {
-	if m.opts.Sessions == nil || !m.hasEnv {
+	if m.opts.Tasks == nil || !m.hasEnv {
 		return nil
 	}
 	m.modal = modalNewTask
 	m.newErr = ""
 	m.newFocus = 0
-	keys := make([]string, len(m.tasks))
-	for i, t := range m.tasks {
-		keys[i] = t.Key
-	}
-	m.newKey.SetValue(task.NextLocalKey(keys))
-	m.newKey.CursorEnd()
 	m.newTitle.SetValue("")
-	m.newTitle.Blur()
-	return m.newKey.Focus()
+	m.newDesc.SetValue("")
+	m.newDesc.Blur()
+	return m.newTitle.Focus()
 }
 
 func (m *Model) onNewTaskKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -261,19 +289,19 @@ func (m *Model) onNewTaskKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "tab", "shift+tab", "down", "up":
 		m.newFocus = 1 - m.newFocus
 		if m.newFocus == 0 {
-			m.newTitle.Blur()
-			return m, m.newKey.Focus()
+			m.newDesc.Blur()
+			return m, m.newTitle.Focus()
 		}
-		m.newKey.Blur()
-		return m, m.newTitle.Focus()
+		m.newTitle.Blur()
+		return m, m.newDesc.Focus()
 	case "enter":
-		key := strings.ToUpper(strings.TrimSpace(m.newKey.Value()))
-		if !task.ValidKey(key) {
-			m.newErr = task.ErrInvalidKey{Key: key}.Error()
+		title := strings.TrimSpace(m.newTitle.Value())
+		if title == "" {
+			m.newErr = "A title is required"
 			return m, nil
 		}
 		m.modal = modalNone
-		return m, m.createTaskCmd(key, strings.TrimSpace(m.newTitle.Value()))
+		return m, m.createManualCmd(title, strings.TrimSpace(m.newDesc.Value()))
 	}
 	return m.updateInputs(msg)
 }
