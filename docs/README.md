@@ -23,9 +23,13 @@ These docs and the ADRs are the source of truth.
 | 13 | [decisions/](decisions/) | Architecture Decision Records (ADRs) |
 | 14 | [roadmap/roadmap.md](roadmap/roadmap.md) | Milestones M0–M8 with acceptance criteria |
 | 15 | [open-questions.md](open-questions.md) | Unresolved items. Do not silently turn these into assumptions |
+| 16 | [research/workflow-comparison.md](research/workflow-comparison.md) | Grimoire workflows vs SkillFramework, Spec Framework and Claude Code workflow plugins |
+| 17 | [research/custom-skills.md](research/custom-skills.md) | Custom and third-party skills per workflow and session (researched, not scheduled) |
+| 18 | [backlog/improvements.md](backlog/improvements.md) | Improvement ideas from research, ranked by value (not scheduled) |
 
 ## Conventions
 
 - **ADRs** live in `decisions/NNNN-title.md`. Status is `Proposed`, `Accepted`, or `Superseded by NNNN`. Any change to a confirmed decision needs a new ADR.
 - **Milestones** live in `roadmap/`. Each has a goal, scope, out-of-scope list, tasks, and acceptance criteria. A milestone is done only when all of its acceptance criteria pass on a real macOS machine.
+- **Backlog** (`backlog/`) holds ranked, unscheduled ideas. Moving an item into the roadmap needs a milestone, plus an ADR if it changes a decision.
 - **Open questions** get an ID (`Q-NN`). When one is answered, record the answer, and if it is architectural, link the ADR that captures it.
