@@ -43,7 +43,7 @@ The unit of work Grimoire tracks: one Ticket inside one Environment.
 A git worktree plus a branch created for a Task.
 
 - Default path: `~/.grimoire/worktrees/<env-id>/<KEY>/`.
-- Default branch: `<branch_prefix><key-lower>-<slug>`, e.g. `feat/esm-123-add-retry-policy`. Configurable.
+- Default branch: `<branch_prefix><key-lower>-<slug>`, e.g. `feat/esm-123-add-retry-policy`. The prefix is configurable. When a task is created from a ticket, the user can override the whole name in the start dialog (`b`); the chosen name is stored in `task.yaml` and never changes afterwards. Manual `LOCAL-n` tasks always use the default name.
 - Grimoire creates it on task start and removes it only with explicit approval, offered after the task is marked done.
 
 ## Session

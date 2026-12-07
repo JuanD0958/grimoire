@@ -33,6 +33,10 @@ type Git interface {
 	InfoExcludePath(ctx context.Context, repo string) (string, error)
 	InfoExcludeHas(ctx context.Context, repo, pattern string) (bool, error)
 	AddInfoExclude(ctx context.Context, repo, pattern string) error
+	// ValidBranch reports why name isn't a usable branch name (nil when it is).
+	ValidBranch(ctx context.Context, repo, name string) error
+	// BranchExists reports whether a local branch called name exists.
+	BranchExists(ctx context.Context, repo, name string) (bool, error)
 }
 
 // RuntimeInfo is the result of detecting a coding runtime.

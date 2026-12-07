@@ -24,8 +24,9 @@ import (
 // Tasks is the subset of the tasks service the TUI uses.
 type Tasks interface {
 	List(ctx context.Context, env environment.Environment) ([]task.Task, error)
-	Preflight(ctx context.Context, env environment.Environment, key, issueType, title string) tasks.Preflight
-	StartFromTicket(ctx context.Context, env environment.Environment, t ticket.Ticket) (task.Task, error)
+	Preflight(ctx context.Context, env environment.Environment, req tasks.PreflightRequest) tasks.Preflight
+	CheckBranch(ctx context.Context, env environment.Environment, req tasks.PreflightRequest) tasks.Check
+	StartFromTicket(ctx context.Context, env environment.Environment, t ticket.Ticket, opts tasks.StartOptions) (task.Task, error)
 	CreateManual(ctx context.Context, env environment.Environment, title, description string) (task.Task, error)
 	Context(ctx context.Context, env environment.Environment, key string) (tasks.Context, error)
 	Changes(ctx context.Context, env environment.Environment, key string) (tasks.Changes, error)
@@ -119,6 +120,14 @@ type detailMsg struct {
 
 type detailTickMsg struct{ seq int }
 
+// branchCheckMsg is the result of validating an edited branch name. seq drops
+// results that arrive after the dialog moved on.
+type branchCheckMsg struct {
+	seq   int
+	name  string
+	check tasks.Check
+}
+
 type preflightMsg struct {
 	pf     tasks.Preflight
 	ticket ticket.Ticket
@@ -164,7 +173,7 @@ func (m *Model) preflightCmd(t ticket.Ticket) tea.Cmd {
 	svc, wf, ctx, env := m.opts.Tasks, m.opts.Workflows, m.ctx, m.env
 	m.busy = "Checking " + t.Key + "…"
 	return func() tea.Msg {
-		msg := preflightMsg{pf: svc.Preflight(ctx, env, t.Key, t.Type, t.Title), ticket: t}
+		msg := preflightMsg{pf: svc.Preflight(ctx, env, tasks.PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title}), ticket: t}
 		if wf != nil {
 			msg.choice = wf.Suggest(ctx, env, t.Key, t.Type)
 		}
@@ -183,9 +192,13 @@ func (m *Model) startCmd(t ticket.Ticket, resume bool) tea.Cmd {
 	if m.pfTicket.Key == t.Key && !m.pfChoice.Locked {
 		pick = m.pfChoice.Suggested
 	}
+	branch := ""
+	if m.pfTicket.Key == t.Key && m.pf.Existing == nil {
+		branch = m.pf.Branch // the service ignores it when it equals the default
+	}
 	m.busy = "Starting " + t.Key + "…"
 	return func() tea.Msg {
-		tk, err := tasksSvc.StartFromTicket(ctx, env, t)
+		tk, err := tasksSvc.StartFromTicket(ctx, env, t, tasks.StartOptions{Branch: branch})
 		if err != nil {
 			return openedMsg{err: err}
 		}
@@ -202,6 +215,15 @@ func (m *Model) startCmd(t ticket.Ticket, resume bool) tea.Cmd {
 			id, err = sess.StartNew(ctx, env, tk)
 		}
 		return openedMsg{id: id, err: err}
+	}
+}
+
+// branchCheckCmd validates name for the ticket in the dialog (I/O in a Cmd).
+func (m *Model) branchCheckCmd(name string) tea.Cmd {
+	svc, ctx, env, t, seq := m.opts.Tasks, m.ctx, m.env, m.pfTicket, m.pfSeq
+	return func() tea.Msg {
+		c := svc.CheckBranch(ctx, env, tasks.PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title, Branch: name})
+		return branchCheckMsg{seq: seq, name: name, check: c}
 	}
 }
 
@@ -249,6 +271,12 @@ func (m *Model) onDetailMsg(msg detailMsg) {
 func (m *Model) onPreflightMsg(msg preflightMsg) tea.Cmd {
 	m.busy = ""
 	m.pf, m.pfTicket, m.pfChoice = msg.pf, msg.ticket, msg.choice
+	m.pfSeq++
+	m.pfEditing, m.pfChecking = false, false
+	m.pfDefault, m.pfDefaultCheck = msg.pf.Branch, tasks.Check{}
+	if i := branchCheckIdx(msg.pf.Checks); i >= 0 {
+		m.pfDefaultCheck = msg.pf.Checks[i]
+	}
 	if msg.pf.LiveSession != "" {
 		m.attach(msg.pf.LiveSession)
 		m.mode = modeTERM
@@ -279,20 +307,70 @@ func (m *Model) activateTicketRow() tea.Cmd {
 	}
 }
 
-func (m *Model) onPreflightKey(k string) (tea.Model, tea.Cmd) {
-	switch k {
+func branchCheckIdx(cs []tasks.Check) int {
+	return slices.IndexFunc(cs, func(c tasks.Check) bool { return c.Name == "Branch" })
+}
+
+// canEditBranch: only a new task (with a valid project) has a branch to pick.
+func (m *Model) canEditBranch() bool {
+	return m.pf.Existing == nil && m.pf.Branch != "" && !m.pfChecking
+}
+
+func (m *Model) closePreflight() {
+	m.modal = modalNone
+	m.pfSeq++ // a pending branch check is now stale
+	m.pfEditing, m.pfChecking = false, false
+	m.pfBranch.Blur()
+}
+
+// revertBranch puts the default branch (and its check) back.
+func (m *Model) revertBranch() {
+	m.pf.Branch = m.pfDefault
+	m.setBranchCheck(m.pfDefaultCheck)
+}
+
+func (m *Model) setBranchCheck(c tasks.Check) {
+	if i := branchCheckIdx(m.pf.Checks); i >= 0 {
+		m.pf.Checks = slices.Clone(m.pf.Checks)
+		m.pf.Checks[i] = c
+		return
+	}
+	m.pf.Checks = append(slices.Clone(m.pf.Checks), c)
+}
+
+func (m *Model) onBranchCheckMsg(msg branchCheckMsg) {
+	if msg.seq != m.pfSeq || m.modal != modalPreflight {
+		return
+	}
+	m.pfChecking = false
+	m.pf.Branch = msg.name
+	m.setBranchCheck(msg.check) // only the Branch line; the workflow pick stays
+}
+
+func (m *Model) onPreflightKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.pfEditing {
+		return m.onBranchEditKey(msg)
+	}
+	switch msg.String() {
 	case "esc", "q":
-		m.modal = modalNone
+		m.closePreflight()
 	case "enter":
-		if !m.pf.OK() {
+		if !m.pf.OK() || m.pfChecking {
 			return m, nil
 		}
-		m.modal = modalNone
+		m.closePreflight()
 		return m, m.startCmd(m.pfTicket, true) // Open resumes the latest session if any
 	case "n":
-		if m.pf.OK() && m.pf.HasSessions {
-			m.modal = modalNone
+		if m.pf.OK() && !m.pfChecking && m.pf.HasSessions {
+			m.closePreflight()
 			return m, m.startCmd(m.pfTicket, false)
+		}
+	case "b":
+		if m.canEditBranch() {
+			m.pfEditing = true
+			m.pfBranch.SetValue(m.pf.Branch)
+			m.pfBranch.CursorEnd()
+			return m, m.pfBranch.Focus()
 		}
 	case "w":
 		c := &m.pfChoice
@@ -302,6 +380,30 @@ func (m *Model) onPreflightKey(k string) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// onBranchEditKey: while the field is focused every key belongs to it, except
+// esc (back to the default) and enter (validate).
+func (m *Model) onBranchEditKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.pfEditing = false
+		m.pfBranch.Blur()
+		m.revertBranch()
+		return m, nil
+	case "enter":
+		name := strings.TrimSpace(m.pfBranch.Value())
+		m.pfEditing = false
+		m.pfBranch.Blur()
+		if name == "" || name == m.pfDefault {
+			m.revertBranch()
+			return m, nil
+		}
+		m.pfSeq++
+		m.pfChecking = true
+		return m, m.branchCheckCmd(name)
+	}
+	return m.updateInputs(msg)
 }
 
 func (m *Model) onFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -529,14 +631,24 @@ func (m *Model) preflightView() string {
 		b.WriteString(line + "\n")
 	}
 	b.WriteString("\n")
+	editHint := ""
+	if m.canEditBranch() {
+		editHint = theme.KeyHint.Render("b") + theme.Dim.Render(" edit branch · ")
+	}
 	switch {
+	case m.pfEditing:
+		b.WriteString(m.pfBranch.View() + "\n\n")
+		b.WriteString(theme.KeyHint.Render("⏎") + theme.Dim.Render(" check name · ") +
+			theme.KeyHint.Render("esc") + theme.Dim.Render(" use the default"))
+	case m.pfChecking:
+		b.WriteString(theme.Dim.Render("Checking the branch name… · esc cancel"))
 	case !pf.OK():
-		b.WriteString(theme.Dim.Render("Fix the problems above · esc close"))
+		b.WriteString(editHint + theme.Dim.Render("Fix the problems above · esc close"))
 	case pf.HasSessions:
 		b.WriteString(theme.KeyHint.Render("⏎") + theme.Dim.Render(" resume last session · ") +
 			theme.KeyHint.Render("n") + theme.Dim.Render(" new session · esc cancel"))
 	default:
-		b.WriteString(theme.KeyHint.Render("⏎") + theme.Dim.Render(" create worktree + start session · esc cancel"))
+		b.WriteString(theme.KeyHint.Render("⏎") + theme.Dim.Render(" create worktree + start session · ") + editHint + theme.Dim.Render("esc cancel"))
 	}
 	return theme.Modal().Width(min(78, m.w-4)).Render(b.String())
 }

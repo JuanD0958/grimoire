@@ -3,6 +3,7 @@ package tui_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,6 +36,8 @@ type fakeSessions struct {
 	scroll     ports.ScrollState
 	pr         *ports.PullRequest
 	prErr      error
+	starts     []string      // "KEY=branch override" per StartFromTicket
+	gate       chan struct{} // when set, CheckBranch blocks until it is closed
 }
 
 func newFakeSessions() *fakeSessions {
@@ -187,23 +190,51 @@ func (f fakeTasks) List(context.Context, environment.Environment) ([]task.Task, 
 	defer f.s.mu.Unlock()
 	return append([]task.Task(nil), f.s.tasks...), nil
 }
-func (f fakeTasks) Preflight(_ context.Context, _ environment.Environment, key, _, _ string) tasks.Preflight {
-	return tasks.Preflight{Key: key, Checks: []tasks.Check{{Name: "Repository", OK: true, Detail: "/code/esm-api"}}}
-}
-func (f fakeTasks) StartFromTicket(_ context.Context, _ environment.Environment, t ticket.Ticket) (task.Task, error) {
+func (f fakeTasks) Preflight(_ context.Context, _ environment.Environment, req tasks.PreflightRequest) tasks.Preflight {
+	pf := tasks.Preflight{Key: req.Key, Checks: []tasks.Check{{Name: "Repository", OK: true, Detail: "/code/esm-api"}}}
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
+	for _, tk := range f.s.tasks {
+		if tk.Key == req.Key {
+			pf.Existing = &tk
+			return pf
+		}
+	}
+	pf.Branch = task.BranchName("feat/", req.Key, req.Title)
+	pf.Checks = append(pf.Checks, tasks.Check{Name: "Branch", OK: true, Detail: "new branch " + pf.Branch})
+	return pf
+}
+
+// CheckBranch rejects names containing "bad"; f.s.gate (when set) holds the
+// result back so tests can observe the pending state.
+func (f fakeTasks) CheckBranch(_ context.Context, _ environment.Environment, req tasks.PreflightRequest) tasks.Check {
+	if g := f.s.gate; g != nil {
+		<-g
+	}
+	if strings.Contains(req.Branch, "bad") {
+		return tasks.Check{Name: "Branch", Detail: req.Branch, Fix: "invalid branch name"}
+	}
+	return tasks.Check{Name: "Branch", OK: true, Detail: "new branch " + req.Branch}
+}
+func (f fakeTasks) StartFromTicket(_ context.Context, _ environment.Environment, t ticket.Ticket, opts tasks.StartOptions) (task.Task, error) {
+	f.s.mu.Lock()
+	defer f.s.mu.Unlock()
+	f.s.starts = append(f.s.starts, t.Key+"="+opts.Branch)
 	for _, tk := range f.s.tasks {
 		if tk.Key == t.Key {
 			return tk, nil
 		}
 	}
-	tk := task.Task{Key: t.Key, Title: t.Title, Worktree: task.Worktree{Branch: task.BranchName("feat/", t.Key, t.Title)}}
+	branch := task.BranchName("feat/", t.Key, t.Title)
+	if opts.Branch != "" {
+		branch = opts.Branch
+	}
+	tk := task.Task{Key: t.Key, Title: t.Title, Worktree: task.Worktree{Branch: branch}}
 	f.s.tasks = append(f.s.tasks, tk)
 	return tk, nil
 }
 func (f fakeTasks) CreateManual(ctx context.Context, env environment.Environment, title, desc string) (task.Task, error) {
-	return f.StartFromTicket(ctx, env, ticket.Ticket{Key: "LOCAL-9", Title: title})
+	return f.StartFromTicket(ctx, env, ticket.Ticket{Key: "LOCAL-9", Title: title}, tasks.StartOptions{})
 }
 func (f fakeTasks) get(key string) task.Task {
 	f.s.mu.Lock()

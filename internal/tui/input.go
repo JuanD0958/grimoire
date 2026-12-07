@@ -82,7 +82,7 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case modalPreflight:
-		return m.onPreflightKey(k)
+		return m.onPreflightKey(msg)
 	case modalJiraForm:
 		return m.onJiraFormKey(msg)
 	case modalImport:
