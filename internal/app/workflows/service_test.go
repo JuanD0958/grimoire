@@ -44,7 +44,7 @@ func setup(t *testing.T) (*workflows.Service, *fsstore.Home, environment.Environ
 	plan, _ := envs.PlanRegister(ctx, repo)
 	env, _ := envs.Register(ctx, plan, false)
 	ts := tasks.New(tasks.Deps{Git: g, Worktrees: g, Projects: home, Tasks: home, Sessions: home, Runtime: rt{}}, filepath.Join(base, "wt"))
-	if _, err := ts.StartFromTicket(ctx, env, ticket.Ticket{Key: "ESM-1", Title: "t", Type: "Story"}); err != nil {
+	if _, err := ts.StartFromTicket(ctx, env, ticket.Ticket{Key: "ESM-1", Title: "t", Type: "Story"}, tasks.StartOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
@@ -179,7 +179,7 @@ func TestWorkflowByTypeSuggestSelect(t *testing.T) {
 	ts := tasks.New(tasks.Deps{Git: git.New(), Worktrees: git.New(), Projects: home, Tasks: home, Sessions: home, Runtime: rt{}}, filepath.Join(filepath.Dir(repo), "wt"))
 	proj.WorkflowsByType = nil
 	_ = home.SaveProject(repo, proj)
-	if _, err := ts.StartFromTicket(ctx, env, ticket.Ticket{Key: "ESM-2", Title: "crash", Type: "Bug"}); err != nil {
+	if _, err := ts.StartFromTicket(ctx, env, ticket.Ticket{Key: "ESM-2", Title: "crash", Type: "Bug"}, tasks.StartOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	v, _ := svc.ForTask(ctx, env, "ESM-2")

@@ -173,6 +173,14 @@ Verified with real Claude Code (Haiku), scratch repo with a planted discount bug
 - Fixes from the run: the checkpoint protocol now forbids starting the next stage on its own (Haiku moved from context into root cause after an answer); the RCA "hypotheses" checkpoint is mandatory; the Plan tab warns when approving with open evidence requests.
 - [ ] Ticket enrichment against real Jira/Linear APIs (comments, links, remote links): tested with fakes only.
 
+## Editable branch name (between M7 and M8)
+
+> **Status: Implemented on `task/editable-branch-name`, 2026-12-07.** Backlog-style addition, no ADR needed.
+
+- In the start dialog for a new task, `b` edits the branch name (pre-filled with the default from `branch_prefix`, key and title). `Enter` validates it (format and existence); `Esc` returns to the default.
+- Existing tasks keep their stored branch. Manual `LOCAL-n` tasks keep the default name (out of scope).
+- Out of scope, tracked in [Q-19](../open-questions.md): a `branch_prompt` setting, tracker-suggested names, renaming existing tasks' branches.
+
 ## M8 — Memory, cross-repo research, polish
 
 - Memory editor/viewer (opens `$EDITOR`), global knowledge, `research_sources` with read-only framing.

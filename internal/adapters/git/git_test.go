@@ -118,3 +118,51 @@ func TestEnsureWorktree(t *testing.T) {
 		t.Error("plain dir accepted")
 	}
 }
+
+func TestValidBranchAndExists(t *testing.T) {
+	ctx := context.Background()
+	g := New()
+	repo, _ := newRepo(t)
+	if _, err := g.run(ctx, repo, "checkout", "-q", "-b", "other"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.run(ctx, repo, "checkout", "-q", "main"); err != nil { // @{-1} now resolves to "other"
+		t.Fatal(err)
+	}
+	for _, n := range []string{"feat/x", "my-branch", "日本語"} {
+		if err := g.ValidBranch(ctx, repo, n); err != nil {
+			t.Errorf("%q rejected: %v", n, err)
+		}
+	}
+	for _, n := range []string{"", "@{-1}", "-x", "a b", "a..b", "x.lock", "HEAD", "@"} {
+		if err := g.ValidBranch(ctx, repo, n); err == nil {
+			t.Errorf("%q accepted", n)
+		}
+	}
+	if ok, err := g.BranchExists(ctx, repo, "task/t-1"); err != nil || !ok {
+		t.Errorf("task/t-1: %v %v", ok, err)
+	}
+	if ok, err := g.BranchExists(ctx, repo, "nope"); err != nil || ok {
+		t.Errorf("nope: %v %v", ok, err)
+	}
+	if _, err := g.BranchExists(ctx, repo, "@{-1}"); err == nil {
+		t.Error("@{-1} accepted by BranchExists")
+	}
+}
+
+func TestEnsureWorktreeCustomBranch(t *testing.T) {
+	ctx := context.Background()
+	g := New()
+	repo, _ := newRepo(t)
+	path := filepath.Join(filepath.Dir(repo), "wts", "env", "ESM-5")
+	created, err := g.EnsureWorktree(ctx, ports.WorktreeRequest{Repo: repo, Path: path, Branch: "my/custom-name", Base: "main"})
+	if err != nil || !created {
+		t.Fatalf("%v %v", created, err)
+	}
+	if b, _ := g.CurrentBranch(ctx, path); b != "my/custom-name" {
+		t.Errorf("branch %q", b)
+	}
+	if ok, _ := g.BranchExists(ctx, repo, "my/custom-name"); !ok {
+		t.Error("branch not found")
+	}
+}

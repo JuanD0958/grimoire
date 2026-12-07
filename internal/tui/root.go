@@ -211,26 +211,32 @@ type Model struct {
 	lastFrameAt time.Time
 
 	// tickets (M3)
-	tick          tickets.List
-	tickLoaded    bool
-	tickLoading   bool
-	filter        textinput.Model
-	filtering     bool
-	filterApplied string
-	details       map[string]ticket.Ticket
-	detailErr     map[string]string
-	detailSeq     int
-	pf            tasks.Preflight
-	pfChoice      workflows.Choice
-	pfTicket      ticket.Ticket
-	set           settingsState
-	plan          planState
-	wft           wfTabState
-	ws            wsState
-	waiting       map[string][]workflow.EvidenceRequest // open evidence requests by task
-	waitingSeeded bool
-	plug          pluginState
-	fin           finishState
+	tick           tickets.List
+	tickLoaded     bool
+	tickLoading    bool
+	filter         textinput.Model
+	filtering      bool
+	filterApplied  string
+	details        map[string]ticket.Ticket
+	detailErr      map[string]string
+	detailSeq      int
+	pf             tasks.Preflight
+	pfChoice       workflows.Choice
+	pfTicket       ticket.Ticket
+	pfBranch       textinput.Model // branch-name editor in the start dialog
+	pfEditing      bool            // the editor has focus
+	pfChecking     bool            // a branch check is in flight
+	pfSeq          int             // drops stale branchCheckMsgs
+	pfDefault      string          // default branch of the new task
+	pfDefaultCheck tasks.Check     // its "Branch" check, restored by esc
+	set            settingsState
+	plan           planState
+	wft            wfTabState
+	ws             wsState
+	waiting        map[string][]workflow.EvidenceRequest // open evidence requests by task
+	waitingSeeded  bool
+	plug           pluginState
+	fin            finishState
 
 	notice     string
 	noticeErr  bool
@@ -257,6 +263,9 @@ func New(opts Options) *Model {
 	m.newDesc = textinput.New()
 	m.newDesc.Prompt = "Description › "
 	m.newDesc.CharLimit = 2000
+	m.pfBranch = textinput.New()
+	m.pfBranch.Prompt = "Branch › "
+	m.pfBranch.CharLimit = 200
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
 	m.filter.Placeholder = "filter tickets"
@@ -469,6 +478,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case preflightMsg:
 		return m, m.onPreflightMsg(msg)
 
+	case branchCheckMsg:
+		m.onBranchCheckMsg(msg)
+		return m, nil
+
 	case settingsMsg:
 		m.onSettingsMsg(msg)
 		return m, nil
@@ -511,6 +524,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) updateInputs(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch {
+	case m.modal == modalPreflight && m.pfEditing:
+		m.pfBranch, cmd = m.pfBranch.Update(msg)
 	case m.modal == modalNewTask && m.newFocus == 0:
 		m.newTitle, cmd = m.newTitle.Update(msg)
 	case m.modal == modalNewTask:

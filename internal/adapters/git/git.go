@@ -182,6 +182,29 @@ func (g *CLI) AddInfoExclude(ctx context.Context, repo, pattern string) error {
 	return err
 }
 
+// ValidBranch runs `git check-ref-format --branch`. That command expands
+// shorthands such as @{-1} to the previous branch's name, so the name only
+// counts as valid when git echoes it back unchanged.
+func (g *CLI) ValidBranch(ctx context.Context, repo, name string) error {
+	if name == "" || name == "@" || name == "HEAD" || strings.HasPrefix(name, "-") {
+		return fmt.Errorf("invalid branch name %q", name)
+	}
+	out, err := g.run(ctx, repo, "check-ref-format", "--branch", name)
+	if err != nil || out != name {
+		return fmt.Errorf("invalid branch name %q", name)
+	}
+	return nil
+}
+
+// BranchExists reports whether refs/heads/<name> exists.
+func (g *CLI) BranchExists(ctx context.Context, repo, name string) (bool, error) {
+	if err := g.ValidBranch(ctx, repo, name); err != nil {
+		return false, err
+	}
+	_, err := g.run(ctx, repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+name)
+	return err == nil, nil
+}
+
 // EnsureWorktree implements ports.Worktrees:
 //   - an existing directory that is a worktree of repo is reused;
 //   - an existing branch is checked out into a new worktree;

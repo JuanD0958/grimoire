@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
@@ -65,6 +66,21 @@ type Preflight struct {
 	Existing    *task.Task // the task already exists
 	HasSessions bool       // it has previous sessions (resume possible)
 	LiveSession string     // a live session id, if any
+	// Branch is the effective branch of a new task (the requested override, else
+	// the default). Empty when the task exists or project.yaml is invalid.
+	Branch string
+}
+
+// PreflightRequest identifies the ticket to check. Branch is an optional
+// override of the default branch name (new tasks only).
+type PreflightRequest struct {
+	Key, IssueType, Title, Branch string
+}
+
+// StartOptions tune StartFromTicket. Branch overrides the default branch name
+// of a NEW task; an existing task keeps its stored branch.
+type StartOptions struct {
+	Branch string
 }
 
 // OK reports whether every check passed.
@@ -78,7 +94,8 @@ func (p Preflight) OK() bool {
 }
 
 // Preflight checks that work on key can start in env.
-func (s *Service) Preflight(ctx context.Context, env environment.Environment, key, issueType, title string) Preflight {
+func (s *Service) Preflight(ctx context.Context, env environment.Environment, req PreflightRequest) Preflight {
+	key := req.Key
 	pf := Preflight{Key: key}
 	add := func(c Check) { pf.Checks = append(pf.Checks, c) }
 
@@ -120,8 +137,11 @@ func (s *Service) Preflight(ctx context.Context, env environment.Environment, ke
 			pf.HasSessions = true
 		}
 	} else if projErr == nil {
-		branch := task.BranchName(prefixFor(proj, issueType), key, title)
-		add(Check{Name: "Worktree", OK: true, Detail: "new branch " + branch})
+		c, branch := s.checkBranch(ctx, env, proj, req)
+		add(c)
+		if c.OK {
+			pf.Branch = branch
+		}
 	}
 	if s.d.Live != nil {
 		if id, ok := s.d.Live.LiveFor(env.ID, key); ok {
@@ -132,6 +152,59 @@ func (s *Service) Preflight(ctx context.Context, env environment.Environment, ke
 		}
 	}
 	return pf
+}
+
+// CheckBranch validates the branch name req.Branch (empty = the default) for a
+// new task of the given ticket. The TUI calls it after the user edits the name.
+func (s *Service) CheckBranch(ctx context.Context, env environment.Environment, req PreflightRequest) Check {
+	proj, err := s.d.Projects.LoadProject(env.Path)
+	if err != nil {
+		return Check{Name: "Branch", Detail: "project.yaml invalid", Fix: err.Error()}
+	}
+	c, _ := s.checkBranch(ctx, env, proj, req)
+	return c
+}
+
+// defaultBranch is the branch a new task gets when the user doesn't override it.
+func defaultBranch(proj environment.ProjectConfig, req PreflightRequest) string {
+	return task.BranchName(prefixFor(proj, req.IssueType), req.Key, req.Title)
+}
+
+// checkBranch returns the "Branch" check and the effective branch name.
+//
+// An existing default-named branch is reused (today's behaviour). An override
+// must be a valid name that doesn't exist yet: EnsureWorktree would silently
+// check out an existing branch and Finish force-deletes the task's branch, so
+// adopting a foreign branch by typo is dangerous.
+//
+// Nested names (`feat` vs `feat/x`) are not detected here; git refuses them in
+// `worktree add`, which runs before CreateTask, so no half-made task is left.
+func (s *Service) checkBranch(ctx context.Context, env environment.Environment, proj environment.ProjectConfig, req PreflightRequest) (Check, string) {
+	def := defaultBranch(proj, req)
+	name := strings.TrimSpace(req.Branch)
+	if name == "" {
+		name = def
+	}
+	fail := func(detail, fix string) (Check, string) {
+		return Check{Name: "Branch", Detail: detail, Fix: fix}, name
+	}
+	if err := task.ValidBranchName(name); err != nil {
+		return fail(name, err.Error())
+	}
+	if err := s.d.Git.ValidBranch(ctx, env.Path, name); err != nil {
+		return fail(name, err.Error())
+	}
+	exists, err := s.d.Git.BranchExists(ctx, env.Path, name)
+	if err != nil {
+		return fail(name, "Can't check the branch: "+err.Error())
+	}
+	switch {
+	case exists && name != def:
+		return fail(name, "Branch "+name+" already exists; pick another name")
+	case exists:
+		return Check{Name: "Branch", OK: true, Detail: "existing branch " + name}, name
+	}
+	return Check{Name: "Branch", OK: true, Detail: "new branch " + name}, name
 }
 
 func prefixFor(p environment.ProjectConfig, issueType string) string {
@@ -148,7 +221,11 @@ func prefixFor(p environment.ProjectConfig, issueType string) string {
 // StartFromTicket returns the task for t, creating it (task.yaml, ticket.md,
 // worktree + branch named from the issue type) if it doesn't exist yet. An
 // existing task gets its worktree recreated if it was removed.
-func (s *Service) StartFromTicket(ctx context.Context, env environment.Environment, t ticket.Ticket) (task.Task, error) {
+//
+// opts.Branch overrides the default branch of a new task (trimmed; empty or
+// equal to the default means no override). It is re-validated here because a
+// branch may have appeared since the preflight.
+func (s *Service) StartFromTicket(ctx context.Context, env environment.Environment, t ticket.Ticket, opts StartOptions) (task.Task, error) {
 	if !task.ValidKey(t.Key) {
 		return task.Task{}, task.ErrInvalidKey{Key: t.Key}
 	}
@@ -166,6 +243,14 @@ func (s *Service) StartFromTicket(ctx context.Context, env environment.Environme
 	if t.Source != ticket.SourceManual && proj.Tickets.Source != "" {
 		source = proj.Tickets.Source
 	}
+	branch := defaultBranch(proj, PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title})
+	if o := strings.TrimSpace(opts.Branch); o != "" && o != branch {
+		req := PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title, Branch: o}
+		if c, _ := s.checkBranch(ctx, env, proj, req); !c.OK {
+			return task.Task{}, fmt.Errorf("branch %s: %s", c.Detail, c.Fix)
+		}
+		branch = o
+	}
 	nt := task.Task{
 		Version:   task.Version,
 		Key:       t.Key,
@@ -176,7 +261,7 @@ func (s *Service) StartFromTicket(ctx context.Context, env environment.Environme
 		CreatedAt: s.d.Now().UTC().Truncate(time.Second),
 		Worktree: task.Worktree{
 			Path:   filepath.Join(s.worktreeRoot, env.ID, t.Key),
-			Branch: task.BranchName(prefixFor(proj, t.Type), t.Key, t.Title),
+			Branch: branch,
 			Base:   proj.Worktrees.Base,
 		},
 	}
@@ -233,7 +318,7 @@ func (s *Service) CreateManual(ctx context.Context, env environment.Environment,
 	}
 	return s.StartFromTicket(ctx, env, ticket.Ticket{
 		Key: key, Title: title, Description: description, Source: ticket.SourceManual, Type: "Task",
-	})
+	}, StartOptions{}) // manual tasks always use the default branch name
 }
 
 // List returns the environment's tasks, newest first.

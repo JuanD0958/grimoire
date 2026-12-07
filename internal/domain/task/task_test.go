@@ -37,3 +37,19 @@ func TestNextLocalKey(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestValidBranchName(t *testing.T) {
+	for _, n := range []string{"feat/esm-1-x", "my-branch", "a", "release/1.2.3", "feat/日本語", "x@y", "a.b/c-d", "feat_1"} {
+		if err := ValidBranchName(n); err != nil {
+			t.Errorf("%q rejected: %v", n, err)
+		}
+	}
+	for _, n := range []string{
+		"", "   ", "has space", "tab\there", "a..b", "-lead", "/lead", "trail/", "trail.", "x.lock", "a//b",
+		"@{-1}", "a@{b", "@", "HEAD", "a~1", "a^", "a:b", "a?", "a*", "a[0]", `a\b`, "feat/.hidden", ".x", "a/b.lock/c", "ctl\x01",
+	} {
+		if err := ValidBranchName(n); err == nil {
+			t.Errorf("%q accepted", n)
+		}
+	}
+}
