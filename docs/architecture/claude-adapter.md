@@ -18,11 +18,13 @@ claude \
   --plugin-dir ~/.grimoire/runtime/claude/<env>/grimoire    # generated skills plugin → /grimoire:*
   --settings ~/.grimoire/runtime/sessions/<id>/settings.json # hooks only (merged on top of user/project settings)
   --add-dir <repo>/.grimoire/tasks/<KEY>                    # allow reading/writing task artifacts
+  --add-dir <repo>/.grimoire/specs                          # living specs (ADR-0015); only for workflows with an archive stage; created if missing
   --append-system-prompt-file …/system-prompt.md           # task context (short); avoids argv quoting/length issues
   [settings.runtime.claude.extra_args...]
 ```
 
 - **cwd** = the task's worktree.
+- **Living specs:** the task context also names the specs folder and its `index.md`, and, if `project.yaml` has a valid `specs.external_dir` inside the worktree, that folder (otherwise the reason it is ignored). The external folder needs no extra `--add-dir` because it is inside the worktree.
 - **Environment:** inherited, minus the *parent* Claude Code session's variables (`CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SSE_PORT`). They're present when Grimoire is launched from a Claude Code terminal; passing them on turns off transcript saving (which breaks `--resume`) and leaks a token. User config such as `CLAUDE_CONFIG_DIR` is kept. Grimoire adds `TERM`, `COLORTERM`, and `GRIMOIRE_SESSION_ID/TASK_DIR/ENV_ID/HOME`.
 - **Resume:** `claude --resume <uuid>` plus the same `--plugin-dir`, `--settings`, `--add-dir`, and `--append-system-prompt-file`.
 - For cross-repo research, each `research_sources` environment's **main checkout** is added as an extra `--add-dir`, and the generated instructions tell Claude to treat those directories as read-only ([Q-09](../open-questions.md) covers enforcement).

@@ -1,5 +1,14 @@
 package environment
 
+import (
+	"errors"
+	"fmt"
+	"path"
+	"path/filepath"
+	"strings"
+	"unicode"
+)
+
 // ProjectVersion is the current schema version of <repo>/.grimoire/project.yaml.
 const ProjectVersion = 1
 
@@ -17,6 +26,15 @@ type ProjectConfig struct {
 	Worktrees       WorktreesConfig   `yaml:"worktrees"`
 	Setup           []string          `yaml:"setup"`
 	ResearchSources []string          `yaml:"research_sources"`
+	// Specs configures living specs (ADR-0015). Zero value = private specs only.
+	Specs SpecsConfig `yaml:"specs,omitempty"`
+}
+
+// SpecsConfig is the optional living-specs section of project.yaml.
+type SpecsConfig struct {
+	// ExternalDir is a committed folder in the repo (relative to the repo
+	// root, e.g. docs/specs) offered as a second archive target.
+	ExternalDir string `yaml:"external_dir,omitempty"`
 }
 
 // TicketsConfig binds tracker projects to this environment.
@@ -103,4 +121,31 @@ func (p ProjectConfig) WorkflowFor(kind string) string {
 		return p.DefaultWorkflow
 	}
 	return "software-development"
+}
+
+// ValidateExternalSpecsDir checks a specs.external_dir value: a non-empty,
+// clean, relative path that stays inside the repo. It does not touch the
+// filesystem.
+func ValidateExternalSpecsDir(dir string) error {
+	switch {
+	case strings.TrimSpace(dir) == "":
+		return errors.New("is empty")
+	case strings.ContainsFunc(dir, unicode.IsControl):
+		// The path is written into the session's task context, where a line
+		// break would change the meaning of the text around it.
+		return errors.New("must not contain control characters")
+	case path.IsAbs(dir) || filepath.IsAbs(dir) || strings.HasPrefix(dir, "~"):
+		return errors.New("must be relative to the repo root")
+	}
+	clean := path.Clean(filepath.ToSlash(dir))
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return errors.New("must stay inside the repo")
+	}
+	// A hidden first folder (.git, .grimoire, a tool's config folder, …) is
+	// never a place for specs. This also covers .GRIMOIRE, which the default
+	// macOS file system treats as the private folder itself.
+	if first, _, _ := strings.Cut(clean, "/"); strings.HasPrefix(first, ".") {
+		return fmt.Errorf("must not be inside the hidden folder %s", first)
+	}
+	return nil
 }

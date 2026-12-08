@@ -19,6 +19,7 @@ M0 Spikes ─▶ M1 Foundation ─▶ M2 Embedded sessions ─▶ M3 Jira & task
 | 6 | Linear & GitHub | below | Linear tickets; PR status + review comments → feedback stage |
 | 7 | Plugin Intelligence | below | Analyze repo → recommendations → inspect → approved install |
 | 8 | Memory, cross-repo, polish | below | Memory editing, research sources, help, packaging (Homebrew) |
+| 9 | Living specs | below | A finished task's requirements are merged into `.grimoire/specs/`; the next task reads them |
 
 ---
 
@@ -186,3 +187,22 @@ Verified with real Claude Code (Haiku), scratch repo with a planted discount bug
 - Memory editor/viewer (opens `$EDITOR`), global knowledge, `research_sources` with read-only framing.
 - Packaging: GoReleaser, Homebrew tap, `grimoire --version`.
 - Scrollback/copy mode for the terminal pane (if not done in M2).
+
+## M9 — Living specs
+
+> **Status: Implemented on `task/local-5-living-specs`, 2026-12-07** (verified, including real-model runs of the context, spec and archive stages). [ADR-0015](../decisions/0015-living-specs.md); backlog #1.
+
+**Goal:** a task's approved requirements stop evaporating. They are merged into per-capability specs that later tasks read.
+
+- `archive` stage (optional, after `review`), delta-aware `context` and `spec` stages, `specs/index.md`, provenance and change log, concurrent-change warning.
+- `specs.external_dir` in `project.yaml` as an opt-in second target.
+- Sessions of workflows with an `archive` stage get the private `specs/` folder as an extra directory and in the task context; other workflows get nothing.
+- Non-blocking nudge in the Plan tab and the finish dialog when archive is pending or skipped.
+- `software-development` workflow_version 2.1.0 (press `U`, then `A` on tasks).
+
+**Acceptance** (full list in the task's `spec.md`, scenarios R1.S1–R14.S4):
+1. [x] The built-in has an optional `archive` stage with the hook gate on spec approval; other built-ins are unchanged. *(`TestArchiveStageInBuiltin`)*
+2. [x] Sessions of workflows with an `archive` stage launch with the specs folder as an extra directory, on new and resumed sessions, and the folder is created if missing; other workflows get none. *(`TestLaunchOffersLivingSpecs`, `TestLaunchWithoutArchiveStageOffersNoSpecs`, `TestLaunchAddsSpecsDirAndPromptLines`, `TestSpecsAccess*`)*
+3. [x] The reminder appears and never blocks finishing. *(`internal/tui/archive_nudge_test.go`)*
+4. [x] A task on 2.0.0 keeps its stage states after `U` and `A`; `archive` starts pending. *(`TestAdoptingArchiveStageKeepsStates`)*
+5. [x] With a real model (Sonnet, headless), `/grimoire:archive` proposes before writing, stops on an unknown name, warns on concurrent changes, stops when a file changes during the checkpoint, reports partial writes, and is idempotent. Not yet run through the TUI: [e2e-script.md § 9](e2e-script.md).

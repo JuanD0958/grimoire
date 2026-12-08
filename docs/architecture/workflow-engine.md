@@ -17,6 +17,9 @@ Three tracks, plus the manual `ticket-triage` workflow ([ADR-0013](../decisions/
 | 5 | `verification` | `/grimoire:verify` | implementation | `verification.md` (every scenario pass/fail) | — |
 | 6 | `review` | `/grimoire:review` | implementation | `review.md` | — |
 | 7 | `feedback` | `/grimoire:address-feedback` | review | `feedback.md` | — (optional) |
+| 8 | `archive` | `/grimoire:archive` | spec **approved**, review done | `archive.md` + `.grimoire/specs/` ([ADR-0015](../decisions/0015-living-specs.md)) | — (optional; the in-stage checkpoint "merge" guards the writes) |
+
+`context` lists the affected capabilities from `.grimoire/specs/index.md`, `spec` reads only those and writes each requirement with `Capability`, `Delta` and `Was`, and `archive` merges them after approval. When the spec is approved but `archive` is pending or skipped, `workflow.ArchiveNudge` returns a reminder that the Plan tab (after review) and the finish dialog show; it never blocks. The rule looks for the stage ids `archive`, `spec` and `review`, so a repo override that renames or removes them loses the reminder.
 
 **`bug-fix`: Bug Fix (root cause first)**: `context` → `rca` (`/grimoire:root-cause`: reproduction, hypothesis table H1… open/ruled out/confirmed, evidence, mechanism, blast radius, regression test design; **approval** only once confirmed by evidence) → `planning` (needs rca approved; fix + regression test + data repair; **approval**) → `implementation` (`/grimoire:fix`, test first: the regression test must fail before the fix) → `verification` → `review`.
 

@@ -157,3 +157,39 @@ func TestLaunchAddsPluginDir(t *testing.T) {
 		t.Errorf("system prompt:\n%s", sp)
 	}
 }
+
+func TestLaunchAddsSpecsDirAndPromptLines(t *testing.T) {
+	dir := t.TempDir()
+	r := &Runtime{Binary: "/bin/sh"}
+	req := ports.LaunchRequest{SessionID: "6f1c4b2a-1234-4abc-8def-0123456789ab", EnvID: "api", RuntimeDir: dir, Worktree: dir, TaskDir: "/r/.grimoire/tasks/K-1",
+		HookCommand: []string{"/g", "hook"}, Specs: ports.SpecsAccess{Dir: "/r/.grimoire/specs", ExternalDir: "/w/docs/specs"}}
+	for _, resume := range []bool{false, true} {
+		req.Resume = resume
+		spec, err := r.Launch(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		argv := strings.Join(spec.Argv, " ")
+		if !strings.Contains(argv, "--add-dir /r/.grimoire/tasks/K-1 --add-dir /r/.grimoire/specs") {
+			t.Errorf("resume=%v argv %s", resume, argv)
+		}
+		sp, _ := os.ReadFile(filepath.Join(dir, "system-prompt.md"))
+		for _, want := range []string{"Living specs", "/r/.grimoire/specs/index.md", "External spec folder", "/w/docs/specs/"} {
+			if !strings.Contains(string(sp), want) {
+				t.Errorf("resume=%v prompt missing %q:\n%s", resume, want, sp)
+			}
+		}
+	}
+	// Notice instead of an external folder; no specs at all adds nothing.
+	p := SystemPrompt(ports.LaunchRequest{Specs: ports.SpecsAccess{Dir: "/s", Notice: "bad"}})
+	if !strings.Contains(p, "not available (bad)") {
+		t.Errorf("notice missing: %s", p)
+	}
+	spec, _ := r.Launch(t.Context(), ports.LaunchRequest{SessionID: "6f1c4b2a-1234-4abc-8def-0123456789ab", RuntimeDir: dir, Worktree: dir, TaskDir: "/t", HookCommand: []string{"/g", "hook"}})
+	if strings.Count(strings.Join(spec.Argv, " "), "--add-dir") != 1 {
+		t.Errorf("argv %v", spec.Argv)
+	}
+	if strings.Contains(SystemPrompt(ports.LaunchRequest{}), "Living specs") {
+		t.Error("prompt mentions specs without access")
+	}
+}

@@ -1,6 +1,6 @@
 # Improvement backlog
 
-- **Updated:** 2026-12-06
+- **Updated:** 2026-12-07
 - **What this is:** improvement ideas that came out of research, ranked from most to least valuable. **Nothing here is scheduled.** To schedule an item, write an ADR if it changes a decision, add a roadmap milestone, and then update the item's status here.
 - **Sources:** [workflow-comparison.md](../research/workflow-comparison.md) (gaps G1–G8), [custom-skills.md](../research/custom-skills.md) (steps 1–4, open points S-1–S-4)
 
@@ -12,7 +12,7 @@ The main ranking is **value**: how much better a typical Grimoire user's day get
 
 | # | Idea | Value | Effort | Source | Needs first | Status |
 |---|---|---|---|---|---|---|
-| 1 | **Living specs.** An optional `archive` step merges a task's approved requirements into `.grimoire/specs/<capability>.md` using delta semantics (ADDED/MODIFIED/REMOVED). The `context` and `spec` stages read those specs. In repos that already have a Spec Framework folder, writing there is opt-in. | High | M–L | G1 | ADR (changes the "artifacts are per task" model) | Idea |
+| 1 | **Living specs.** An optional `archive` step merges a task's approved requirements into `.grimoire/specs/<capability>.md` using delta semantics (ADDED/MODIFIED/REMOVED). The `context` and `spec` stages read those specs. In repos that already have a Spec Framework folder, writing there is opt-in. | High | M–L | G1 | ADR-0015 (accepted 2026-12-07) | Scheduled (M9) |
 | 2 | **Per-task subagent execution in `implementation`.** Big plans run each task in a fresh subagent with a short spec and quality check, tick `plan.md` after each task, and keep the deviation checkpoint mandatory. Configured with `execution: inline \| per-task-subagent`. | High (big tickets) | M | G2 | — | Idea |
 | 3 | **Workflows bundle their own skills.** Add `<workflow>/skills/` plus `skills.preload` in `workflow.yaml`, delivered through the existing generated plugin as `/grimoire:<name>` and checked for name collisions. | Medium–High | S–M | custom-skills step 1 | Spike S-1 (namespace); passing the test of value in custom-skills.md | Idea |
 | 4 | **Lint artifacts before approval.** A pure-Go check: every requirement has WHEN/THEN scenarios and stable IDs, and every plan task has `verifies:` IDs that together cover all scenarios. Runs when the user presses `a` and blocks approval if it finds errors. | Medium | S | G3 | — | Idea |
@@ -25,6 +25,13 @@ The main ranking is **value**: how much better a typical Grimoire user's day get
 | 11 | **Export spec and plan summaries to the PR description** so reviewers see them, without committing `.grimoire/`. | Low–Medium | S | G8 | Answer Q-14 | Idea |
 | 12 | **Git-sourced skills pinned to a commit**, installed by Grimoire. Build only if people ask for it. | Low | M | custom-skills step 4 | #8, #9 | Idea |
 | 13 | **Support coding agents other than Claude Code** through the existing session-runtime adapter. | Low (for now) | L | G7 | A real demand signal | Idea |
+| 14 | **Per-stage model selection.** An optional `model:` on a stage in `stage.yaml` (with a workflow-level default), so cheap stages use a cheaper model and the merge or review stages use a stronger one. Today the only control is the global `runtime.claude.extra_args`. | Medium | S–M | LOCAL-5 context | Check how the runtime adapter can set a model per stage or session | Idea |
+| 15 | **Verify against living specs.** `verification` also checks that the unchanged requirements of the touched capabilities still hold, not only the task's own scenarios. | Medium | S | LOCAL-5 context (idea D) | #1 | Idea |
+| 16 | **Lint for living specs.** A pure-Go check: unique requirement names, every requirement has WHEN/THEN scenarios, index matches the files, and a delta check that rejects a merge naming an unknown requirement. Could make cheaper models safe for the archive merge. Likely folded into #4. | Medium | S | LOCAL-5 context (idea I) | #1, #4 | Idea |
+| 17 | **Archive drift check.** Before merging, compare each touched capability spec with the code it cites and flag requirements that no longer match. | Medium | M | LOCAL-5 context (idea E) | #1; a spike on how to cite code stably | Idea |
+| 18 | **Seed living specs from existing code.** An optional one-time action that drafts capability specs and the index from the repo, so early tasks don't meet an empty `specs/`. | Medium | M | LOCAL-5 context (idea F) | #1 | Idea |
+| 19 | **Archive for `bug-fix`** (and `technical-investigation` if useful) when a fix changes documented behavior. | Low–Medium | S | LOCAL-5 context (idea L) | #1 | Idea |
+| 20 | **Specs tab in the TUI.** List capabilities, view a spec, and see which tasks changed it. | Low–Medium | M | LOCAL-5 context (idea H) | #1 | Idea |
 
 ## Quick wins
 

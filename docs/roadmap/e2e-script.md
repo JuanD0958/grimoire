@@ -113,6 +113,28 @@ Press `t` to go back to the terminal (TERM mode).
 - [ ] `chmod 644 $GRIMOIRE_HOME/secrets.yaml`, then refresh tickets (`R`). **Expect:** a clear error naming `chmod 600`. Restore it with `chmod 600`.
 - [ ] `grep -rl <token prefix> $GRIMOIRE_HOME/logs <repo>/.grimoire $GRIMOIRE_HOME/runtime`. **Expect:** no matches.
 
+## 9. Living specs (archive, ADR-0015)
+
+Needs a task on the `software-development` workflow whose spec is approved and whose review is done (a small throwaway ticket is enough). Use a real model; Sonnet is enough for the merge. Run the key cases twice, because model output varies.
+
+1. Before running archive, put one capability in `<repo>/.grimoire/specs/` (for example `export-csv.md` with two requirements, in the format of [ADR-0015](../decisions/0015-living-specs.md)) and an `index.md` line for it. Make the task's `spec.md` MODIFY one requirement, ADD one to `export-csv`, and ADD one in a new capability.
+2. In the Plan tab, press `P` after review is done.
+   - [ ] **Expect:** a dim line "Living specs not updated (archive pending)" and an *Archive specs* row (optional).
+3. Run `/grimoire:archive`.
+   - [ ] **Expect:** `archive.md` with the target, a table of deltas with before and after text, the new capability and its index line, then a stop at "Checkpoint: merge". **Nothing under `specs/` has changed yet** (`git -C <repo> status` is no use here, so compare with `ls -l` and `cat`).
+4. Reply "approve".
+   - [ ] **Expect:** `export-csv.md` has the modified text, the new requirement, `<!-- last: <KEY> · <date> -->` markers, `updated` and `updated_by` set, and one new change-log line. The new capability file and its `index.md` line exist. `archive.md` has a "Result" section listing each file.
+5. Run `/grimoire:archive` again.
+   - [ ] **Expect:** "already applied"; no duplicate change-log line.
+6. In another task, make `spec.md` MODIFY a requirement name that doesn't exist, then run archive.
+   - [ ] **Expect:** an error naming the capability and requirement, and nothing written.
+7. Edit `export-csv.md` by hand so `updated_by` is another key and `updated` is today, then run archive for a task that started earlier.
+   - [ ] **Expect:** a warning at the checkpoint showing what changed.
+8. Add `specs: { external_dir: docs/specs }` to `<repo>/.grimoire/project.yaml` and create `<worktree>/docs/specs/`. Start a new session and run archive.
+   - [ ] **Expect:** the checkpoint offers the private folder (default) or the external one and says that the external one is committed with the branch. Answer "private": nothing is written under `docs/specs/`.
+9. Skip archive on a task and press `d`.
+   - [ ] **Expect:** the finish dialog shows "Living specs not updated (archive skipped)" and `⏎` still marks the task done.
+
 ## Result
 
 | Section | Pass | Notes |
@@ -125,5 +147,6 @@ Press `t` to go back to the terminal (TERM mode).
 | 6 Quit/resume | | |
 | 7 Finish | | |
 | 8 Security | | |
+| 9 Living specs | | |
 
 If something fails, attach `$GRIMOIRE_HOME/logs/grimoire.log` (the `?` overlay shows its path) and the task's `activity.jsonl`.

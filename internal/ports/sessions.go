@@ -21,6 +21,17 @@ type LaunchSpec struct {
 	Dir  string
 }
 
+// SpecsAccess tells a session where the living specs are (ADR-0015).
+type SpecsAccess struct {
+	// Dir is <repo>/.grimoire/specs (private; always set when available).
+	Dir string
+	// ExternalDir is the validated absolute path of project.yaml
+	// specs.external_dir inside the worktree ("" = not configured or invalid).
+	ExternalDir string
+	// Notice explains why a configured external folder is ignored.
+	Notice string
+}
+
 // LaunchRequest is what the app knows about a session when launching it.
 type LaunchRequest struct {
 	SessionID string
@@ -40,7 +51,9 @@ type LaunchRequest struct {
 	ProtectedPaths []string
 	// MemoryFiles are the environment's memory files, offered as context.
 	MemoryFiles []string
-	ExtraArgs   []string
+	// Specs locates the living specs; the zero value means none.
+	Specs     SpecsAccess
+	ExtraArgs []string
 	// Env holds extra variables (GRIMOIRE_*) added to the inherited environment.
 	Env []string
 	// Workflow is the task's effective workflow; the runtime turns its stages

@@ -44,7 +44,7 @@ var envDrop = []string{
 // Launch implements ports.SessionRuntime. It writes settings.json (hooks +
 // deny rules only) and system-prompt.md into req.RuntimeDir and returns:
 //
-//	claude (--session-id|--resume) <id> --settings … --add-dir <task> --append-system-prompt-file … [extra]
+//	claude (--session-id|--resume) <id> --settings … --add-dir <task> [--add-dir <specs>] --append-system-prompt-file … [extra]
 func (r *Runtime) Launch(ctx context.Context, req ports.LaunchRequest) (ports.LaunchSpec, error) {
 	if !session.ValidID(req.SessionID) {
 		return ports.LaunchSpec{}, fmt.Errorf("invalid session id %q", req.SessionID)
@@ -82,6 +82,9 @@ func (r *Runtime) Launch(ctx context.Context, req ports.LaunchRequest) (ports.La
 	argv = append(argv, "--settings", settingsPath)
 	if req.TaskDir != "" {
 		argv = append(argv, "--add-dir", req.TaskDir)
+	}
+	if req.Specs.Dir != "" {
+		argv = append(argv, "--add-dir", req.Specs.Dir)
 	}
 	argv = append(argv, "--append-system-prompt-file", promptPath)
 	argv = append(argv, req.ExtraArgs...)
@@ -170,6 +173,15 @@ func SystemPrompt(req ports.LaunchRequest) string {
 	}
 	if w := req.Workflow; w != nil {
 		fmt.Fprintf(&b, "- Workflow: %s. Run stages with the Grimoire skills (%s). Stage outputs go in the task folder.\n", w.ID, skillList(*w))
+	}
+	if req.Specs.Dir != "" {
+		fmt.Fprintf(&b, "- Living specs (private, read only the capabilities context.md lists): %s/ — index: %s/index.md\n", req.Specs.Dir, req.Specs.Dir)
+		switch {
+		case req.Specs.ExternalDir != "":
+			fmt.Fprintf(&b, "- External spec folder (committed with the branch; write there only if the developer chooses it at the archive checkpoint): %s/\n", req.Specs.ExternalDir)
+		case req.Specs.Notice != "":
+			fmt.Fprintf(&b, "- External spec folder: not available (%s)\n", req.Specs.Notice)
+		}
 	}
 	if len(req.MemoryFiles) > 0 {
 		fmt.Fprintf(&b, "- Repo memory (read when relevant): %s\n", strings.Join(req.MemoryFiles, ", "))
