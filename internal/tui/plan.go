@@ -484,6 +484,9 @@ func (m *Model) planLines(w, h int) []string {
 	if v.Changed {
 		lines = append(lines, theme.Warning.Render("Workflow changed since this task started · A adopt"))
 	}
+	if msg, ok := v.ArchiveNudge(false); ok {
+		lines = append(lines, theme.Dim.Render(truncRight(msg, w)))
+	}
 	if open := workflow.OpenEvidence(v.Evidence); len(open) > 0 {
 		lines = append(lines, theme.Warning.Render(fmt.Sprintf("%s Waiting for you (%d) · answer in the session; the agent records the result in evidence.md", theme.Attention, len(open))))
 		for _, r := range open {

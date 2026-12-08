@@ -32,12 +32,14 @@ type fakeSessions struct {
 	size       ports.Size
 	notices    chan sessions.Notice
 	finished   []tasks.FinishOptions
-	wheels     []string
-	scroll     ports.ScrollState
-	pr         *ports.PullRequest
-	prErr      error
-	starts     []string      // "KEY=branch override" per StartFromTicket
-	gate       chan struct{} // when set, CheckBranch blocks until it is closed
+	// noWorkflowState lists tasks whose task.yaml has no workflow section yet.
+	noWorkflowState map[string]bool
+	wheels          []string
+	scroll          ports.ScrollState
+	pr              *ports.PullRequest
+	prErr           error
+	starts          []string      // "KEY=branch override" per StartFromTicket
+	gate            chan struct{} // when set, CheckBranch blocks until it is closed
 }
 
 func newFakeSessions() *fakeSessions {
@@ -264,6 +266,9 @@ func (f fakeTasks) PullRequest(context.Context, environment.Environment, string)
 }
 func (f fakeTasks) FinishInfo(_ context.Context, _ environment.Environment, key string) (tasks.FinishInfo, error) {
 	info := tasks.FinishInfo{Task: f.get(key), WorktreeExists: true, Branch: ports.BranchState{Exists: true, Unmerged: 2}}
+	if !f.s.noWorkflowState[key] {
+		info.Task.Workflow = &workflow.TaskState{} // a task that started a stage has workflow state
+	}
 	for _, v := range f.s.LiveViews() {
 		if v.TaskKey == key && v.State.Live() {
 			info.LiveSession = v.ID
@@ -376,14 +381,15 @@ func (f *fakeIntegrations) OpenLinearKeyPage() error { return nil }
 
 // fakeWorkflows runs the real domain state machine in memory.
 type fakeWorkflows struct {
-	selected []string
-	updates  []ports.BuiltinStatus
-	updated  []string
-	evidence map[string][]workflow.EvidenceRequest
-	mu       sync.Mutex
-	eff      workflow.Effective
-	state    map[string]*workflow.TaskState
-	approved []string
+	forTaskCalls int
+	selected     []string
+	updates      []ports.BuiltinStatus
+	updated      []string
+	evidence     map[string][]workflow.EvidenceRequest
+	mu           sync.Mutex
+	eff          workflow.Effective
+	state        map[string]*workflow.TaskState
+	approved     []string
 }
 
 func newFakeWorkflows() *fakeWorkflows {
@@ -417,6 +423,7 @@ func (f *fakeWorkflows) ScaffoldOverride(context.Context, environment.Environmen
 func (f *fakeWorkflows) ForTask(_ context.Context, _ environment.Environment, key string) (workflows.TaskView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.forTaskCalls++
 	// Deep copy: the real service reloads task.yaml on every call.
 	src := f.st(key)
 	cp := workflow.TaskState{ID: src.ID, ResolvedHash: src.ResolvedHash, Stages: map[string]*workflow.StageStatus{}}

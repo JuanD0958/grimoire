@@ -229,3 +229,62 @@ func TestEvidenceWaiting(t *testing.T) {
 		t.Errorf("view evidence %+v", v.Evidence)
 	}
 }
+
+// R14.S2: a task started on the 2.0.0 built-in (no archive stage) keeps its
+// stage states when the built-in is updated and adopted; archive starts
+// pending and the nudge appears once the spec is approved and review is done.
+func TestAdoptingArchiveStageKeepsStates(t *testing.T) {
+	ctx := context.Background()
+	svc, home, env, _ := setup(t)
+
+	// Make the seeded built-in look like 2.0.0: no archive stage.
+	dir := filepath.Join(home.WorkflowsDir(), "software-development")
+	wfPath := filepath.Join(dir, "workflow.yaml")
+	b, _ := os.ReadFile(wfPath)
+	old := strings.Replace(string(b), ", feedback, archive]", ", feedback]", 1)
+	old = strings.Replace(old, "workflow_version: 2.1.0", "workflow_version: 2.0.0", 1)
+	if old == string(b) {
+		t.Fatal("fixture did not change the workflow")
+	}
+	_ = os.WriteFile(wfPath, []byte(old), 0o644)
+	_ = os.RemoveAll(filepath.Join(dir, "stages", "archive"))
+
+	v, err := svc.ForTask(ctx, env, "ESM-1")
+	if err != nil || v.Err != nil {
+		t.Fatalf("old workflow: %v %v", err, v.Err)
+	}
+	if _, has := v.Workflow.Stage("archive"); has {
+		t.Fatal("old workflow already has archive")
+	}
+	if _, ok := v.ArchiveNudge(true); ok {
+		t.Error("nudge without an archive stage")
+	}
+	tk, _ := home.GetTask(env.Path, "ESM-1")
+	tk.Workflow.Stages["spec"].State = workflow.Approved
+	tk.Workflow.Stages["review"].State = workflow.Done
+	if err := home.SaveTask(env.Path, tk); err != nil {
+		t.Fatal(err)
+	}
+
+	// `U`: the edited copy is replaced by this release's built-in.
+	if _, err := svc.UpdateBuiltin(ctx, "software-development"); err != nil {
+		t.Fatal(err)
+	}
+	v2, _ := svc.ForTask(ctx, env, "ESM-1")
+	if !v2.Changed {
+		t.Fatal("task should see the changed workflow")
+	}
+	if err := svc.Adopt(ctx, env, "ESM-1"); err != nil {
+		t.Fatal(err)
+	}
+	v3, _ := svc.ForTask(ctx, env, "ESM-1")
+	if v3.Changed || v3.State.State("spec").State != workflow.Approved || v3.State.State("review").State != workflow.Done {
+		t.Errorf("states lost: spec=%s review=%s changed=%v", v3.State.State("spec").State, v3.State.State("review").State, v3.Changed)
+	}
+	if v3.State.State("archive").State != workflow.Pending {
+		t.Errorf("archive = %s", v3.State.State("archive").State)
+	}
+	if msg, ok := v3.ArchiveNudge(false); !ok || !strings.Contains(msg, "archive pending") {
+		t.Errorf("nudge: %q %v", msg, ok)
+	}
+}

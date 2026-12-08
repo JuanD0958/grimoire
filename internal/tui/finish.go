@@ -26,14 +26,16 @@ type finishState struct {
 	key      string
 	step     finStep
 	info     tasks.FinishInfo
+	nudge    string // living specs reminder (non-blocking)
 	err      string
 	removeWT bool
 }
 
 type finishInfoMsg struct {
-	key  string
-	info tasks.FinishInfo
-	err  error
+	key   string
+	info  tasks.FinishInfo
+	nudge string
+	err   error
 }
 
 type finishedMsg struct {
@@ -55,10 +57,18 @@ func (m *Model) openFinish() tea.Cmd {
 	}
 	m.modal = modalFinish
 	m.fin = finishState{key: key, step: finLoading}
-	svc, ctx, env := m.opts.Tasks, m.ctx, m.env
+	svc, wf, ctx, env := m.opts.Tasks, m.opts.Workflows, m.ctx, m.env
 	return func() tea.Msg {
 		info, err := svc.FinishInfo(ctx, env, key)
-		return finishInfoMsg{key: key, info: info, err: err}
+		nudge := ""
+		// A task without workflow state has nothing approved, so there is no
+		// reminder to show; ForTask would also write task.yaml for it.
+		if wf != nil && err == nil && info.Task.Workflow != nil {
+			if v, werr := wf.ForTask(ctx, env, key); werr == nil {
+				nudge, _ = v.ArchiveNudge(true)
+			}
+		}
+		return finishInfoMsg{key: key, info: info, nudge: nudge, err: err}
 	}
 }
 
@@ -66,7 +76,7 @@ func (m *Model) onFinishInfo(msg finishInfoMsg) {
 	if msg.key != m.fin.key || m.modal != modalFinish {
 		return
 	}
-	m.fin.info, m.fin.step = msg.info, finChoose
+	m.fin.info, m.fin.nudge, m.fin.step = msg.info, msg.nudge, finChoose
 	if msg.err != nil {
 		m.fin.err = msg.err.Error()
 	}
@@ -191,6 +201,9 @@ func (m *Model) finishView() string {
 	}
 	if info.LiveSession != "" {
 		b.WriteString("\n" + theme.Warning.Render("The task's session is running; it will be stopped first (resumable later).") + "\n")
+	}
+	if f.nudge != "" && f.step == finChoose {
+		b.WriteString("\n" + theme.Warning.Render(f.nudge) + "\n")
 	}
 	b.WriteString("\n")
 	switch f.step {

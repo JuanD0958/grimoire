@@ -145,6 +145,16 @@ type TaskView struct {
 	Evidence []workflow.EvidenceRequest
 }
 
+// ArchiveNudge is the non-blocking reminder shown when the task's spec was
+// approved but the living specs weren't updated (ADR-0015). atFinish selects
+// the finish-dialog rule (see workflow.ArchiveNudge).
+func (v TaskView) ArchiveNudge(atFinish bool) (string, bool) {
+	if v.Err != nil {
+		return "", false
+	}
+	return workflow.ArchiveNudge(v.Workflow, v.State, atFinish)
+}
+
 // ForTask returns the task's workflow, initializing task.yaml's workflow
 // section on first use. It never adopts a changed workflow silently.
 func (s *Service) ForTask(ctx context.Context, env environment.Environment, key string) (TaskView, error) {
