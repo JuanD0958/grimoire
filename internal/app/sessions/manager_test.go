@@ -22,6 +22,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/domain/config"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/session"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
@@ -75,7 +76,10 @@ type fixture struct {
 	evs   *fsstore.EventLog
 }
 
-func setup(t *testing.T) fixture {
+func setup(t *testing.T) fixture { return setupWith(t, nil) }
+
+// setupWith is setup with a workflow provider (nil = no workflow).
+func setupWith(t *testing.T, wfp sessions.WorkflowProvider) fixture {
 	t.Helper()
 	base, _ := filepath.EvalSymlinks(t.TempDir())
 	home, err := fsstore.NewHome(filepath.Join(base, "home"), config.Defaults("fake", nil))
@@ -109,7 +113,7 @@ func setup(t *testing.T) fixture {
 	evs := home.Events()
 	m := sessions.New(sessions.Deps{
 		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{},
-		Tasks: home, Sessions: home, Events: evs,
+		Tasks: home, Sessions: home, Events: evs, Specs: home, Workflows: wfp,
 	}, sessions.Config{
 		HookCommand: []string{"/bin/true"}, TerminateTimeout: 300 * time.Millisecond, HomeDir: home.Root,
 	})
@@ -319,5 +323,94 @@ func TestCrashedSession(t *testing.T) {
 	ss, _ := f.home.ListSessions(f.env.Path, tk.Key)
 	if ss[0].ProcessState != session.Crashed || *ss[0].ExitCode != 3 {
 		t.Errorf("got %+v", ss[0])
+	}
+}
+
+// fixedWorkflow serves one effective workflow to every task.
+type fixedWorkflow struct{ e workflow.Effective }
+
+func (f fixedWorkflow) Effective(context.Context, environment.Environment, string) (*workflow.Effective, error) {
+	return &f.e, nil
+}
+
+func effectiveWith(t *testing.T, ids ...string) workflow.Effective {
+	t.Helper()
+	l := &workflow.Loaded{Def: workflow.Def{ID: "wf", Name: "wf"}}
+	for _, id := range ids {
+		l.Stages = append(l.Stages, workflow.Stage{ID: id, Name: id, Skill: id, Outputs: []string{id + ".md"}})
+	}
+	e, err := workflow.Resolve(l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestLaunchOffersLivingSpecs(t *testing.T) {
+	ctx := context.Background()
+	f := setupWith(t, fixedWorkflow{effectiveWith(t, "spec", "review", "archive")})
+	tk, err := f.tasks.CreateManual(ctx, f.env, "specs", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := f.m.Open(ctx, f.env, tk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, f.m, id, "READY:new")
+	want := filepath.Join(f.env.Path, ".grimoire", "specs")
+	if info, err := os.Stat(want); err != nil || !info.IsDir() {
+		t.Fatalf("specs folder not created: %v", err)
+	}
+	if err := f.m.Terminate(id); err != nil {
+		t.Fatal(err)
+	}
+	tk2, sess, err := f.m.Lookup(ctx, f.env, tk.Key, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.m.Resume(ctx, f.env, tk2, sess); err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, f.m, id, "READY:resume")
+	f.rt.mu.Lock()
+	defer f.rt.mu.Unlock()
+	if len(f.rt.launches) != 2 {
+		t.Fatalf("launches: %d", len(f.rt.launches))
+	}
+	for i, l := range f.rt.launches {
+		if l.Specs.Dir != want || l.Resume != (i == 1) {
+			t.Errorf("launch %d: resume=%v specs=%+v", i, l.Resume, l.Specs)
+		}
+	}
+}
+
+// Workflows without an archive stage (bug-fix, triage, no workflow at all)
+// get no specs directory, no specs lines, and no folder is created for them.
+func TestLaunchWithoutArchiveStageOffersNoSpecs(t *testing.T) {
+	ctx := context.Background()
+	for name, wfp := range map[string]sessions.WorkflowProvider{
+		"no archive stage": fixedWorkflow{effectiveWith(t, "context", "triage")},
+		"no workflow":      nil,
+	} {
+		f := setupWith(t, wfp)
+		tk, err := f.tasks.CreateManual(ctx, f.env, "x", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := f.m.Open(ctx, f.env, tk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitScreen(t, f.m, id, "READY:new")
+		f.rt.mu.Lock()
+		got := f.rt.launches[0].Specs
+		f.rt.mu.Unlock()
+		if got != (ports.SpecsAccess{}) {
+			t.Errorf("%s: specs offered: %+v", name, got)
+		}
+		if _, err := os.Stat(filepath.Join(f.env.Path, ".grimoire", "specs")); err == nil {
+			t.Errorf("%s: specs folder created", name)
+		}
 	}
 }

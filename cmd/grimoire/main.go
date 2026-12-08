@@ -145,7 +145,7 @@ func runTUI() error {
 	wfSvc := workflows.New(home, home, home, currentUser(), nil)
 	mgr := sessions.New(sessions.Deps{
 		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{},
-		Tasks: home, Sessions: home, Events: home.Events(), Workflows: wfSvc, Memory: home, Log: log,
+		Tasks: home, Sessions: home, Events: home.Events(), Workflows: wfSvc, Memory: home, Specs: home, Log: log,
 	}, sessions.Config{
 		HookCommand:      []string{exe, "hook"},
 		ProtectedPaths:   protectedPaths(home.SecretsPath()),

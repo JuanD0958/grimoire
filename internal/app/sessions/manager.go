@@ -35,9 +35,11 @@ type Deps struct {
 	Workflows WorkflowProvider
 	// Memory lists the environment's memory files (nil = none offered).
 	Memory MemorySource
-	Now    func() time.Time
-	NewID  func() string
-	Log    *slog.Logger
+	// Specs locates the living specs for a task (nil = none offered).
+	Specs SpecsSource
+	Now   func() time.Time
+	NewID func() string
+	Log   *slog.Logger
 }
 
 // WorkflowProvider resolves a task's effective workflow.
@@ -48,6 +50,12 @@ type WorkflowProvider interface {
 // MemorySource lists an environment's memory files.
 type MemorySource interface {
 	MemoryFiles(repo string) ([]string, error)
+}
+
+// SpecsSource resolves where a task's session finds the living specs. It
+// creates the private specs folder if missing.
+type SpecsSource interface {
+	SpecsAccess(repo, worktree string) (ports.SpecsAccess, error)
 }
 
 // GatesFile is the runtime file the hook bridge reads to gate skills.
@@ -275,6 +283,14 @@ func (m *Manager) Resume(ctx context.Context, env environment.Environment, t tas
 	return s.ID, m.spawn(ctx, env, t, s, true)
 }
 
+// stageOf looks a stage up in a possibly nil effective workflow.
+func stageOf(wf *workflow.Effective, id string) (workflow.Stage, bool) {
+	if wf == nil {
+		return workflow.Stage{}, false
+	}
+	return wf.Stage(id)
+}
+
 func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task.Task, s session.Session, resume bool) error {
 	rtDir, err := m.d.Events.RuntimeDir(s.ID)
 	if err != nil {
@@ -300,6 +316,16 @@ func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task
 			m.d.Log.Warn("memory files", "env", env.ID, "err", err)
 		}
 	}
+	// Living specs are offered only where the workflow can use them: a
+	// workflow without an archive stage (bug-fix, triage, …) gets no extra
+	// directory and no specs lines in its task context (ADR-0015).
+	var specs ports.SpecsAccess
+	if _, hasArchive := stageOf(wf, workflow.ArchiveStageID); m.d.Specs != nil && hasArchive {
+		if specs, err = m.d.Specs.SpecsAccess(env.Path, t.Worktree.Path); err != nil {
+			m.d.Log.Warn("specs access", "env", env.ID, "err", err)
+			specs = ports.SpecsAccess{} // launch anyway; living specs just won't be offered
+		}
+	}
 	gates := Gates{TaskDir: taskDir, Gates: map[string]workflow.Gate{}}
 	if wf != nil {
 		gates.Gates = workflow.Gates(*wf)
@@ -315,7 +341,7 @@ func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task
 		Worktree: t.Worktree.Path, Branch: t.Worktree.Branch,
 		RuntimeDir: rtDir, HookCommand: m.cfg.HookCommand,
 		ProtectedPaths: m.cfg.ProtectedPaths, ExtraArgs: m.cfg.ExtraArgs,
-		MemoryFiles: memory,
+		MemoryFiles: memory, Specs: specs,
 		Env: []string{
 			"GRIMOIRE_SESSION_ID=" + s.ID,
 			"GRIMOIRE_TASK_DIR=" + taskDir,
