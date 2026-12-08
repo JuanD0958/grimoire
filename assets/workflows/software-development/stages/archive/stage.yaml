@@ -1,0 +1,12 @@
+version: 1
+id: archive
+name: Archive specs
+skill: archive
+description: "Merge the approved requirements into the living specs (.grimoire/specs/) after a merge checkpoint."
+depends_on:
+  - { stage: spec, requires: approved }
+  - { stage: review, requires: done }
+inputs: [context.md, spec.md, verification.md, review.md]
+outputs: [archive.md]
+approval: none
+optional: true
