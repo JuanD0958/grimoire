@@ -44,6 +44,9 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
 ├── project.yaml
 ├── workflows/                 # local workflows and overrides
 │   └── software-development/workflow.yaml   # extends: global:software-development
+├── specs/                     # living specs (ADR-0015): one file per capability, private
+│   ├── index.md               # one line per capability: summary, last task, date
+│   └── export-csv.md          # <capability>.md: requirements by name, scenarios, provenance, change log
 ├── memory/
 │   ├── wiki-index.md          # cached summaries of high-value wiki pages (ticket-triage)
 │   ├── architecture.md
@@ -60,6 +63,8 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
         ├── evidence.md        # evidence requests E1… (open/answered/dropped) and results
         ├── plan.md
         ├── implementation.md
+        ├── specs-baseline/    # copies of the capability files the spec stage read (concurrent-change check)
+        ├── archive.md         # the proposed merge and its result (optional archive stage)
         ├── verification.md
         ├── review.md
         ├── feedback.md
@@ -68,6 +73,7 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
             └── 6f1c…e2.yaml   # one file per session
 ```
 
+- `specs/` is created by Grimoire (empty) when a session launches for a task whose workflow has an `archive` stage; everything inside it is written by the `archive` stage after the developer approves the merge. `specs.external_dir` must be a relative path inside the repo and not under `.grimoire/`; an invalid value is ignored and explained in the task context.
 - `.grimoire/` is added to `.git/info/exclude` (shared by all worktrees, since `info/exclude` lives in the common git dir), after approval. Grimoire never touches `.gitignore`.
 - Worktrees **do not** contain `.grimoire/`. Claude reaches the task folder through `--add-dir` and absolute paths ([claude-adapter.md](claude-adapter.md)).
 
@@ -143,6 +149,8 @@ worktrees:
 setup:                              # optional commands run in a new worktree (after approval, once)
   - npm ci
 research_sources: [esm-web, esm-infra]   # other env ids readable for cross-repo research
+specs:                              # optional (ADR-0015)
+  external_dir: docs/specs          # committed folder in the repo, offered as a second archive target
 ```
 
 ### `task.yaml`
