@@ -45,4 +45,4 @@ clean: ## Remove build output
 	rm -rf bin dist
 
 help: ## List targets
-	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | sed 's|\$$(BINDIR)|$(subst $(HOME),~,$(BINDIR))|g' | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
