@@ -1,4 +1,8 @@
-# Grimoire — instructions for AI coding assistants
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Grimoire
 
 Grimoire is a Go TUI (Bubble Tea) that hosts real Claude Code sessions in embedded PTYs, one git worktree per ticket, driven by declarative YAML/Markdown workflows. macOS first.
 
@@ -9,6 +13,13 @@ Grimoire is a Go TUI (Bubble Tea) that hosts real Claude Code sessions in embedd
 ## Where things live
 - `cmd/grimoire`: composition root (the only place adapters are wired) and the `grimoire hook` bridge.
 - `internal/{domain,ports,app,adapters,tui}`: layers (rules below). `assets/`: embedded built-in workflows and templates. `schemas/`: JSON Schemas for every YAML file. `spikes/`: separate M0 module.
+
+## How the pieces fit (read across files)
+- **One process, PTY children.** Each session is a `claude` child in a PTY (`adapters/pty`) whose cwd is the task's worktree; its output feeds a VT emulator (`adapters/vt`). The TUI redraws the visible terminal when the emulator is dirty, never once per output chunk. `app/sessions` owns spawn/switch/resume (resume = native `--resume`, ADR-0010).
+- **Hook bridge.** Claude hooks run the hidden `grimoire hook <event>` subcommand (`cmd/grimoire`), which appends to `~/.grimoire/runtime/sessions/<id>/events.jsonl`. The session manager polls those files for activity state (ADR-0006).
+- **Workflows → skills.** `domain/workflow` loads, merges (global `~/.grimoire/workflows/` + repo `<repo>/.grimoire/workflows/` overrides) and validates `workflow.yaml` + stage Markdown + `_protocols/`. `adapters/claude` generates one deterministic skills plugin per workflow (`~/.grimoire/runtime/claude/<env>/<workflow>/grimoire`), so stages appear as `/grimoire:<skill>` (ADR-0005, ADR-0014). Per-task stage state, approvals and artifacts live in `<repo>/.grimoire/tasks/<KEY>/` (`task.yaml`, `*.md`).
+- **TUI ↔ app.** `internal/tui` is a flat package that declares its own narrow interfaces (`Sessions`, `Tasks`, `Tickets`, `Workflows`, … in `root.go`, `tickets.go`, `plan.go`). App services satisfy them, `cmd/grimoire` wires them via `tui.New(tui.Options{…})`, and TUI tests use fakes (`fake_sessions_test.go`). `docs/architecture/overview.md` shows `tui/components`/`screens` subpackages that don't exist.
+- **Tests.** App-layer tests use `internal/app/apptest` (real temp git repos, fake trackers). TUI tests use `teatest` and golden files in `internal/tui/testdata/`.
 
 ## Working rules
 - Work milestone by milestone (`docs/roadmap/`). Don't build ahead of the current milestone.
@@ -22,8 +33,12 @@ Grimoire is a Go TUI (Bubble Tea) that hosts real Claude Code sessions in embedd
 ## Commands
 - `make build`: builds `bin/grimoire` with version ldflags
 - `make test`: `go test ./...`, including `internal/archtest` (layer rules + "only adapters/claude mentions Claude")
-- `make lint`: golangci-lint v2 (`.golangci.yml`)
+- Single test: `go test ./internal/tui/ -run TestMainLayoutGolden` (any package, `-run <regex>`); add `-count=1` to skip the cache
+- Arch rules only: `go test ./internal/archtest/`
+- `make lint`: golangci-lint v2 (`.golangci.yml`; CI pins v2.15.0). `spikes/` is a separate Go module: excluded from `go test ./...` and lint, so build or test it from `cd spikes`
+- CI also runs `go test` for `internal/{domain,app,archtest,tui}` on Linux, so tests in those packages must not depend on macOS
 - `make run`: build and start the TUI
+- `make install` / `make link` / `make uninstall` (logic in `scripts/install.sh`, bash 3.2-compatible): copy or symlink to `$(BINDIR)` (default `~/.local/bin`). The running binary resolves symlinks and writes its real path into each session's hook settings, so with `make link` hooks call the repo's `bin/grimoire`. `make help` lists targets
 - `make golden`: regenerate TUI golden files after an intended layout change
 - `GRIMOIRE_HOME=/tmp/x ./bin/grimoire` runs against a throwaway home instead of `~/.grimoire`
 - Headless E2E: `cd spikes && go build -o /tmp/pt ./ptypane`, then **from inside a scratch repo** run `GRIMOIRE_HOME=/tmp/h /tmp/pt -snapshot 10s -send '2s=\r;3s=y' -shots '5s' -- /path/to/bin/grimoire`. Grimoire registers its cwd on first run. Escapes: `\r`, `\e`, `\x1d` (no `\t`).

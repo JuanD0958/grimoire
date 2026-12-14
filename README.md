@@ -54,10 +54,21 @@ You stay in control of every decision. Grimoire keeps track of where each ticket
 ```sh
 git clone https://github.com/JuanD0958/grimoire.git
 cd grimoire
-make build          # → bin/grimoire
+make install        # build, then copy to ~/.local/bin/grimoire
 ```
 
-Put `bin/grimoire` on your `PATH`, or run it with `make run`.
+If `~/.local/bin` isn't on your `PATH`, `make install` offers to add it to your shell startup file (zsh, bash or fish). To update, `git pull` and run `make install` again.
+
+| Command | What it does |
+|---|---|
+| `make install` | Build and copy `grimoire` to `~/.local/bin` (replaced atomically, safe while Grimoire is running) |
+| `make install PREFIX=/usr/local` | Install to `/usr/local/bin` instead (or set `BINDIR=` for any directory) |
+| `make install ADD_TO_PATH=1` | Add the directory to your `PATH` without asking (`0` never asks; useful in scripts) |
+| `make link` | For development: symlink `~/.local/bin/grimoire` to `bin/grimoire`, so every `make build` updates it |
+| `make path` | Only add the install directory to your `PATH` |
+| `make uninstall` | Remove the installed binary (the `PATH` line in your startup file is left in place) |
+
+To build without installing, use `make build` (→ `bin/grimoire`) or `make run`.
 
 ## Quick start
 
