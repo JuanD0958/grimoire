@@ -45,6 +45,8 @@ func TestParseGitHubRemote(t *testing.T) {
 		"https://GitHub.com/o/r":                      "o/r",
 		"git://github.com/o/r.git":                    "o/r",
 		"github.com:o/r.git":                          "o/r",
+		"git@ssh.github.com:o/r.git":                  "o/r",
+		"ssh://git@ssh.github.com:443/o/r.git":        "o/r",
 	} {
 		if got, ok := ParseGitHubRemote(in); !ok || got != want {
 			t.Errorf("%q → %q %v, want %q", in, got, ok, want)
@@ -56,7 +58,7 @@ func TestParseGitHubRemote(t *testing.T) {
 	for _, bad := range []string{
 		"", "git@gitlab.com:a/b.git", "https://github.example.com/a/b", "https://evilgithub.com/a/b",
 		"https://github.com.evil.com/a/b", "git@github.com.evil.com:a/b.git", "C:/repos/a/b",
-		"https://github.com/a", "https://github.com/a/b/c", "https://github.com/a/..", "/local/path",
+		"https://ssh.github.com.evil.com/a/b", "https://github.com/a", "https://github.com/a/b/c", "https://github.com/a/..", "/local/path",
 	} {
 		if got, ok := ParseGitHubRemote(bad); ok {
 			t.Errorf("%q accepted as %q", bad, got)
