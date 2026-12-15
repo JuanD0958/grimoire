@@ -205,6 +205,16 @@ func (g *CLI) BranchExists(ctx context.Context, repo, name string) (bool, error)
 	return err == nil, nil
 }
 
+// RemoteURL implements ports.Git: the fetch URL of remote name, "" when the
+// repository has no such remote.
+func (g *CLI) RemoteURL(ctx context.Context, repo, name string) (string, error) {
+	u, err := g.run(ctx, repo, "remote", "get-url", "--", name)
+	if err != nil && strings.Contains(err.Error(), "No such remote") {
+		return "", nil
+	}
+	return u, err
+}
+
 // EnsureWorktree implements ports.Worktrees:
 //   - an existing directory that is a worktree of repo is reused;
 //   - an existing branch is checked out into a new worktree;

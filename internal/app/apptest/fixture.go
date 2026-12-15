@@ -44,6 +44,10 @@ type FakeJira struct {
 	Down    bool
 	Calls   int
 	Seen    []string // tokens seen by the factory
+	// GHLoggedOut makes GitHub clients fail as if the CLI were logged out.
+	GHLoggedOut bool
+	// GetProjects records the projects passed to the last Get.
+	GetProjects []string
 }
 
 // Jira implements ports.TrackerFactory.
@@ -60,6 +64,18 @@ func (f *FakeJira) Linear(cfg integration.Linear, token string) ports.Tracker {
 	f.Seen = append(f.Seen, token)
 	f.mu.Unlock()
 	return &fakeClient{f: f, token: token, name: "linear"}
+}
+
+// GitHub implements ports.TrackerFactory with the same fake data. It has no
+// token: it succeeds unless GHLoggedOut is set.
+func (f *FakeJira) GitHub(cfg integration.GitHub) ports.Tracker {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	token := f.Token
+	if f.GHLoggedOut {
+		token = "\x00logged-out"
+	}
+	return &fakeClient{f: f, token: token, name: "github"}
 }
 
 type fakeClient struct {
@@ -99,7 +115,10 @@ func (c *fakeClient) ListAssigned(context.Context, ports.TicketQuery) ([]ticket.
 	}
 	return append([]ticket.Ticket(nil), c.f.Tickets...), nil
 }
-func (c *fakeClient) Get(_ context.Context, key string) (ticket.Ticket, error) {
+func (c *fakeClient) Get(_ context.Context, key string, projects []string) (ticket.Ticket, error) {
+	c.f.mu.Lock()
+	c.f.GetProjects = projects
+	c.f.mu.Unlock()
 	if err := c.check(); err != nil {
 		return ticket.Ticket{}, err
 	}

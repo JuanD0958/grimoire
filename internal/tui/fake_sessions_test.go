@@ -289,10 +289,11 @@ func (f fakeTasks) Finish(_ context.Context, _ environment.Environment, key stri
 }
 
 type fakeTickets struct {
-	mu     sync.Mutex
-	list   tickets.List
-	bound  []string
-	source string
+	mu       sync.Mutex
+	list     tickets.List
+	bound    []string
+	source   string
+	noOrigin bool // GitHub sources: the environment has no github.com origin
 }
 
 func newFakeTickets() *fakeTickets {
@@ -326,7 +327,25 @@ func (f *fakeTickets) Bind(_ environment.Environment, source string, projects []
 	f.source, f.bound = source, projects
 	return nil
 }
-func (f *fakeTickets) AvailableProjects(context.Context, string) ([]ports.TrackerProject, error) {
+func (f *fakeTickets) AutoBind(_ context.Context, _ environment.Environment, source string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !strings.HasPrefix(source, "github:") || f.source != "" {
+		return false, nil
+	}
+	if f.noOrigin {
+		return false, tickets.ErrNoGitHubOrigin
+	}
+	f.source, f.bound = source, []string{"JuanD0958/grimoire"}
+	return true, nil
+}
+func (f *fakeTickets) AvailableProjects(_ context.Context, _ environment.Environment, source string) ([]ports.TrackerProject, error) {
+	if strings.HasPrefix(source, "github:") {
+		if f.noOrigin {
+			return nil, tickets.ErrNoGitHubOrigin
+		}
+		return []ports.TrackerProject{{Key: "JuanD0958/grimoire", Name: "origin remote", Selected: true}}, nil
+	}
 	return []ports.TrackerProject{{Key: "ESM", Name: "Event Service"}, {Key: "WEB", Name: "Web"}}, nil
 }
 
@@ -334,6 +353,8 @@ type fakeIntegrations struct {
 	mu       sync.Mutex
 	cfg      integration.Config
 	imported bool
+	ghErr    error // returned by AddGitHub/CheckGitHub when set
+	removed  []string
 }
 
 func (f *fakeIntegrations) List(context.Context) (integration.Config, error) {
@@ -378,6 +399,29 @@ func (f *fakeIntegrations) ImportLegacyLinear(ctx context.Context, id string) (s
 	return f.AddLinear(ctx, id, "")
 }
 func (f *fakeIntegrations) OpenLinearKeyPage() error { return nil }
+func (f *fakeIntegrations) AddGitHub(_ context.Context, id string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ghErr != nil {
+		return "", f.ghErr
+	}
+	_ = f.cfg.PutGitHub(integration.GitHub{ID: id})
+	return "octocat", nil
+}
+func (f *fakeIntegrations) RemoveGitHub(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.removed = append(f.removed, "github:"+id)
+	return f.cfg.RemoveGitHub(id)
+}
+func (f *fakeIntegrations) CheckGitHub(context.Context, string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ghErr != nil {
+		return "", f.ghErr
+	}
+	return "octocat", nil
+}
 
 // fakeWorkflows runs the real domain state machine in memory.
 type fakeWorkflows struct {

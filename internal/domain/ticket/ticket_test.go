@@ -36,3 +36,19 @@ func TestMarkdownFramesUntrustedInput(t *testing.T) {
 		}
 	}
 }
+
+func TestTypeFromLabels(t *testing.T) {
+	for want, labels := range map[string][]string{
+		"enhancement": {"ui", "enhancement", "bug"},
+		"Bug":         {"Bug"},
+		"spike":       {"p1", "spike"},
+		"":            {"ui", "p1"},
+	} {
+		if got := TypeFromLabels(labels); got != want {
+			t.Errorf("%v → %q, want %q", labels, got, want)
+		}
+	}
+	if TypeFromLabels(nil) != "" {
+		t.Error("nil labels")
+	}
+}

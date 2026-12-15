@@ -146,6 +146,23 @@ Results (2026-12-04):
 Notes from M6:
 - Built-in workflows are seeded once per workflow folder and never overwritten, so existing homes keep the old `address-feedback` text until the user updates `~/.grimoire/workflows/software-development/stages/feedback/instructions.md` (or deletes that workflow folder to reseed it).
 
+### M6 follow-up: GitHub Issues tracker
+
+> **Status: Implemented on `task/6-github-issues-tracker`, 2026-12-15** (issue #6). Completes the GitHub tracker that [ADR-0008](../decisions/0008-jira-first.md) planned for M6, following the recorded "`gh` only" decision ([integrations.md](../architecture/integrations.md#github-issues-m6-follow-up)), so there's no new ADR.
+
+Decisions (user, 2026-12-15): `gh` only (no token); keys are `REPO-n`; the environment's origin repository only.
+
+- Settings → Integrations: **Add GitHub** (id only), status from the `gh` login, remove; GitHub in the source picker.
+- Tickets bound to the origin `owner/repo`; open issues assigned to `@me`, newest update first; detail with comments, the issue type and parent, sub-issue and blocking links.
+- `Tracker.Get` now receives the bound projects; `Git.RemoteURL` added.
+
+Results (2026-12-15):
+- [x] Adapter read-only against the real repository: `gh` login found, `GRIMOIRE-6` listed and fetched, `GRIMOIRE-999` → not found.
+- [x] Settings flows with fakes (`TestAddGitHubThenBindOrigin`, `TestAddGitHubWithoutGH`, `TestGitHubNoOrigin`, `TestGitHubStatusAndRemove`, `TestTicketsTabGitHubErrors`).
+- [x] Real binary in a scratch home and repo (origin `git@github.com:JuanD0958/grimoire.git`): **Add GitHub** showed `✓ esmata86`, the picker offered the origin repository already selected, the Tickets tab listed `GRIMOIRE-6` with its body, and starting it wrote `ticket.md` with `Source: github`, the issue URL and the untrusted-data notice. Nothing was written to GitHub.
+- [ ] Parent and sub-issue link JSON checked against fixtures only (no public issue with visible links was found).
+- Note: the task worktree was created under the real `~/.grimoire/worktrees`, not the scratch `GRIMOIRE_HOME` (existing behavior, unrelated to this change; cleaned up by hand).
+
 ## M7 — Plugin Intelligence
 
 See [plugin-intelligence.md](../architecture/plugin-intelligence.md). Resolve Q-06 (worktree vs. `local` scope) first.

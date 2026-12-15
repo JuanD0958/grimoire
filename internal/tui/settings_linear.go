@@ -142,6 +142,6 @@ func (m *Model) sourceView() string {
 		}
 		b.WriteString(selectRow(i == m.set.srcIdx, label) + "\n")
 	}
-	b.WriteString("\n" + theme.Dim.Render("↑↓ move · ⏎ choose projects/teams · esc cancel"))
+	b.WriteString("\n" + theme.Dim.Render("↑↓ move · ⏎ choose projects/teams/repository · esc cancel"))
 	return theme.Modal().Render(b.String())
 }

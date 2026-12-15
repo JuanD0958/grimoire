@@ -12,6 +12,7 @@ import (
 const (
 	SourceJira   = "jira"
 	SourceLinear = "linear"
+	SourceGitHub = "github"
 	SourceManual = "manual"
 )
 
@@ -28,7 +29,7 @@ type Ticket struct {
 	Labels      []string
 	Description string // Markdown
 	URL         string
-	Source      string // jira | linear | manual
+	Source      string // jira | linear | github | manual
 	Updated     time.Time
 	// Detail-only context (Get): latest comments and links.
 	Comments []Comment
@@ -106,6 +107,17 @@ func KindOf(issueType string) Kind {
 		return KindFeature
 	}
 	return KindDefault
+}
+
+// TypeFromLabels returns the first label that maps onto a known Kind, for
+// trackers whose issues may carry no type (Linear, untyped GitHub issues).
+func TypeFromLabels(labels []string) string {
+	for _, l := range labels {
+		if KindOf(l) != KindDefault {
+			return l
+		}
+	}
+	return ""
 }
 
 // Markdown renders the ticket snapshot written to the task folder as ticket.md.

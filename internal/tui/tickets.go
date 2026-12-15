@@ -41,7 +41,8 @@ type Tickets interface {
 	Get(ctx context.Context, env environment.Environment, key string) (ticket.Ticket, error)
 	Binding(env environment.Environment) (tickets.Binding, error)
 	Bind(env environment.Environment, source string, projects []string) error
-	AvailableProjects(ctx context.Context, source string) ([]ports.TrackerProject, error)
+	AvailableProjects(ctx context.Context, env environment.Environment, source string) ([]ports.TrackerProject, error)
+	AutoBind(ctx context.Context, env environment.Environment, source string) (bool, error)
 }
 
 type rowKind int
@@ -253,7 +254,7 @@ func (m *Model) onTicketsMsg(msg ticketsMsg) tea.Cmd {
 	switch err := msg.list.Err; {
 	case err == nil, errors.Is(err, tickets.ErrNotConfigured), errors.Is(err, ports.ErrUnavailable):
 	case errors.Is(err, ports.ErrUnauthorized):
-		m.setNotice("Jira rejected the token · rotate it in Settings (5)", true)
+		m.setNotice(shortErr(err)+" (Settings 5)", true)
 	default:
 		m.setNotice(err.Error(), true)
 	}
@@ -469,9 +470,13 @@ func (m *Model) ticketTabHeader(w int) []string {
 func shortErr(err error) string {
 	switch {
 	case errors.Is(err, ports.ErrUnauthorized):
+		// Trackers without a stored token (GitHub through its CLI) wrap the fix.
+		if fix, ok := strings.CutPrefix(err.Error(), ports.ErrUnauthorized.Error()+": "); ok {
+			return fix
+		}
 		return "Jira rejected the token · rotate in Settings"
 	case errors.Is(err, ports.ErrUnavailable):
-		return "Jira unreachable · R retry"
+		return "Tracker unreachable · R retry"
 	}
 	return err.Error()
 }

@@ -166,3 +166,26 @@ func TestEnsureWorktreeCustomBranch(t *testing.T) {
 		t.Error("branch not found")
 	}
 }
+
+func TestRemoteURL(t *testing.T) {
+	repo, wt := newRepo(t)
+	g := &CLI{}
+	ctx := context.Background()
+	if u, err := g.RemoteURL(ctx, repo, "origin"); u != "" || err != nil {
+		t.Errorf("missing origin: %q %v, want \"\" nil", u, err)
+	}
+	if _, err := g.RemoteURL(ctx, filepath.Join(repo, "nope"), "origin"); err == nil {
+		t.Error("a path that isn't a repository should fail")
+	}
+	cmd := exec.Command("git", "remote", "add", "origin", "git@github.com:JuanD0958/grimoire.git")
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	for _, dir := range []string{repo, wt} {
+		got, err := g.RemoteURL(ctx, dir, "origin")
+		if err != nil || got != "git@github.com:JuanD0958/grimoire.git" {
+			t.Errorf("%s: %q %v", dir, got, err)
+		}
+	}
+}

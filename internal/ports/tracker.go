@@ -23,16 +23,23 @@ type TicketQuery struct {
 	Limit    int
 }
 
-// TrackerProject is a project/team in a tracker.
-type TrackerProject struct{ Key, Name string }
+// TrackerProject is a project/team in a tracker. Selected marks the projects
+// a picker starts with ticked.
+type TrackerProject struct {
+	Key, Name string
+	Selected  bool
+}
 
-// Tracker is a ticket tracker client (Jira, Linear).
+// Tracker is a ticket tracker client (Jira, Linear, GitHub).
 type Tracker interface {
 	Name() string
 	// Test checks connectivity and credentials; it returns the account name.
 	Test(ctx context.Context) (account string, err error)
 	ListAssigned(ctx context.Context, q TicketQuery) ([]ticket.Ticket, error)
-	Get(ctx context.Context, key string) (ticket.Ticket, error)
+	// Get fetches one ticket. projects are the environment's bound tracker
+	// projects; trackers whose keys don't name their project (GitHub) use
+	// them to resolve the key, the others ignore them.
+	Get(ctx context.Context, key string, projects []string) (ticket.Ticket, error)
 	Projects(ctx context.Context) ([]TrackerProject, error)
 }
 
@@ -40,6 +47,8 @@ type Tracker interface {
 type TrackerFactory interface {
 	Jira(cfg integration.Jira, token string) Tracker
 	Linear(cfg integration.Linear, token string) Tracker
+	// GitHub builds a client that authenticates through the GitHub CLI.
+	GitHub(cfg integration.GitHub) Tracker
 }
 
 // Secrets resolves secret references (ADR-0012): "secrets:<name>" from

@@ -5,11 +5,14 @@ package tickets
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/integration"
 	"github.com/JuanD0958/grimoire/internal/domain/ticket"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
@@ -19,6 +22,16 @@ const TTL = 2 * time.Minute
 
 // ErrNotConfigured means the environment has no ticket source bound.
 var ErrNotConfigured = errors.New("no ticket source configured for this environment")
+
+// ErrNoGitHubOrigin means a GitHub source was chosen for an environment whose
+// origin remote isn't a github.com repository.
+var ErrNoGitHubOrigin = errors.New("GitHub Issues needs an origin remote on github.com")
+
+// RemoteReader reads a git remote's URL, "" when the remote doesn't exist
+// (ports.Git satisfies it).
+type RemoteReader interface {
+	RemoteURL(ctx context.Context, repo, name string) (string, error)
+}
 
 // TrackerResolver turns a ticket source ("jira:work") into a client.
 type TrackerResolver interface {
@@ -30,15 +43,21 @@ type Service struct {
 	projects ports.EnvironmentStore
 	trackers TrackerResolver
 	cache    ports.TicketCache
+	remotes  RemoteReader
 	now      func() time.Time
 }
 
-// New builds a Service.
-func New(projects ports.EnvironmentStore, trackers TrackerResolver, cache ports.TicketCache, now func() time.Time) *Service {
+// New builds a Service. remotes may be nil (no GitHub binding then).
+func New(projects ports.EnvironmentStore, trackers TrackerResolver, cache ports.TicketCache, remotes RemoteReader, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{projects: projects, trackers: trackers, cache: cache, now: now}
+	return &Service{projects: projects, trackers: trackers, cache: cache, remotes: remotes, now: now}
+}
+
+func isGitHub(source string) bool {
+	kind, _, _ := integration.ParseTicketSource(source)
+	return kind == "github"
 }
 
 // List is the result of listing assigned tickets.
@@ -76,7 +95,11 @@ func (s *Service) Bind(env environment.Environment, source string, projects []st
 	p.Tickets.Source = source
 	clean := []string{}
 	for _, k := range projects {
-		if k = strings.ToUpper(strings.TrimSpace(k)); k != "" {
+		k = strings.TrimSpace(k)
+		if !isGitHub(source) { // GitHub owner/repo keeps its case
+			k = strings.ToUpper(k)
+		}
+		if k != "" {
 			clean = append(clean, k)
 		}
 	}
@@ -85,13 +108,74 @@ func (s *Service) Bind(env environment.Environment, source string, projects []st
 	return s.projects.SaveProject(env.Path, p)
 }
 
-// AvailableProjects lists the tracker's projects for a source.
-func (s *Service) AvailableProjects(ctx context.Context, source string) ([]ports.TrackerProject, error) {
+// AvailableProjects lists the tracker's projects for a source, marking the
+// ones to start selected: those already bound to this source. A GitHub
+// source has exactly one, the environment's origin repository, always
+// selected (a repository bound before the origin changed is not offered).
+func (s *Service) AvailableProjects(ctx context.Context, env environment.Environment, source string) ([]ports.TrackerProject, error) {
+	if isGitHub(source) {
+		repo, err := s.originRepo(ctx, env)
+		if err != nil {
+			return nil, err
+		}
+		return []ports.TrackerProject{{Key: repo, Name: "origin remote", Selected: true}}, nil
+	}
 	t, err := s.trackers.Tracker(source)
 	if err != nil {
 		return nil, err
 	}
-	return t.Projects(ctx)
+	ps, err := t.Projects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if b, err := s.Binding(env); err == nil && b.Source == source {
+		for i := range ps {
+			ps[i].Selected = slices.Contains(b.Projects, ps[i].Key)
+		}
+		// Keep bound projects the tracker no longer lists (archived, no
+		// access, past a listing cap) so saving the picker doesn't drop them.
+		for _, k := range b.Projects {
+			if !slices.ContainsFunc(ps, func(p ports.TrackerProject) bool { return p.Key == k }) {
+				ps = append(ps, ports.TrackerProject{Key: k, Name: "(not listed by the tracker)", Selected: true})
+			}
+		}
+	}
+	return ps, nil
+}
+
+// AutoBind binds an environment that has no ticket source yet to source
+// when the choice is fixed: a GitHub source always uses the origin
+// repository. It reports whether it bound; false means the user should pick
+// projects.
+func (s *Service) AutoBind(ctx context.Context, env environment.Environment, source string) (bool, error) {
+	if !isGitHub(source) {
+		return false, nil
+	}
+	b, err := s.Binding(env)
+	if err != nil || b.Source != "" {
+		return false, err
+	}
+	repo, err := s.originRepo(ctx, env)
+	if err != nil {
+		return false, err
+	}
+	return true, s.Bind(env, source, []string{repo})
+}
+
+// originRepo returns owner/repo of the environment's github.com origin.
+func (s *Service) originRepo(ctx context.Context, env environment.Environment) (string, error) {
+	if s.remotes == nil {
+		return "", ErrNoGitHubOrigin
+	}
+	u, err := s.remotes.RemoteURL(ctx, env.Path, "origin")
+	if err != nil {
+		return "", fmt.Errorf("reading the origin remote: %w", err)
+	}
+	repo, ok := integration.ParseGitHubRemote(u)
+	if !ok {
+		return "", ErrNoGitHubOrigin
+	}
+	return repo, nil
 }
 
 func cacheKey(b Binding) string {
@@ -152,5 +236,5 @@ func (s *Service) Get(ctx context.Context, env environment.Environment, key stri
 	if err != nil {
 		return ticket.Ticket{}, err
 	}
-	return tr.Get(ctx, key)
+	return tr.Get(ctx, key, b.Projects)
 }

@@ -37,6 +37,9 @@ type Git interface {
 	ValidBranch(ctx context.Context, repo, name string) error
 	// BranchExists reports whether a local branch called name exists.
 	BranchExists(ctx context.Context, repo, name string) (bool, error)
+	// RemoteURL returns the fetch URL of the remote called name, or "" when
+	// the repository has no such remote.
+	RemoteURL(ctx context.Context, repo, name string) (string, error)
 }
 
 // RuntimeInfo is the result of detecting a coding runtime.

@@ -194,7 +194,7 @@ func (c *Client) ListAssigned(ctx context.Context, q ports.TicketQuery) ([]ticke
 }
 
 // Get implements ports.Tracker (includes the description).
-func (c *Client) Get(ctx context.Context, key string) (ticket.Ticket, error) {
+func (c *Client) Get(ctx context.Context, key string, _ []string) (ticket.Ticket, error) {
 	var i issue
 	params := url.Values{"fields": {listFields + ",description,comment,issuelinks"}}
 	if err := c.get(ctx, "/rest/api/3/issue/"+url.PathEscape(key), params, &i); err != nil {

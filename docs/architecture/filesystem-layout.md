@@ -120,7 +120,8 @@ jira:
     email: juan@acme.com
     token_ref: secrets:jira/work     # resolved from ~/.grimoire/secrets.yaml (or env:VAR_NAME)
 linear: []
-github: []
+github:
+  - id: github                       # no token: Grimoire uses the logged-in gh CLI
 ```
 
 ### `secrets.yaml`

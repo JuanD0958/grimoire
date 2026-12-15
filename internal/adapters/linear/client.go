@@ -108,11 +108,9 @@ func toTicket(i issue) ticket.Ticket {
 	}
 	for _, l := range i.Labels.Nodes {
 		t.Labels = append(t.Labels, l.Name)
-		// Linear has no issue types; a Bug/Feature label picks the branch prefix.
-		if t.Type == "" && ticket.KindOf(l.Name) != ticket.KindDefault {
-			t.Type = l.Name
-		}
 	}
+	// Linear has no issue types; a Bug/Feature label picks the branch prefix.
+	t.Type = ticket.TypeFromLabels(t.Labels)
 	if ts, err := time.Parse(time.RFC3339, i.UpdatedAt); err == nil {
 		t.Updated = ts
 	}
@@ -158,7 +156,7 @@ func (c *Client) ListAssigned(ctx context.Context, q ports.TicketQuery) ([]ticke
 }
 
 // Get implements ports.Tracker; Linear resolves identifiers like ENG-123.
-func (c *Client) Get(ctx context.Context, key string) (ticket.Ticket, error) {
+func (c *Client) Get(ctx context.Context, key string, _ []string) (ticket.Ticket, error) {
 	var out struct {
 		Issue *detailIssue `json:"issue"`
 	}

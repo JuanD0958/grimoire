@@ -14,6 +14,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/app/apptest"
 	"github.com/JuanD0958/grimoire/internal/app/integrations"
 	"github.com/JuanD0958/grimoire/internal/domain/config"
+	"github.com/JuanD0958/grimoire/internal/domain/integration"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
@@ -157,5 +158,54 @@ func TestLinearAddImportRotateRemove(t *testing.T) {
 	}
 	if _, err := svc.Tracker("github:x"); err == nil {
 		t.Error("unknown source accepted")
+	}
+}
+
+func TestGitHubAddCheckRemove(t *testing.T) {
+	ctx := context.Background()
+	svc, home, fj, _ := setup(t)
+	if _, err := svc.AddJira(ctx, "work", "acme.atlassian.net", "me@acme.com", "good-token"); err != nil {
+		t.Fatal(err)
+	}
+	secretsBefore, _ := os.ReadFile(home.SecretsPath())
+
+	fj.GHLoggedOut = true
+	if _, err := svc.AddGitHub(ctx, "personal"); !errors.Is(err, ports.ErrUnauthorized) {
+		t.Fatalf("logged out: %v", err)
+	}
+	if cfg, _ := svc.List(ctx); len(cfg.GitHub) != 0 {
+		t.Fatal("saved while logged out")
+	}
+	fj.GHLoggedOut = false
+	if _, err := svc.AddGitHub(ctx, "Bad"); err == nil {
+		t.Error("invalid id accepted")
+	}
+	if acct, err := svc.AddGitHub(ctx, "personal"); err != nil || acct != "Test User" {
+		t.Fatalf("add: %q %v", acct, err)
+	}
+	if _, err := svc.AddGitHub(ctx, "personal"); !errors.Is(err, integration.ErrExists) {
+		t.Errorf("duplicate: %v", err)
+	}
+	if tr, err := svc.Tracker("github:personal"); err != nil || tr.Name() != "github" {
+		t.Fatalf("tracker %v", err)
+	}
+	if acct, err := svc.CheckGitHub(ctx, "personal"); err != nil || acct != "Test User" {
+		t.Errorf("check %q %v", acct, err)
+	}
+	fj.GHLoggedOut = true
+	if _, err := svc.CheckGitHub(ctx, "personal"); !errors.Is(err, ports.ErrUnauthorized) {
+		t.Errorf("check after logout: %v", err)
+	}
+	if err := svc.RemoveGitHub(ctx, "personal"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _ := svc.List(ctx); len(cfg.GitHub) != 0 || len(cfg.Jira) != 1 {
+		t.Errorf("after remove %+v", cfg)
+	}
+	if err := svc.RemoveGitHub(ctx, "personal"); !errors.Is(err, integration.ErrNotFound) {
+		t.Errorf("double remove: %v", err)
+	}
+	if after, _ := os.ReadFile(home.SecretsPath()); string(after) != string(secretsBefore) {
+		t.Error("secrets.yaml changed by GitHub add/remove")
 	}
 }
