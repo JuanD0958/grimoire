@@ -140,7 +140,7 @@ func TestGetWithCommentsAndLinks(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := Factory{}.Jira(integration.Jira{Site: srv.URL, Email: "a@b"}, "tok")
-	tk, err := c.Get(context.Background(), "ESM-1")
+	tk, err := c.Get(context.Background(), "ESM-1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

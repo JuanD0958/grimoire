@@ -91,16 +91,20 @@ func BranchName(prefix, key, title string) string {
 	return name
 }
 
+// LocalPrefix is the key prefix of manual tasks (LOCAL-1). Tracker keys
+// must never use it.
+const LocalPrefix = "LOCAL"
+
 // NextLocalKey returns LOCAL-<n> with n one above the highest existing LOCAL key.
 func NextLocalKey(existing []string) string {
 	maxN := 0
 	for _, k := range existing {
 		var n int
-		if _, err := fmt.Sscanf(k, "LOCAL-%d", &n); err == nil && n > maxN {
+		if _, err := fmt.Sscanf(k, LocalPrefix+"-%d", &n); err == nil && n > maxN {
 			maxN = n
 		}
 	}
-	return fmt.Sprintf("LOCAL-%d", maxN+1)
+	return fmt.Sprintf("%s-%d", LocalPrefix, maxN+1)
 }
 
 // ValidBranchName reports why name can't be used as a branch name. It is a

@@ -482,6 +482,8 @@ func (m *Model) modalView() string {
 		return m.linearFormView()
 	case modalImportLinear:
 		return m.importLinearView()
+	case modalGitHubForm:
+		return m.githubFormView()
 	case modalSource:
 		return m.sourceView()
 	case modalPluginInstall:

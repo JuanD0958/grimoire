@@ -32,6 +32,9 @@ type Integrations interface {
 	LegacyLinear() bool
 	ImportLegacyLinear(ctx context.Context, id string) (string, error)
 	OpenLinearKeyPage() error
+	AddGitHub(ctx context.Context, id string) (string, error)
+	RemoveGitHub(ctx context.Context, id string) error
+	CheckGitHub(ctx context.Context, id string) (string, error)
 }
 
 type setRowKind int
@@ -43,6 +46,8 @@ const (
 	setLinear
 	setAddLinear
 	setImportLinear
+	setGitHub
+	setAddGitHub
 	setBinding
 )
 
@@ -50,6 +55,7 @@ type setRow struct {
 	kind   setRowKind
 	jira   integration.Jira
 	linear integration.Linear
+	github integration.GitHub
 }
 
 // source is the row's ticket source ("jira:work"), "" for action rows.
@@ -59,6 +65,8 @@ func (r setRow) source() string {
 		return integration.TicketSource("jira", r.jira.ID)
 	case setLinear:
 		return integration.TicketSource("linear", r.linear.ID)
+	case setGitHub:
+		return integration.TicketSource("github", r.github.ID)
 	}
 	return ""
 }
@@ -81,6 +89,9 @@ type settingsState struct {
 	// Linear add / rotate form (id, key)
 	lin      [2]textinput.Model
 	linFocus int
+
+	// GitHub add form (id only: the GitHub CLI holds the login)
+	gh textinput.Model
 
 	// source picker (more than one integration)
 	sources []string
@@ -118,6 +129,8 @@ func newSettingsState() settingsState {
 	s.lin[0].Prompt, s.lin[1].Prompt = "Id   › ", "Key  › "
 	s.lin[0].Placeholder, s.lin[1].Placeholder = "personal", "lin_api_…"
 	s.lin[1].EchoMode, s.lin[1].EchoCharacter = textinput.EchoPassword, '•'
+	s.gh = textinput.New()
+	s.gh.Prompt, s.gh.Placeholder = "Connection name › ", "github"
 	return s
 }
 
@@ -137,6 +150,10 @@ func (m *Model) settingsRows() []setRow {
 	if m.set.legLin && len(m.set.cfg.Linear) == 0 {
 		rows = append(rows, setRow{kind: setImportLinear})
 	}
+	for _, g := range m.set.cfg.GitHub {
+		rows = append(rows, setRow{kind: setGitHub, github: g})
+	}
+	rows = append(rows, setRow{kind: setAddGitHub})
 	if m.hasEnv {
 		rows = append(rows, setRow{kind: setBinding})
 	}
@@ -182,6 +199,13 @@ type projectsMsg struct {
 
 type boundMsg struct{ err error }
 
+// autoBoundMsg reports AutoBind for a just-added integration.
+type autoBoundMsg struct {
+	source string
+	bound  bool
+	err    error
+}
+
 // ---------------------------------------------------------------- commands
 
 func (m *Model) settingsCmd() tea.Cmd {
@@ -212,6 +236,10 @@ func (m *Model) settingsCmd() tea.Cmd {
 			acct, err := integ.CheckLinear(ctx, l.ID)
 			status(integration.TicketSource("linear", l.ID), acct, err)
 		}
+		for _, g := range cfg.GitHub {
+			acct, err := integ.CheckGitHub(ctx, g.ID)
+			status(integration.TicketSource("github", g.ID), acct, err)
+		}
 		return msg
 	}
 }
@@ -225,12 +253,34 @@ func (m *Model) integrationCmd(busy string, fn func() (string, error), bindTo st
 }
 
 func (m *Model) projectsCmd(source string) tea.Cmd {
-	tick, ctx := m.opts.Tickets, m.ctx
+	tick, ctx, env := m.opts.Tickets, m.ctx, m.env
 	m.busy = "Loading projects…"
 	return func() tea.Msg {
-		ps, err := tick.AvailableProjects(ctx, source)
+		ps, err := tick.AvailableProjects(ctx, env, source)
 		return projectsMsg{source: source, projects: ps, err: err}
 	}
+}
+
+// autoBindCmd binds the environment when the source's choice is fixed, or
+// asks for the project picker otherwise (onAutoBound).
+func (m *Model) autoBindCmd(source string) tea.Cmd {
+	tick, ctx, env := m.opts.Tickets, m.ctx, m.env
+	return func() tea.Msg {
+		bound, err := tick.AutoBind(ctx, env, source)
+		return autoBoundMsg{source: source, bound: bound, err: err}
+	}
+}
+
+func (m *Model) onAutoBound(msg autoBoundMsg) tea.Cmd {
+	switch {
+	case msg.err != nil:
+		m.setNotice(shortErr(msg.err), true)
+		return nil
+	case !msg.bound:
+		return m.projectsCmd(msg.source)
+	}
+	m.setNotice("Tickets now come from "+msg.source, false)
+	return tea.Batch(m.settingsCmd(), m.ticketsCmd(true))
 }
 
 func (m *Model) bindCmd(source string, projects []string) tea.Cmd {
@@ -255,7 +305,7 @@ func (m *Model) onSettingsMsg(msg settingsMsg) {
 func (m *Model) onIntegrationDone(msg integrationDoneMsg) tea.Cmd {
 	m.busy = ""
 	if msg.err != nil {
-		if m.modal == modalJiraForm || m.modal == modalLinearForm {
+		if m.modal == modalJiraForm || m.modal == modalLinearForm || m.modal == modalGitHubForm {
 			m.set.err = shortErr(msg.err)
 			return nil
 		}
@@ -266,7 +316,7 @@ func (m *Model) onIntegrationDone(msg integrationDoneMsg) tea.Cmd {
 	m.setNotice(msg.notice, false)
 	cmds := []tea.Cmd{m.settingsCmd(), m.ticketsCmd(true)}
 	if msg.bindTo != "" && m.hasEnv && m.set.binding.Source == "" {
-		cmds = append(cmds, m.projectsCmd(msg.bindTo))
+		cmds = append(cmds, m.autoBindCmd(msg.bindTo))
 	}
 	return tea.Batch(cmds...)
 }
@@ -280,10 +330,8 @@ func (m *Model) onProjectsMsg(msg projectsMsg) {
 	sort.Slice(msg.projects, func(i, j int) bool { return msg.projects[i].Key < msg.projects[j].Key })
 	m.set.source, m.set.projects, m.set.pickIdx, m.set.pickErr = msg.source, msg.projects, 0, ""
 	m.set.checked = map[string]bool{}
-	if m.set.binding.Source == msg.source {
-		for _, p := range m.set.binding.Projects {
-			m.set.checked[p] = true
-		}
+	for _, p := range msg.projects {
+		m.set.checked[p.Key] = p.Selected
 	}
 	m.modal = modalProjects
 }
@@ -304,6 +352,8 @@ func (m *Model) activateSettingsRow() tea.Cmd {
 		return m.openLinearForm("")
 	case setImportLinear:
 		m.modal = modalImportLinear
+	case setAddGitHub:
+		return m.openGitHubForm()
 	case setBinding:
 		var sources []string
 		for _, r := range rows {
@@ -313,7 +363,7 @@ func (m *Model) activateSettingsRow() tea.Cmd {
 		}
 		switch {
 		case len(sources) == 0:
-			m.setNotice("Add a Jira or Linear integration first", true)
+			m.setNotice("Add a Jira, Linear or GitHub integration first", true)
 			return nil
 		case len(sources) == 1:
 			return m.projectsCmd(sources[0])
@@ -335,6 +385,11 @@ func (m *Model) activateSettingsRow() tea.Cmd {
 			acct, err := m.opts.Integrations.CheckLinear(m.ctx, row.linear.ID)
 			return "linear:" + row.linear.ID + " OK · " + acct, err
 		}, "")
+	case setGitHub:
+		return m.integrationCmd("Testing "+row.github.ID+"…", func() (string, error) {
+			acct, err := m.opts.Integrations.CheckGitHub(m.ctx, row.github.ID)
+			return "github:" + row.github.ID + " OK · " + acct, err
+		}, "")
 	}
 	return nil
 }
@@ -354,7 +409,7 @@ func (m *Model) onSettingsKey(k string) (tea.Model, tea.Cmd) {
 			return m, m.openLinearForm(row.linear.ID)
 		}
 	case "d":
-		if row.kind == setJira || row.kind == setLinear {
+		if row.kind == setJira || row.kind == setLinear || row.kind == setGitHub {
 			m.modal = modalRemoveJira
 		}
 	case "t":
@@ -478,6 +533,12 @@ func (m *Model) onRemoveKey(k string) (tea.Model, tea.Cmd) {
 			return m, m.integrationCmd("Removing…", func() (string, error) {
 				return "Removed linear:" + id + " and its key", integ.RemoveLinear(ctx, id)
 			}, "")
+		case setGitHub:
+			id := row.github.ID
+			m.modal = modalNone
+			return m, m.integrationCmd("Removing…", func() (string, error) {
+				return "Removed github:" + id, integ.RemoveGitHub(ctx, id)
+			}, "")
 		}
 	case "n", "esc":
 		m.modal = modalNone
@@ -558,6 +619,16 @@ func (m *Model) settingsList(w int) []string {
 			out = append(out, selectRow(sel, theme.Info.Render("+ Add Linear")))
 		case setImportLinear:
 			out = append(out, selectRow(sel, theme.Info.Render("↓ Import Linear from old config")))
+		case setGitHub:
+			st := m.set.status[r.source()]
+			state := theme.Good.Render("✓ " + st.account)
+			if st.err != "" {
+				state = theme.Bad.Render("✕ " + st.err)
+			}
+			out = append(out, selectRow(sel, theme.Text.Render("github:"+r.github.ID)+" "+theme.Dim.Render("gh CLI")))
+			out = append(out, "    "+state)
+		case setAddGitHub:
+			out = append(out, selectRow(sel, theme.Info.Render("+ Add GitHub")))
 		case setBinding:
 			if !envHeader {
 				out = append(out, "", theme.Dim.Render("THIS ENVIRONMENT"))
@@ -610,20 +681,26 @@ func (m *Model) importView() string {
 
 func (m *Model) removeView() string {
 	rows := m.settingsRows()
-	src := ""
+	src, what := "", "Deletes the integration and its token from secrets.yaml."
 	if m.set.idx < len(rows) {
 		src = rows[m.set.idx].source()
+		if rows[m.set.idx].kind == setGitHub {
+			what = "Deletes the integration. Nothing is stored for it in secrets.yaml,\nand the gh login is left as it is."
+		}
 	}
 	return theme.Modal().Render(theme.Title.Render("Remove "+src+"?") + "\n\n" +
-		theme.Dim.Render("Deletes the integration and its token from secrets.yaml.") + "\n\n" +
+		theme.Dim.Render(what) + "\n\n" +
 		theme.KeyHint.Render("y") + theme.Dim.Render(" remove · ") + theme.KeyHint.Render("n") + theme.Dim.Render(" cancel"))
 }
 
 func (m *Model) projectsView() string {
 	var b strings.Builder
 	title := "Projects for "
-	if strings.HasPrefix(m.set.source, "linear:") {
+	switch {
+	case strings.HasPrefix(m.set.source, "linear:"):
 		title = "Teams for "
+	case isGitHubSource(m.set.source):
+		title = "Repository for "
 	}
 	b.WriteString(theme.Title.Render(title+m.env.ID) + theme.Dim.Render("  ("+m.set.source+")") + "\n\n")
 	maxRows := max(m.h-14, 5)

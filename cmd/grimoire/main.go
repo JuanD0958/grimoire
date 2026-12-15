@@ -162,7 +162,7 @@ func runTUI() error {
 
 	secrets := filesecrets.New(home.SecretsPath())
 	integSvc := integrations.New(home, secrets, trackerFactory{}, legacy.Config{Path: filepath.Join(root, "config.yaml")}, browser.System{})
-	ticketSvc := tickets.New(home, integSvc, home, nil)
+	ticketSvc := tickets.New(home, integSvc, home, g, nil)
 	taskSvc := tasks.New(tasks.Deps{
 		Git: g, Worktrees: g, Changes: g, CodeHost: github.New(), Projects: home, Tasks: home, Sessions: home, Runtime: rt, Live: mgr,
 	}, worktreeRoot)
@@ -295,6 +295,7 @@ func selectModifier(termProgram, term string) string {
 type trackerFactory struct {
 	jira   jira.Factory
 	linear linear.Factory
+	github github.Factory
 }
 
 func (f trackerFactory) Jira(cfg integration.Jira, token string) ports.Tracker {
@@ -303,4 +304,8 @@ func (f trackerFactory) Jira(cfg integration.Jira, token string) ports.Tracker {
 
 func (f trackerFactory) Linear(cfg integration.Linear, token string) ports.Tracker {
 	return f.linear.Linear(cfg, token)
+}
+
+func (f trackerFactory) GitHub(cfg integration.GitHub) ports.Tracker {
+	return f.github.GitHub(cfg)
 }

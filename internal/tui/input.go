@@ -99,6 +99,8 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.onLinearFormKey(msg)
 	case modalImportLinear:
 		return m.onImportLinearKey(k)
+	case modalGitHubForm:
+		return m.onGitHubFormKey(msg)
 	case modalSource:
 		return m.onSourceKey(k)
 	case modalPluginInstall:

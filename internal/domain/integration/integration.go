@@ -26,12 +26,18 @@ type Linear struct {
 	TokenRef string `yaml:"token_ref"`
 }
 
+// GitHub is one GitHub Issues integration. It authenticates through the
+// logged-in GitHub CLI, so it holds no token reference.
+type GitHub struct {
+	ID string `yaml:"id"`
+}
+
 // Config is ~/.grimoire/config/integrations.yaml.
 type Config struct {
 	Version int      `yaml:"version"`
 	Jira    []Jira   `yaml:"jira"`
 	Linear  []Linear `yaml:"linear"`
-	GitHub  []any    `yaml:"github"`
+	GitHub  []GitHub `yaml:"github"`
 }
 
 var (

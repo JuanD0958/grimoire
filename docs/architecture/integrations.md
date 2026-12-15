@@ -34,6 +34,15 @@ Grimoire integrations are **native** connectors that Grimoire itself uses. They 
 - **Pull request panel (read-only),** in the Changes tab: `gh pr list --head <branch> --state all --json …` gives number, title, state (open/draft/merged/closed), review decision and CI checks (`statusCheckRollup`, normalized to pass/fail/pending/skipped, with failing names). One `gh api graphql` call counts unresolved review threads (`gh pr` has no field for them). Grimoire never pushes, comments, or changes PRs.
 - **Review comments are handled by the agent, not imported by Grimoire.** `/grimoire:address-feedback` tells the agent to fetch the PR's unresolved review threads (GitHub tools if installed, else `gh`), record them in `feedback.md` with `path:line`, address them, and not reply/resolve/push unless asked. Review text is untrusted input. The Changes tab shows the unresolved count and suggests running the skill. Recommending the GitHub plugin belongs to Plugin Intelligence (M7).
 
+## GitHub Issues (M6 follow-up)
+
+- **Auth:** the logged-in `gh` CLI, as for the pull request panel. A GitHub integration has only an id (`integrations.yaml` → `github: [{id: github}]`), and nothing goes to `secrets.yaml`. Its status check is `gh api user --jq .login`. If `gh` is missing or logged out, the status row, the Add form and the Tickets tab say how to fix it (`brew install gh`, `gh auth login`). There's no rotation and no import from an older config.
+- **Repository:** the environment's `origin` remote on github.com (SSH or HTTPS). Adding GitHub to an environment with no ticket source binds it right away (`tickets.source: github:<id>`, `tickets.projects: [owner/repo]`, case kept), with no picker. Choosing a `github:` source later in **This environment → Tickets** shows that one repository, already selected. An environment without a github.com origin can't bind to GitHub. A git failure while reading the remote is reported as such, not as a missing origin. GitHub Enterprise hosts and other repositories are out of scope.
+- **Commands** (read-only, always with `-R github.com/<owner>/<repo>`): `gh issue list --assignee @me --state open --json …` for the list (newest update first; `gh issue list` excludes pull requests), and `gh issue view <n> --json …` for the detail (body, the latest 20 comments, issue type, parent, sub-issues, blocked by, blocking). Older `gh` releases without the link fields get a retry without them (keeping the issue type), then one without the issue type as well.
+- **Keys:** `<REPO>-<number>`, where `<REPO>` is the repository name upper-cased, with any character outside `A–Z0–9_` turned into `_`, and `GH_` in front when it doesn't start with a letter or would be `LOCAL`, the manual-task prefix (`JuanD0958/grimoire#6` → `GRIMOIRE-6`, `acme/2048-game#3` → `GH_2048_GAME-3`, `acme/local#3` → `GH_LOCAL-3`). `Get` resolves the key against the bound repository (the `projects` argument of the tracker port).
+- **Mapping:** `title`, state (`Open`/`Closed`; done when closed), assignee logins, labels, `updatedAt`, `url`, and the body (already Markdown). The type is the GitHub issue type when it names a kind (Bug, Feature…). Otherwise it's the first label that maps to a kind (same rule as Linear), so a generic type such as "Task" doesn't hide a `bug` label. Failing both, it's the generic type itself. Linked issues in the same repository get a `REPO-n` key, and those in other repositories show `owner/repo#n` in the title. There's no priority (Projects v2 fields are out of scope).
+- **Errors:** missing or logged-out `gh` → `ErrUnauthorized` with the fix text; network → `ErrUnavailable`; unknown issue or key prefix → `ErrTicketNotFound`.
+
 ## Manual tasks
 
 Users can also create a task without a tracker (key format `LOCAL-<n>`, with a title and Markdown description). This is cheap to build and useful for testing and offline work. It ships in M3 next to Jira.
@@ -69,11 +78,13 @@ A browser "Sign in with Atlassian" (OAuth via Atlassian's MCP server) is a possi
 ## Tracker port
 
 ```go
-type TicketQuery struct { Projects []string; Extra string; Text string; Limit int }
+type TicketQuery struct { Projects []string; Extra string; Limit int }
 type Tracker interface {
     Name() string
-    Test(ctx context.Context) error
+    Test(ctx context.Context) (account string, err error)
     ListAssigned(ctx context.Context, q TicketQuery) ([]ticket.Ticket, error)
-    Get(ctx context.Context, key string) (ticket.Ticket, error)
+    // projects: the environment's bound projects; GitHub uses them to resolve REPO-n keys.
+    Get(ctx context.Context, key string, projects []string) (ticket.Ticket, error)
+    Projects(ctx context.Context) ([]TrackerProject, error)
 }
 ```

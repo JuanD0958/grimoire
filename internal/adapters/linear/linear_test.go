@@ -90,7 +90,7 @@ func TestListAssignedAndGet(t *testing.T) {
 	if !strings.Contains(string(f), `"nin":["completed","canceled"]`) || !strings.Contains(string(f), `"in":["ENG"]`) {
 		t.Errorf("filter %s", f)
 	}
-	got, err := tr.Get(ctx, "ENG-1")
+	got, err := tr.Get(ctx, "ENG-1", nil)
 	if err != nil || !strings.Contains(got.Description, "## Steps") {
 		t.Errorf("get %+v %v", got, err)
 	}
@@ -100,7 +100,7 @@ func TestListAssignedAndGet(t *testing.T) {
 	if len(got.Links) != 3 || got.Links[0].Relation != "blocks" || got.Links[1].Relation != "relates to" || got.Links[2].URL != "https://notion.so/x" {
 		t.Errorf("links %+v", got.Links)
 	}
-	if _, err := tr.Get(ctx, "ENG-404"); !errors.Is(err, ports.ErrTicketNotFound) {
+	if _, err := tr.Get(ctx, "ENG-404", nil); !errors.Is(err, ports.ErrTicketNotFound) {
 		t.Errorf("not found: %v", err)
 	}
 	ps, err := tr.Projects(ctx)

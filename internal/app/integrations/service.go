@@ -1,6 +1,7 @@
-// Package integrations manages native tracker integrations (Jira, Linear):
-// add with a connectivity test, rotate, remove, and one-time import from an
-// older Grimoire config. Tokens only go through ports.Secrets (ADR-0012).
+// Package integrations manages native tracker integrations (Jira, Linear,
+// GitHub): add with a connectivity test, rotate, remove, and one-time import
+// from an older Grimoire config. Tokens only go through ports.Secrets
+// (ADR-0012); GitHub uses the code host CLI's login and stores no token.
 package integrations
 
 import (
@@ -163,8 +164,14 @@ func (s *Service) Tracker(source string) (ports.Tracker, error) {
 			return nil, err
 		}
 		return s.trackers.Linear(l, token), nil
+	case "github":
+		g, ok := cfg.FindGitHub(id)
+		if !ok {
+			return nil, fmt.Errorf("%w: %s", integration.ErrNotFound, source)
+		}
+		return s.trackers.GitHub(g), nil
 	}
-	return nil, fmt.Errorf("ticket source %q isn't supported (jira or linear)", kind)
+	return nil, fmt.Errorf("ticket source %q isn't supported (jira, linear or github)", kind)
 }
 
 // TestLinear checks a Linear API key that isn't saved yet.
@@ -309,4 +316,54 @@ func (s *Service) OpenTokenPage() error {
 		return errors.New("no browser available")
 	}
 	return s.browser.Open(TokenPageURL)
+}
+
+// TestGitHub checks that the GitHub CLI is installed and logged in; returns
+// the login.
+func (s *Service) TestGitHub(ctx context.Context) (string, error) {
+	return s.trackers.GitHub(integration.GitHub{}).Test(ctx)
+}
+
+// AddGitHub tests the GitHub CLI login and saves the integration. Nothing is
+// saved if the test fails or the id is taken. No secret is stored.
+func (s *Service) AddGitHub(ctx context.Context, id string) (string, error) {
+	if !integration.ValidID(id) {
+		return "", fmt.Errorf("invalid integration id %q (lowercase letters, digits, dashes)", id)
+	}
+	cfg, err := s.store.LoadIntegrations()
+	if err != nil {
+		return "", err
+	}
+	if _, ok := cfg.FindGitHub(id); ok {
+		return "", fmt.Errorf("%w: github:%s", integration.ErrExists, id)
+	}
+	account, err := s.TestGitHub(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := cfg.PutGitHub(integration.GitHub{ID: id}); err != nil {
+		return "", err
+	}
+	return account, s.store.SaveIntegrations(cfg)
+}
+
+// CheckGitHub tests a saved GitHub integration; returns the login.
+func (s *Service) CheckGitHub(ctx context.Context, id string) (string, error) {
+	t, err := s.Tracker("github:" + id)
+	if err != nil {
+		return "", err
+	}
+	return t.Test(ctx)
+}
+
+// RemoveGitHub deletes the integration. It has no secret to delete.
+func (s *Service) RemoveGitHub(ctx context.Context, id string) error {
+	cfg, err := s.store.LoadIntegrations()
+	if err != nil {
+		return err
+	}
+	if err := cfg.RemoveGitHub(id); err != nil {
+		return err
+	}
+	return s.store.SaveIntegrations(cfg)
 }
