@@ -95,6 +95,7 @@ grimoire
 | **Feature** (Story, Task, …) | `context` → `spec` ✋ → `plan` ✋ → `implement-plan` → `verify` → `review` → `address-feedback` |
 | **Bug** | `context` → `root-cause` ✋ → `plan` ✋ → `fix` (test first) → `verify` → `review` |
 | **Investigation** (Spike, …) | `context` → `investigate` → `report` ✋ |
+| **Small change** (pick it with `w`; never automatic) | `context` (one scope checkpoint) → `implement` → `verify`; no spec, plan or approvals. It stops and recommends the Feature track if the change is bigger or less clear than expected |
 | **Ticket triage** (pick it with `w`; never automatic) | `ticket-triage` ✋, one command (context + wiki, Definition-of-Ready check, false-positive check, verdict and a draft reply; read-only, caches wiki findings in `<repo>/.grimoire/memory/wiki-index.md`) |
 
 Each command is `/grimoire:<name>`; ✋ marks a stage that needs your approval. The mapping from ticket type to workflow is configurable in `<repo>/.grimoire/project.yaml` (`workflows_by_type`).

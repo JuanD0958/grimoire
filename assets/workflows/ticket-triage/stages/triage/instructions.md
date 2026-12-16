@@ -92,6 +92,8 @@ Follow the first decision tree that matches.
 - When: the ticket passes the DoR checks and is not a config false positive.
 - Do: list the likely entry-point files and services (`path:line`) to start debugging, and highlight related past PRs, tickets and edge cases.
 
+**Tiny tickets:** when the verdict is `🟢 READY` (scenario C or D) and the change is tiny and confined to one area (a typo, a config tweak, a one-line fix), add one line to "Next action" suggesting the `small-change` workflow (the developer picks it with `w` before the first stage starts). Never suggest it for `🟡 NEEDS CLARIFICATION` or `🔴 LIKELY FALSE POSITIVE`, or when the change touches several areas or needs a design decision. It's only a suggestion: you never start or select another workflow.
+
 If two scenarios fit (for example C with a config risk), report the more blocking one first and mention the other. Give a confidence score (0–100%) and what would change it. Confidence above 80% needs direct proof (file:line, wiki rule, or a quoted comment).
 
 ## Step 7: Write triage.md

@@ -1,0 +1,11 @@
+version: 1
+id: implementation
+name: Implementation
+skill: implement
+description: "Make the confirmed change, with a test where it makes sense."
+depends_on:
+  - { stage: context, requires: done }
+inputs: [ticket.md, context.md]
+outputs: [implementation.md]
+approval: none
+optional: false

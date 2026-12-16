@@ -1,0 +1,10 @@
+version: 1
+id: context
+name: Context
+skill: context
+description: "Read the ticket and the relevant code, then confirm understanding and scope with the developer."
+depends_on: []
+inputs: [ticket.md]
+outputs: [context.md]
+approval: none
+optional: false

@@ -16,6 +16,7 @@ The filesystem is the only persistent store ([ADR-0003](../decisions/0003-filesy
 │   ├── software-development/  # Feature (spec-driven)
 │   ├── bug-fix/               # Bug Fix (root cause first)
 │   ├── technical-investigation/
+│   ├── small-change/          # tiny tickets: context → implement → verify, no approvals
 │   ├── ticket-triage/         # ticket triage / Definition-of-Ready gate
 │   └── .backup/               # previous copies replaced by "U update built-in"
 ├── plugins/

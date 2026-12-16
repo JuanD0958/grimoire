@@ -1,0 +1,11 @@
+version: 1
+id: verification
+name: Verification
+skill: verify
+description: "Check the acceptance criteria and run the repository's tests and linters."
+depends_on:
+  - { stage: implementation, requires: done }
+inputs: [ticket.md, context.md, implementation.md]
+outputs: [verification.md]
+approval: none
+optional: false

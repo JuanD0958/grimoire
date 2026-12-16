@@ -4,7 +4,7 @@ The engine **loads, merges, validates, and explains** workflows, tracks per-task
 
 ## Built-in workflows (v2: spec-driven, human in the loop)
 
-Three tracks, plus the manual `ticket-triage` workflow ([ADR-0013](../decisions/0013-spec-driven-hitl-workflows.md), superseding ADR-0009). Every stage's skill also includes the shared **protocols** (below).
+Three tracks, plus the manual-pick `small-change` and `ticket-triage` workflows ([ADR-0013](../decisions/0013-spec-driven-hitl-workflows.md), superseding ADR-0009). Every stage's skill also includes the shared **protocols** (below).
 
 **`software-development`: Feature (spec-driven)**
 
@@ -24,6 +24,16 @@ Three tracks, plus the manual `ticket-triage` workflow ([ADR-0013](../decisions/
 **`bug-fix`: Bug Fix (root cause first)**: `context` → `rca` (`/grimoire:root-cause`: reproduction, hypothesis table H1… open/ruled out/confirmed, evidence, mechanism, blast radius, regression test design; **approval** only once confirmed by evidence) → `planning` (needs rca approved; fix + regression test + data repair; **approval**) → `implementation` (`/grimoire:fix`, test first: the regression test must fail before the fix) → `verification` → `review`.
 
 **`technical-investigation`**: `context` → `investigation` (`/grimoire:investigate`, `findings.md`, checkpoints "approach" and "findings so far") → `report` (**approval**).
+
+**`small-change`** (tiny tickets; never auto-selected, pick it with `w` before the first stage starts): `context` → `implementation` → `verification`, with no spec, plan, review or approval gates.
+
+| # | Stage id | Skill | Depends on | Output |
+|---|---|---|---|---|
+| 1 | `context` | `/grimoire:context` | — | `context.md` (checkpoint "scope"; no living specs) |
+| 2 | `implementation` | `/grimoire:implement` | context done | `implementation.md` + code (a test where it makes sense) |
+| 3 | `verification` | `/grimoire:verify` | implementation done | `verification.md` (each acceptance criterion, repo tests and linters) |
+
+Every stage ends with the same safety valve: if the change touches many areas, needs data the agent can't reach, or has unclear intent, it stops at a checkpoint and recommends `software-development`. The recommendation is advisory: a task can't switch workflows once a stage has started (`workflows.Select` returns `ErrWorkflowStarted`), so the stage tells the developer the ticket needs `software-development` and that they can continue anyway or stop and handle the switch outside the workflow (mid-task switching is a follow-up). `ticket-triage` may suggest `small-change` for READY tiny, single-area tickets. Like the other built-ins it is seeded into `~/.grimoire/workflows/` at start if its folder is missing, so existing homes get it without `U`.
 
 **`ticket-triage`** (triage; never auto-selected, pick it with `w`): Definition-of-Ready gate for tickets that may need more detail. One stage, `triage`, run by one command (`/grimoire:ticket-triage`, output `triage.md`, **approval**): full ticket and all comments, linked/parent tickets, repo cross-check, wiki search using the `<repo>/.grimoire/memory/wiki-index.md` cache; DoR scorecard, false-positive/misconfiguration check, verdict `🟢 READY` / `🟡 NEEDS CLARIFICATION` / `🔴 LIKELY FALSE POSITIVE` with confidence, ready-to-post reply. Checkpoints: "context" (only when it has questions) and "verdict". Read-only: it never edits code or the tracker.
 

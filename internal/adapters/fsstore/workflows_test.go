@@ -17,7 +17,7 @@ func TestBuiltinWorkflowsSeedAndResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids, err := h.ListGlobalWorkflows()
-	if err != nil || strings.Join(ids, ",") != "bug-fix,software-development,technical-investigation,ticket-triage" {
+	if err != nil || strings.Join(ids, ",") != "bug-fix,small-change,software-development,technical-investigation,ticket-triage" {
 		t.Fatalf("%v %v", ids, err)
 	}
 	for _, id := range ids {
@@ -194,7 +194,7 @@ func TestArchiveStageInBuiltin(t *testing.T) {
 		t.Errorf("skip: %v %+v", err, st.State("archive"))
 	}
 	// Other built-ins are unchanged.
-	for _, id := range []string{"bug-fix", "technical-investigation", "ticket-triage"} {
+	for _, id := range []string{"bug-fix", "small-change", "technical-investigation", "ticket-triage"} {
 		w, err := h.LoadGlobalWorkflow(id)
 		if err != nil {
 			t.Fatal(err)
@@ -241,5 +241,168 @@ func TestLivingSpecsInstructionsKeepKeyRules(t *testing.T) {
 				t.Errorf("%s instructions lost %q", id, k)
 			}
 		}
+	}
+}
+
+func TestSmallChangeWorkflowShape(t *testing.T) {
+	h, _ := NewHome(filepath.Join(tempDir(t), ".grimoire"), config.Defaults("rt", nil))
+	if _, err := h.Init(); err != nil {
+		t.Fatal(err)
+	}
+	l, err := h.LoadGlobalWorkflow("small-change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := workflow.Resolve(l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids, skills, outputs []string
+	for _, s := range e.Stages {
+		ids = append(ids, s.ID)
+		skills = append(skills, s.Skill)
+		outputs = append(outputs, s.Outputs...)
+		if s.Approval != workflow.ApprovalNone {
+			t.Errorf("%s requires approval %q", s.ID, s.Approval)
+		}
+	}
+	if strings.Join(ids, ",") != "context,implementation,verification" ||
+		strings.Join(skills, ",") != "context,implement,verify" ||
+		strings.Join(outputs, ",") != "context.md,implementation.md,verification.md" {
+		t.Errorf("stages %v skills %v outputs %v", ids, skills, outputs)
+	}
+	if len(e.Protocols) != 3 {
+		t.Errorf("protocols %+v", e.Protocols)
+	}
+	// No approval gates, and each stage waits only for the previous one to be done.
+	for skill, g := range workflow.Gates(e) {
+		if len(g.Requires) != 0 {
+			t.Errorf("/%s is gated by approvals: %+v", skill, g.Requires)
+		}
+	}
+	st := workflow.NewTaskState(e)
+	if ok, _ := st.Readiness(e, "context"); !ok {
+		t.Error("context not ready at start")
+	}
+	if ok, _ := st.Readiness(e, "implementation"); ok {
+		t.Error("implementation ready before context is done")
+	}
+	st.Stages["context"].State = workflow.Done
+	if ok, why := st.Readiness(e, "implementation"); !ok {
+		t.Errorf("implementation not ready with context done and no approval: %s", why)
+	}
+	if ok, _ := st.Readiness(e, "verification"); ok {
+		t.Error("verification ready before implementation is done")
+	}
+	st.Stages["implementation"].State = workflow.Done
+	if ok, why := st.Readiness(e, "verification"); !ok {
+		t.Errorf("verification not ready: %s", why)
+	}
+}
+
+// Seeding adds a built-in that is missing from an older home and leaves
+// the folders that exist alone (spec R7.S2).
+func TestSeedAddsMissingBuiltinWithoutTouchingOthers(t *testing.T) {
+	h, _ := NewHome(filepath.Join(tempDir(t), ".grimoire"), config.Defaults("rt", nil))
+	if _, err := h.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(h.WorkflowsDir(), "small-change")); err != nil {
+		t.Fatal(err)
+	}
+	edited := filepath.Join(h.WorkflowsDir(), "bug-fix", "workflow.yaml")
+	if err := os.WriteFile(edited, []byte("edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SeedWorkflows(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(h.WorkflowsDir(), "small-change", BuiltinManifest)); err != nil {
+		t.Errorf("small-change not re-seeded with its manifest: %v", err)
+	}
+	if mustRead(t, edited) != "edited\n" {
+		t.Error("an existing built-in folder was overwritten")
+	}
+}
+
+// The small-change rules live in stage instructions, so pin the key ones
+// (spec R2–R5).
+func TestSmallChangeInstructionsKeepKeyRules(t *testing.T) {
+	h, _ := NewHome(filepath.Join(tempDir(t), ".grimoire"), config.Defaults("rt", nil))
+	if _, err := h.Init(); err != nil {
+		t.Fatal(err)
+	}
+	l, err := h.LoadGlobalWorkflow("small-change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := workflow.Resolve(l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(id string) string {
+		s, ok := e.Stage(id)
+		if !ok {
+			t.Fatalf("no %s stage", id)
+		}
+		return s.Instructions + "\n" + s.Template
+	}
+	// Every stage can escalate to the full workflow at a checkpoint.
+	for _, id := range []string{"context", "implementation", "verification"} {
+		tx := text(id)
+		for _, k := range []string{"software-development", "checkpoint", "Escalate", "isn't supported yet", "continue anyway"} {
+			if !strings.Contains(tx, k) {
+				t.Errorf("%s lost %q", id, k)
+			}
+		}
+	}
+	ctx := text("context")
+	for _, bad := range []string{".grimoire/specs", "living spec", "apabilit"} {
+		if strings.Contains(ctx, bad) {
+			t.Errorf("context mentions %q", bad)
+		}
+	}
+	if n := strings.Count(ctx, "Checkpoint \"scope\""); n != 1 {
+		t.Errorf("context must define exactly one checkpoint \"scope\", found %d", n)
+	}
+	for id, keys := range map[string][]string{
+		"implementation": {"Add or adjust a test", "confirmed in context.md", "files already changed", "implementation.md"},
+		"verification":   {"linters", "acceptance criteri", "verification.md", "Evidence"},
+	} {
+		tx := text(id)
+		for _, k := range keys {
+			if !strings.Contains(tx, k) {
+				t.Errorf("%s lost %q", id, k)
+			}
+		}
+	}
+}
+
+// Triage may recommend small-change, only for ready tiny tickets, and stays
+// a suggestion (spec R8).
+func TestTriageRecommendsSmallChangeOnlyForTinyReadyTickets(t *testing.T) {
+	h, _ := NewHome(filepath.Join(tempDir(t), ".grimoire"), config.Defaults("rt", nil))
+	if _, err := h.Init(); err != nil {
+		t.Fatal(err)
+	}
+	l, err := h.LoadGlobalWorkflow("ticket-triage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := workflow.Resolve(l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tri, _ := e.Stage("triage")
+	for _, k := range []string{
+		"`small-change`", "tiny and confined to one area", "Never suggest it for `🟡 NEEDS CLARIFICATION`",
+		"`🔴 LIKELY FALSE POSITIVE`", "you never start or select another workflow",
+	} {
+		if !strings.Contains(tri.Instructions, k) {
+			t.Errorf("triage instructions lost %q", k)
+		}
+	}
+	if l.Def.WorkflowVersion != "1.2.0" {
+		t.Errorf("workflow_version %q, want 1.2.0", l.Def.WorkflowVersion)
 	}
 }

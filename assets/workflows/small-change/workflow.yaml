@@ -1,0 +1,8 @@
+version: 1
+id: small-change
+name: Small Change
+description: "Tiny tickets: context (one scope checkpoint) → implementation → verification; no spec, no plan, no approvals. Escalates to software-development when the change is bigger or less clear than expected"
+workflow_version: 1.0.0
+stages: [context, implementation, verification]
+protocols: [ticket-context, checkpoints, evidence]
+requires_capabilities: []

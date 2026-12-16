@@ -18,7 +18,7 @@ The main ranking is **value**: how much better a typical Grimoire user's day get
 | 4 | **Lint artifacts before approval.** A pure-Go check: every requirement has WHEN/THEN scenarios and stable IDs, and every plan task has `verifies:` IDs that together cover all scenarios. Runs when the user presses `a` and blocks approval if it finds errors. | Medium | S | G3 | — | Idea |
 | 5 | **Parallel, scored review.** The `review` stage runs 3–4 focused reviewers (spec compliance, bugs, security, conventions) and keeps only findings with confidence ≥ 80, each with `file:line`. | Medium | XS–S | G4 | — | Idea |
 | 6 | **Detect conflicting methodology plugins.** Preflight and Plugin Intelligence detect superpowers, SkillFramework or Spec Framework skills and folders, then warn the user or offer to turn them off for Grimoire sessions. Can also read `.planning/codebase/*.md` as repo memory. | Medium | S–M | Comparison, interop section | Spike S-2 (can a plugin be turned on or off for one session?) | Idea |
-| 7 | **`small-change` workflow:** context (with a checkpoint) → implementation → verification, with no spec. Triage can recommend it for tiny tickets. | Medium | XS–S | G5 | — | Idea |
+| 7 | **`small-change` workflow:** context (with a checkpoint) → implementation → verification, with no spec. Triage can recommend it for tiny tickets. | Medium | XS–S | G5 | — | Done (GRIMOIRE-13) |
 | 8 | **Personal and repo skill libraries plus a session picker.** Skills live in `~/.grimoire/skills/` and `<repo>/.grimoire/skills/`. A picker at session start shows the workflow's preloaded skills already checked. The chosen set and content hashes are saved in the session YAML so resume rebuilds it. **Ships together with #9.** | Medium | M | custom-skills step 2 | #3; S-4 (plugin dir per skill-set hash) | Idea |
 | 9 | **Inspect and approve library skills on first load.** Show the skill's files with bundled scripts flagged. The approval is pinned to the content hash, so a changed skill needs approval again. | Medium (needed for #8 to be safe) | S | custom-skills step 3 | #8 | Idea |
 | 10 | **Tests-first rule** in `software-development/implementation`: for each task, write or adjust the test first and confirm it fails for the right reason. | Low–Medium | XS | G6 | — | Idea |
@@ -35,7 +35,7 @@ The main ranking is **value**: how much better a typical Grimoire user's day get
 
 ## Quick wins
 
-Items that are cheap enough to do anytime, regardless of rank: **#5, #7, #10** are mostly workflow-instruction changes, and **#4** is small and self-contained Go code.
+Items that are cheap enough to do anytime, regardless of rank: **#5, #10** are mostly workflow-instruction changes (#7 is done), and **#4** is small and self-contained Go code.
 
 ## Spikes that unblock items
 
