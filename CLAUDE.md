@@ -36,7 +36,7 @@ Grimoire is a Go TUI (Bubble Tea) that hosts real Claude Code sessions in embedd
 - Single test: `go test ./internal/tui/ -run TestMainLayoutGolden` (any package, `-run <regex>`); add `-count=1` to skip the cache
 - Arch rules only: `go test ./internal/archtest/`
 - `make lint`: golangci-lint v2 (`.golangci.yml`; CI pins v2.15.0). `spikes/` is a separate Go module: excluded from `go test ./...` and lint, so build or test it from `cd spikes`
-- CI also runs `go test` for `internal/{domain,app,archtest,tui}` on Linux, so tests in those packages must not depend on macOS
+- CI also runs `go test -race -count=1 ./...` on Linux, so no test may depend on macOS or contain a data race. A separate Linux `lint` job runs golangci-lint and a `go mod tidy` drift check (`git diff --exit-code go.mod go.sum`): run `go mod tidy` after changing dependencies
 - `make run`: build and start the TUI
 - `make install` / `make link` / `make uninstall` (logic in `scripts/install.sh`, bash 3.2-compatible): copy or symlink to `$(BINDIR)` (default `~/.local/bin`). The running binary resolves symlinks and writes its real path into each session's hook settings, so with `make link` hooks call the repo's `bin/grimoire`. `make help` lists targets
 - `make golden`: regenerate TUI golden files after an intended layout change
