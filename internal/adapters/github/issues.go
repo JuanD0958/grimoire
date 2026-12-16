@@ -191,8 +191,11 @@ func (t *Tracker) ListAssigned(ctx context.Context, q ports.TicketQuery) ([]tick
 	var all []ticket.Ticket
 	for _, repo := range q.Projects {
 		args := func(fields string) []string {
-			return []string{"issue", "list", "-R", "github.com/" + repo, "--assignee", "@me", "--state", "open",
-				"--limit", strconv.Itoa(limit), "--json", fields}
+			a := []string{"issue", "list", "-R", "github.com/" + repo}
+			if !q.AllAssignees {
+				a = append(a, "--assignee", "@me")
+			}
+			return append(a, "--state", "open", "--limit", strconv.Itoa(limit), "--json", fields)
 		}
 		out, err := t.run(ctx, args(listFields)...)
 		if unknownField(err) { // older gh without issueType

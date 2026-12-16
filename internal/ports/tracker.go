@@ -21,6 +21,8 @@ type TicketQuery struct {
 	Projects []string
 	Extra    string // extra filter (JQL for Jira), ANDed
 	Limit    int
+	// AllAssignees lists every unfinished ticket, not only the viewer's.
+	AllAssignees bool
 }
 
 // TrackerProject is a project/team in a tracker. Selected marks the projects
