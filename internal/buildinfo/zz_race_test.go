@@ -20,3 +20,4 @@ func TestDeliberateRace(t *testing.T) {
 	wg.Wait()
 	_ = n
 }
+// second push
