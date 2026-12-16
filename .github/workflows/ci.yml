@@ -4,22 +4,50 @@ on:
     branches: [main, "milestone/**"]
   pull_request:
 
+# The token only needs to read the repo; no job writes to it.
+permissions:
+  contents: read
+
+# A newer push to a PR cancels the older run. Pushes to main and milestone/**
+# are never cancelled, so every landed commit keeps its result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test-macos:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
+        with: { go-version-file: go.mod, cache: true, cache-dependency-path: go.sum }
       - run: go build ./...
       - run: go test ./...          # includes internal/archtest (import boundaries)
-      - uses: golangci/golangci-lint-action@v8
-        with: { version: v2.15.0 }
 
+  # Kept under this id so existing required checks still match. It now tests the
+  # whole tree under the race detector; macOS minutes stay race-free on purpose.
   test-core-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache: true, cache-dependency-path: go.sum }
       - run: go test -race -count=1 ./...
+
+  # Independent of the test jobs (no `needs`), so lint and drift fail fast.
+  # The tree has no build tags, so Linux lints the same files as macOS would.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: true, cache-dependency-path: go.sum }
+      - name: go.mod and go.sum are tidy
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+      - uses: golangci/golangci-lint-action@v8
+        with: { version: v2.15.0 }
