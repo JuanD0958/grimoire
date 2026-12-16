@@ -81,6 +81,13 @@ func setup(t *testing.T) fixture { return setupWith(t, nil) }
 // setupWith is setup with a workflow provider (nil = no workflow).
 func setupWith(t *testing.T, wfp sessions.WorkflowProvider) fixture {
 	t.Helper()
+	return setupTasks(t, wfp, nil)
+}
+
+// setupTasks is setupWith where the manager reads and writes tasks through
+// wrap(home) (nil = the home itself).
+func setupTasks(t *testing.T, wfp sessions.WorkflowProvider, wrap func(ports.TaskStore) ports.TaskStore) fixture {
+	t.Helper()
 	base, _ := filepath.EvalSymlinks(t.TempDir())
 	home, err := fsstore.NewHome(filepath.Join(base, "home"), config.Defaults("fake", nil))
 	if err != nil {
@@ -111,9 +118,13 @@ func setupWith(t *testing.T, wfp sessions.WorkflowProvider) fixture {
 	}
 	rt := &fakeRuntime{script: echoScript}
 	evs := home.Events()
+	var taskStore ports.TaskStore = home
+	if wrap != nil {
+		taskStore = wrap(home)
+	}
 	m := sessions.New(sessions.Deps{
 		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{},
-		Tasks: home, Sessions: home, Events: evs, Specs: home, Workflows: wfp,
+		Tasks: taskStore, Sessions: home, Events: evs, Specs: home, Workflows: wfp,
 	}, sessions.Config{
 		HookCommand: []string{"/bin/true"}, TerminateTimeout: 300 * time.Millisecond, HomeDir: home.Root,
 	})

@@ -385,10 +385,19 @@ func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task
 	if wf != nil {
 		l.wfHash = wf.Hash
 	}
-	t.LastSession = s.ID
-	t.Status = task.Active
-	if err := m.d.Tasks.SaveTask(env.Path, t); err != nil {
-		m.d.Log.Warn("save task", "task", t.Key, "err", err)
+	// The caller's t can predate changes made since it was read (e.g. the
+	// workflow picked before the start), so update only the fields owned
+	// here on a fresh copy. If it can't be read, skip the save rather than
+	// overwrite task.yaml with a possibly stale struct.
+	if fresh, err := m.d.Tasks.GetTask(env.Path, t.Key); err != nil {
+		m.d.Log.Warn("reload task", "task", t.Key, "err", err)
+	} else {
+		t = fresh
+		t.LastSession = s.ID
+		t.Status = task.Active
+		if err := m.d.Tasks.SaveTask(env.Path, t); err != nil {
+			m.d.Log.Warn("save task", "task", t.Key, "err", err)
+		}
 	}
 	l.task = t
 
