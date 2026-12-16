@@ -202,7 +202,7 @@ func (s *Service) Assigned(ctx context.Context, env environment.Environment, for
 	tr, err := s.trackers.Tracker(b.Source)
 	if err == nil {
 		var got []ticket.Ticket
-		got, err = tr.ListAssigned(ctx, ports.TicketQuery{Projects: b.Projects, Extra: b.JQLExtra, Limit: 200})
+		got, err = tr.ListAssigned(ctx, ports.TicketQuery{Projects: b.Projects, Extra: b.JQLExtra, Limit: 200, AllAssignees: true})
 		if err == nil {
 			open := got[:0]
 			for _, t := range got {

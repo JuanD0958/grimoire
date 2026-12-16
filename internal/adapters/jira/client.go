@@ -64,7 +64,10 @@ func (c *Client) Test(ctx context.Context) (string, error) {
 
 // JQL builds the default assigned-tickets query.
 func JQL(q ports.TicketQuery) string {
-	parts := []string{"assignee = currentUser()", "statusCategory != Done"}
+	parts := []string{"statusCategory != Done"}
+	if !q.AllAssignees {
+		parts = append([]string{"assignee = currentUser()"}, parts...)
+	}
 	if len(q.Projects) > 0 {
 		quoted := make([]string, len(q.Projects))
 		for i, p := range q.Projects {

@@ -135,12 +135,22 @@ func (c *Client) ListAssigned(ctx context.Context, q ports.TicketQuery) ([]ticke
 				Nodes []issue `json:"nodes"`
 			} `json:"assignedIssues"`
 		} `json:"viewer"`
+		Issues struct {
+			Nodes []issue `json:"nodes"`
+		} `json:"issues"`
 	}
-	gql := `query($first: Int!, $filter: IssueFilter) { viewer { assignedIssues(first: $first, filter: $filter, orderBy: updatedAt) { nodes { ` + issueFields + ` } } } }`
+	conn := `viewer { assignedIssues(first: $first, filter: $filter, orderBy: updatedAt) { nodes { ` + issueFields + ` } } }`
+	if q.AllAssignees {
+		conn = `issues(first: $first, filter: $filter, orderBy: updatedAt) { nodes { ` + issueFields + ` } }`
+	}
+	gql := `query($first: Int!, $filter: IssueFilter) { ` + conn + ` }`
 	if err := c.query(ctx, gql, map[string]any{"first": limit, "filter": filter}, &out); err != nil {
 		return nil, err
 	}
 	nodes := out.Viewer.AssignedIssues.Nodes
+	if q.AllAssignees {
+		nodes = out.Issues.Nodes
+	}
 	rank := func(p int) int {
 		if p == 0 {
 			return 5
