@@ -52,7 +52,8 @@ var ghPathPattern = regexp.MustCompile(`^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A
 
 // ParseGitHubRemote extracts "owner/repo" from a github.com remote URL:
 // scp-like ([user@]github.com:o/r.git) or a URL (ssh, https, http, git)
-// with any user info or port. The host matches case-insensitively; the
+// with any user info or port. The host (github.com or ssh.github.com) matches
+// case-insensitively; the
 // owner/repo case is kept.
 func ParseGitHubRemote(remote string) (string, bool) {
 	r := strings.TrimSpace(remote)
@@ -73,7 +74,9 @@ func ParseGitHubRemote(remote string) (string, bool) {
 		}
 		host, path = hostPart, p
 	}
-	if !strings.EqualFold(host, "github.com") {
+	// ssh.github.com is GitHub's ssh-over-443 host, a common ssh_config
+	// HostName for github.com.
+	if !strings.EqualFold(host, "github.com") && !strings.EqualFold(host, "ssh.github.com") {
 		return "", false
 	}
 	path = strings.TrimPrefix(path, "/")

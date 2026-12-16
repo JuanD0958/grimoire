@@ -20,6 +20,7 @@ import (
 // CLI is the git CLI adapter.
 type CLI struct {
 	Binary string // defaults to "git"
+	SSH    string // defaults to "ssh"; used to resolve host aliases in remotes
 }
 
 var _ ports.Git = (*CLI)(nil)
@@ -206,13 +207,17 @@ func (g *CLI) BranchExists(ctx context.Context, repo, name string) (bool, error)
 }
 
 // RemoteURL implements ports.Git: the fetch URL of remote name, "" when the
-// repository has no such remote.
+// repository has no such remote. An ssh host alias from ~/.ssh/config is
+// replaced by the real host it points to (see resolveSSHAlias).
 func (g *CLI) RemoteURL(ctx context.Context, repo, name string) (string, error) {
 	u, err := g.run(ctx, repo, "remote", "get-url", "--", name)
 	if err != nil && strings.Contains(err.Error(), "No such remote") {
 		return "", nil
 	}
-	return u, err
+	if err != nil {
+		return u, err
+	}
+	return g.resolveSSHAlias(ctx, u), nil
 }
 
 // EnsureWorktree implements ports.Worktrees:

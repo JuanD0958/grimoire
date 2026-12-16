@@ -38,7 +38,8 @@ type Git interface {
 	// BranchExists reports whether a local branch called name exists.
 	BranchExists(ctx context.Context, repo, name string) (bool, error)
 	// RemoteURL returns the fetch URL of the remote called name, or "" when
-	// the repository has no such remote.
+	// the repository has no such remote. An ssh host alias is resolved to
+	// the real host, so callers can recognise the code host.
 	RemoteURL(ctx context.Context, repo, name string) (string, error)
 }
 
