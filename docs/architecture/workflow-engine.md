@@ -132,6 +132,41 @@ overrides:
 
 Global files are never written to by override logic.
 
+## Linting
+
+`grimoire workflow lint <dir> [--json]` is a hidden command that checks one workflow folder (the folder that holds `workflow.yaml`), installed or not. It reads only: it never creates the home, takes the lock or writes. The workflow creator, the install step and CI use it.
+
+- **Errors** mean the workflow cannot load or run. **Warnings** mean it runs but looks suspicious; they never block an install.
+- **Exit codes:** `0` no errors (warnings allowed), `1` at least one error, `2` usage error or a folder that is missing or has no `workflow.yaml`.
+- **Text output:** one line per finding, `severity  rule  stage  message` (`-` when the finding is about the whole workflow), then `N errors, M warnings`. **`--json`** prints `{"findings":[{"rule","severity","stage","message"}],"errors":N,"warnings":M}` and nothing else (the stage is `""` for workflow-level findings).
+- **Protocol names** resolve from the sibling `<dir>/../_protocols/`, then the home's `workflows/_protocols/`, then the embedded built-in protocols. A `_protocols` folder inside `<dir>` is ignored.
+- **`extends` workflows** are linted for what their own folder shows (schema, paths, protocol names, secret-like text); one `base-skipped` warning says the base-dependent rules were not checked.
+- Every built-in workflow lints with no findings; a test enforces it.
+
+Rule ids are a stable contract. Text from the draft (folder names, ids) is printed with control characters replaced by `?`, so a draft cannot inject terminal escapes into the report.
+
+| Rule | Tier | Meaning |
+|---|---|---|
+| `schema` | error | a YAML file breaks its JSON Schema, or a workflow file cannot be read (not a regular file, broken symlink) |
+| `missing-stage` | error | a listed stage has no folder or `stage.yaml` |
+| `stage-id-mismatch` | error | `stage.yaml` id differs from its folder |
+| `no-stages`, `invalid-name`, `duplicate-stage`, `duplicate-skill`, `duplicate-output` | error | structure (shared with load-time validation) |
+| `unknown-dependency`, `dependency-cycle` | error | `depends_on` names a missing stage, or loops |
+| `bad-approval` | error | approval without an output, or `requires: approved` on a stage with no approval |
+| `unknown-protocol` | error | a protocol name that does not resolve |
+| `path-escape` | error | a file, folder or symlink that resolves outside the workflow folder |
+| `file-too-large` | error | a workflow file over 1 MiB (not read) |
+| `unproduced-input` | warning | an input nobody produces before the stage (valid: `ticket.md`, `evidence.md`, earlier outputs, the stage's own output) |
+| `unused-approval` | warning | an approval gate (not on the last stage) that no stage requires as `approved` |
+| `unlisted-stage` | warning | a `stages/<id>/` folder not listed in `stages` |
+| `short-instructions` | warning | empty instructions, or fewer than 30 words |
+| `undeclared-input` | warning | instructions mention an earlier stage's output (or `ticket.md`/`evidence.md`) that is not an input |
+| `no-human-gate` | warning | no stage has an approval gate or mentions a checkpoint |
+| `secret-like` | warning | an obvious credential pattern (the message gives file and line, never the text) |
+| `base-skipped` | warning | an `extends` workflow: base-dependent rules were skipped |
+
+The rules are pure code in `internal/domain/workflow` (`Lint`); `fsstore.LintLoad` reads the folder leniently and reports what only the filesystem can show; `cmd/grimoire` prints.
+
 ## Task stage state machine
 
 ```text

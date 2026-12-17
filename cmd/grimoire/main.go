@@ -4,6 +4,8 @@
 //	grimoire            start the TUI
 //	grimoire --version  print the version
 //	grimoire hook …     hidden: Claude Code hook bridge (implemented in M2)
+//	grimoire workflow lint <dir> [--json]
+//	                    hidden: lint a workflow folder (errors exit 1, warnings only exit 0)
 package main
 
 import (
@@ -62,6 +64,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 0
 		case "hook":
 			return runHook(args[1:], stdin, stderr)
+		case "workflow":
+			return runWorkflow(args[1:], stdout, stderr)
 		default:
 			fmt.Fprintf(stderr, "grimoire: unknown argument %q\nRun `grimoire` to start, or `grimoire --version`.\n", args[0])
 			return 2
