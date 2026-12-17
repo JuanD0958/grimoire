@@ -6,7 +6,7 @@ description: "Merge the approved requirements into the living specs (.grimoire/s
 depends_on:
   - { stage: spec, requires: approved }
   - { stage: review, requires: done }
-inputs: [context.md, spec.md, verification.md, review.md]
+inputs: [context.md, spec.md, verification.md, review.md, implementation.md]
 outputs: [archive.md]
 approval: none
 optional: true

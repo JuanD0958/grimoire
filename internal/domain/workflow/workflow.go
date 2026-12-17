@@ -378,67 +378,8 @@ var (
 // output artifacts unique and safe, dependencies existing, graph acyclic.
 func Validate(e Effective) error {
 	var errs []error
-	if !idPattern.MatchString(e.ID) {
-		errs = append(errs, fmt.Errorf("invalid workflow id %q", e.ID))
-	}
-	if len(e.Stages) == 0 {
-		errs = append(errs, errors.New("workflow has no stages"))
-	}
-	ids, skills, outputs := map[string]bool{}, map[string]bool{}, map[string]string{}
-	for _, s := range e.Stages {
-		if !idPattern.MatchString(s.ID) {
-			errs = append(errs, fmt.Errorf("invalid stage id %q", s.ID))
-		}
-		if ids[s.ID] {
-			errs = append(errs, fmt.Errorf("duplicate stage %q", s.ID))
-		}
-		ids[s.ID] = true
-		if !skillPattern.MatchString(s.Skill) {
-			errs = append(errs, fmt.Errorf("stage %s: invalid skill name %q", s.ID, s.Skill))
-		}
-		if skills[s.Skill] {
-			errs = append(errs, fmt.Errorf("duplicate skill %q", s.Skill))
-		}
-		skills[s.Skill] = true
-		if s.Approval != ApprovalNone && s.Approval != ApprovalAfter {
-			errs = append(errs, fmt.Errorf("stage %s: approval %q (want none|after)", s.ID, s.Approval))
-		}
-		if s.Approval == ApprovalAfter && len(s.Outputs) == 0 {
-			errs = append(errs, fmt.Errorf("stage %s: approval after needs an output artifact", s.ID))
-		}
-		for _, o := range append(append([]string{}, s.Outputs...), s.Inputs...) {
-			if !artifactPattern.MatchString(o) {
-				errs = append(errs, fmt.Errorf("stage %s: invalid artifact name %q", s.ID, o))
-			}
-		}
-		for _, o := range s.Outputs {
-			if prev, dup := outputs[o]; dup {
-				errs = append(errs, fmt.Errorf("artifact %s is an output of both %s and %s", o, prev, s.ID))
-			}
-			outputs[o] = s.ID
-		}
-	}
-	for _, s := range e.Stages {
-		for _, d := range s.DependsOn {
-			if !ids[d.Stage] {
-				errs = append(errs, fmt.Errorf("stage %s depends on missing stage %q", s.ID, d.Stage))
-			}
-			switch d.Requires {
-			case RequiresDone, RequiresApproved, RequiresPresent:
-			default:
-				errs = append(errs, fmt.Errorf("stage %s: requires %q (want done|approved|present)", s.ID, d.Requires))
-			}
-			if d.Requires == RequiresApproved {
-				if dep, ok := e.Stage(d.Stage); ok && dep.Approval != ApprovalAfter {
-					errs = append(errs, fmt.Errorf("stage %s requires %s approved, but %s has no approval", s.ID, d.Stage, d.Stage))
-				}
-			}
-		}
-	}
-	if len(errs) == 0 {
-		if cyc := cycle(e); cyc != "" {
-			errs = append(errs, fmt.Errorf("dependency cycle: %s", cyc))
-		}
+	for _, f := range structuralFindings(e, nil) {
+		errs = append(errs, errors.New(f.Message))
 	}
 	return errors.Join(errs...)
 }
