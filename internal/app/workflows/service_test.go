@@ -288,3 +288,62 @@ func TestAdoptingArchiveStageKeepsStates(t *testing.T) {
 		t.Errorf("nudge: %q %v", msg, ok)
 	}
 }
+
+func TestListFlagsCustomWorkflowsAndClashes(t *testing.T) {
+	ctx := context.Background()
+	svc, home, env, _ := setup(t)
+	byID := func() map[string]workflows.Summary {
+		l, err := svc.List(ctx, env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]workflows.Summary{}
+		for _, s := range l {
+			m[s.ID] = s
+		}
+		return m
+	}
+	for id, s := range byID() {
+		if s.Custom || s.BuiltinClash {
+			t.Errorf("%s flagged without a marker: %+v", id, s)
+		}
+	}
+	marker := []byte(`{"custom": true}`)
+
+	// A custom folder with a built-in's id: custom, clash, and it still resolves.
+	dir := filepath.Join(home.WorkflowsDir(), "bug-fix")
+	if err := os.WriteFile(filepath.Join(dir, fsstore.CustomMarker), marker, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A custom folder with an unused id: custom, no clash.
+	mine := filepath.Join(home.WorkflowsDir(), "my-flow")
+	if err := os.CopyFS(mine, os.DirFS(dir)); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := os.ReadFile(filepath.Join(mine, "workflow.yaml"))
+	if err := os.WriteFile(filepath.Join(mine, "workflow.yaml"), []byte(strings.Replace(string(wf), "id: bug-fix", "id: my-flow", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(mine, fsstore.BuiltinManifest))
+
+	m := byID()
+	if s := m["bug-fix"]; !s.Custom || !s.BuiltinClash || s.Err != nil {
+		t.Errorf("bug-fix: %+v", s)
+	}
+	if s := m["my-flow"]; !s.Custom || s.BuiltinClash || s.Err != nil {
+		t.Errorf("my-flow: %+v", s)
+	}
+	if m["software-development"].Custom {
+		t.Error("an unmarked built-in is custom")
+	}
+	// No built-in update is offered for either.
+	ups, _ := svc.BuiltinUpdates(ctx)
+	for _, u := range ups {
+		if u.ID == "bug-fix" || u.ID == "my-flow" {
+			t.Errorf("update offered for custom %s", u.ID)
+		}
+	}
+	if _, err := svc.UpdateBuiltin(ctx, "bug-fix"); err == nil {
+		t.Error("UpdateBuiltin accepted a custom folder")
+	}
+}
