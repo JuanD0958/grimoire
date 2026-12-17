@@ -53,6 +53,8 @@ The task stores its tracker `issue_type`; its workflow is picked on first use. T
 
 Seeding writes `.builtin.json` (file hashes) into each built-in folder; `assets/workflows-previous.json` holds hashes of pre-manifest releases (frozen). The Workflows tab marks folders that differ from this release as **update** (unmodified older copy) or **update · edited** (local edits) and `U` replaces the folder after moving the old one to `~/.grimoire/workflows/.backup/<id>-<time>/`. Tasks then show "Workflow changed · A adopt"; states carry over by stage id. Prefer repo overrides for local changes.
 
+Custom workflows (installed by Grimoire, marked `custom`) are never touched by these updates, and the `workflow-creator` built-in is loaded from embedded assets, not seeded: see [ADR-0016](../decisions/0016-custom-workflows-and-protected-creator.md).
+
 ## Definition format
 
 ```text
@@ -94,6 +96,8 @@ optional: false
 ```
 
 ## Repository overrides
+
+Repo overrides cannot shadow or extend the protected `workflow-creator`, and they are the supported way to share a workflow today; see [ADR-0016](../decisions/0016-custom-workflows-and-protected-creator.md).
 
 `<repo>/.grimoire/workflows/<id>/workflow.yaml`:
 
