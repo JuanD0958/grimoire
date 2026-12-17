@@ -246,3 +246,7 @@ func PlanRetention(entries []HistoryEntry) (kept, dropped []HistoryEntry) {
 	}
 	return entries[:limit], entries[limit:]
 }
+
+// ValidID reports whether id is a well-formed workflow id (lowercase
+// kebab-case, not starting with "_"), so it is safe as one path element.
+func ValidID(id string) bool { return idPattern.MatchString(id) }
