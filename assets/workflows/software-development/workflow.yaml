@@ -2,7 +2,7 @@ version: 1
 id: software-development
 name: Feature (spec-driven)
 description: Ticket context → spec (approval) → plan (approval) → implementation → verification → review → archive specs (optional)
-workflow_version: 2.1.0
+workflow_version: 2.1.1
 stages: [context, spec, planning, implementation, verification, review, feedback, archive]
 protocols: [ticket-context, checkpoints, evidence]
 requires_capabilities: []
