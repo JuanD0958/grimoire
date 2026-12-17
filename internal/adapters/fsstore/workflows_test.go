@@ -243,3 +243,36 @@ func TestLivingSpecsInstructionsKeepKeyRules(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomMarkerDoesNotAffectWorkflow(t *testing.T) {
+	h := initHome(t)
+	load := func() workflow.Effective {
+		l, err := h.LoadGlobalWorkflow("bug-fix")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := workflow.Resolve(l, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	before := load()
+	mark(t, filepath.Join(h.WorkflowsDir(), "bug-fix"), `{"custom": true}`)
+	after := load()
+	if before.Hash != after.Hash || len(before.Stages) != len(after.Stages) {
+		t.Errorf("marker changed the workflow: %s vs %s", before.Hash, after.Hash)
+	}
+}
+
+func TestEveryBuiltinIDIsRefusedAsNewID(t *testing.T) {
+	ids, err := builtinIDs()
+	if err != nil || len(ids) == 0 {
+		t.Fatalf("%v %v", ids, err)
+	}
+	for _, id := range ids {
+		if workflow.CheckNewID(id, ids) == nil {
+			t.Errorf("built-in id %q accepted", id)
+		}
+	}
+}

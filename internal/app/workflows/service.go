@@ -54,7 +54,11 @@ type Summary struct {
 	Extends    string
 	Default    bool
 	Overridden bool // a local override shadows the global workflow
-	Err        error
+	Custom     bool // the developer's own workflow (carries the custom marker)
+	// BuiltinClash is set for a custom workflow whose id is also a built-in
+	// of this release; the custom one takes precedence.
+	BuiltinClash bool
+	Err          error
 }
 
 // List returns the environment's effective workflows: global ones, shadowed
@@ -72,6 +76,12 @@ func (s *Service) List(ctx context.Context, env environment.Environment) ([]Summ
 	if p, err := s.projects.LoadProject(env.Path); err == nil {
 		def = p.DefaultWorkflow
 	}
+	custom := map[string]ports.CustomWorkflow{}
+	if cws, err := s.src.CustomWorkflows(); err == nil { // best effort: never fails the list
+		for _, c := range cws {
+			custom[c.ID] = c
+		}
+	}
 	ids := append(append([]string{}, globals...), locals...)
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
@@ -80,6 +90,10 @@ func (s *Service) List(ctx context.Context, env environment.Environment) ([]Summ
 		e, err := s.Resolve(ctx, env, id)
 		sum := Summary{ID: id, Name: e.Name, Source: e.Source, Extends: e.Extends, Default: id == def, Err: err,
 			Overridden: slices.Contains(locals, id) && slices.Contains(globals, id)}
+		// The marker only exists on global folders; a repo-only workflow is never custom.
+		if c, ok := custom[id]; ok && slices.Contains(globals, id) {
+			sum.Custom, sum.BuiltinClash = true, c.BuiltinClash
+		}
 		if sum.Source == "" {
 			sum.Source = workflow.Global
 			if slices.Contains(locals, id) {

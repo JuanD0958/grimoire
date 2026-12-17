@@ -92,6 +92,14 @@ type WorkflowSource interface {
 	// UpdateBuiltin backs up a seeded built-in folder and replaces it with
 	// this release's version; it returns the backup path.
 	UpdateBuiltin(id string) (string, error)
+	// CustomWorkflows lists the global folders that carry the custom marker.
+	CustomWorkflows() ([]CustomWorkflow, error)
+}
+
+// CustomWorkflow is a global workflow folder marked as the developer's own.
+type CustomWorkflow struct {
+	ID           string
+	BuiltinClash bool // this release also ships a built-in with the same id
 }
 
 // Built-in folder states.

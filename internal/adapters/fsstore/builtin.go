@@ -61,7 +61,7 @@ func userFiles(dir string) (map[string]string, error) {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, p)
-		if rel == BuiltinManifest {
+		if rel == BuiltinManifest || rel == CustomMarker {
 			return nil
 		}
 		b, err := os.ReadFile(p)
@@ -110,6 +110,9 @@ func (h *Home) BuiltinStatus() ([]ports.BuiltinStatus, error) {
 		dir := filepath.Join(h.WorkflowsDir(), id)
 		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 			continue // seeded at the next start
+		}
+		if isCustom(dir) {
+			continue // the developer's own workflow: never reported, never replaced
 		}
 		emb, err := embeddedFiles(id)
 		if err != nil {
@@ -172,6 +175,9 @@ func (h *Home) UpdateBuiltin(id string) (string, error) {
 	dir, err := SafeJoin(h.WorkflowsDir(), id)
 	if err != nil {
 		return "", err
+	}
+	if isCustom(dir) {
+		return "", fmt.Errorf("%s is a custom workflow and is never replaced by built-in updates", id)
 	}
 	backup := ""
 	if _, err := os.Stat(dir); err == nil {

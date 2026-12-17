@@ -434,6 +434,7 @@ type fakeWorkflows struct {
 	eff          workflow.Effective
 	state        map[string]*workflow.TaskState
 	approved     []string
+	list         []workflows.Summary // overrides the default List result
 }
 
 func newFakeWorkflows() *fakeWorkflows {
@@ -456,6 +457,9 @@ func (f *fakeWorkflows) st(key string) *workflow.TaskState {
 	return f.state[key]
 }
 func (f *fakeWorkflows) List(context.Context, environment.Environment) ([]workflows.Summary, error) {
+	if f.list != nil {
+		return f.list, nil
+	}
 	return []workflows.Summary{{ID: f.eff.ID, Name: f.eff.Name, Source: workflow.Global, Default: true}}, nil
 }
 func (f *fakeWorkflows) Resolve(context.Context, environment.Environment, string) (workflow.Effective, error) {

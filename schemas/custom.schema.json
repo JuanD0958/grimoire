@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": ".custom.json",
+  "description": "Marks a workflow folder as a developer's own (custom) workflow. Written only by Grimoire's install step.",
+  "type": "object",
+  "required": ["custom"],
+  "properties": {
+    "custom": { "const": true }
+  },
+  "additionalProperties": false
+}

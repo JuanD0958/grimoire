@@ -190,12 +190,20 @@ func (m *Model) workflowList(w int) []string {
 		if s.Default {
 			name += theme.Dim.Render(" (default)")
 		}
+		if s.Custom {
+			tag += " " + theme.Info.Render("custom")
+		}
 		if u, ok := m.wft.updates[s.ID]; ok {
 			tag += " " + updateTag(u)
 		}
 		out = append(out, selectRow(i == m.wft.idx, theme.Text.Render(name)+" "+tag))
 		if s.Err != nil {
 			out = append(out, "  "+theme.Bad.Render("invalid: "+s.Err.Error()))
+		}
+	}
+	for _, s := range m.wft.list { // the list is sorted by id
+		if s.Custom && s.BuiltinClash {
+			out = append(out, wrap(theme.Warning.Render(fmt.Sprintf("a built-in named %s exists but your custom workflow takes precedence; rename yours to receive it", s.ID)), w)...)
 		}
 	}
 	if u, ok := m.wft.updates[workflowProtocols]; ok {
