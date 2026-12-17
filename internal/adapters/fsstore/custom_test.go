@@ -72,8 +72,8 @@ func TestIsCustom(t *testing.T) {
 	})
 }
 
-// snapshot returns rel → content of every file under dir.
-func snapshot(t *testing.T, dir string) map[string]string {
+// dirSnapshot returns rel → content of every file under dir.
+func dirSnapshot(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
@@ -88,7 +88,7 @@ func snapshot(t *testing.T, dir string) map[string]string {
 	return out
 }
 
-func equalSnap(a, b map[string]string) bool {
+func equalDirSnapshots(a, b map[string]string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -109,7 +109,7 @@ func TestCustomFolderIsProtected(t *testing.T) {
 		t.Fatalf("unmarked should be modified: %+v", s)
 	}
 	mark(t, dir, `{"custom": true}`)
-	before := snapshot(t, dir)
+	before := dirSnapshot(t, dir)
 
 	if _, ok := states(t, h)["bug-fix"]; ok {
 		t.Error("custom folder reported by BuiltinStatus")
@@ -120,7 +120,7 @@ func TestCustomFolderIsProtected(t *testing.T) {
 	if err := h.SeedWorkflows(); err != nil {
 		t.Fatal(err)
 	}
-	if !equalSnap(before, snapshot(t, dir)) {
+	if !equalDirSnapshots(before, dirSnapshot(t, dir)) {
 		t.Error("custom folder changed")
 	}
 	if _, err := os.Stat(filepath.Join(h.WorkflowsDir(), ".backup")); err == nil {
@@ -167,7 +167,7 @@ func TestLaterReleaseClashLeavesCustomUntouched(t *testing.T) {
 	_ = os.MkdirAll(dir, 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "workflow.yaml"), []byte("version: 1\nid: "+id+"\nname: Mine\nstages: []\n"), 0o644)
 	mark(t, dir, `{"custom": true}`)
-	before := snapshot(t, dir)
+	before := dirSnapshot(t, dir)
 
 	if err := h.SeedWorkflows(); err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestLaterReleaseClashLeavesCustomUntouched(t *testing.T) {
 	if _, err := h.UpdateBuiltin(id); err == nil {
 		t.Error("update accepted")
 	}
-	if !equalSnap(before, snapshot(t, dir)) {
+	if !equalDirSnapshots(before, dirSnapshot(t, dir)) {
 		t.Error("custom folder changed")
 	}
 	cw, err := h.CustomWorkflows()
