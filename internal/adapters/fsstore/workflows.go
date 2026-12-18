@@ -289,6 +289,9 @@ func (h *Home) ListLocalWorkflows(repo string) ([]string, error) {
 
 // LoadLocalWorkflow implements ports.WorkflowSource.
 func (h *Home) LoadLocalWorkflow(repo, id string) (*workflow.Loaded, error) {
+	if workflow.IsProtected(id) {
+		return nil, workflow.ProtectedError(id)
+	}
 	dir, err := SafeJoin(localWorkflowsDir(repo), id)
 	if err != nil {
 		return nil, err
@@ -307,6 +310,9 @@ func (h *Home) LoadLocalWorkflow(repo, id string) (*workflow.Loaded, error) {
 // <repo>/.grimoire/workflows/<id>/workflow.yaml extending the global one.
 // Global files are never modified.
 func (h *Home) ScaffoldOverride(repo, id string) (string, error) {
+	if workflow.IsProtected(id) {
+		return "", workflow.ProtectedError(id)
+	}
 	dir, err := SafeJoin(localWorkflowsDir(repo), id)
 	if err != nil {
 		return "", err

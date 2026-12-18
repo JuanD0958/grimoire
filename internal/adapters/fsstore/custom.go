@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
@@ -54,6 +55,9 @@ func (h *Home) CustomWorkflows() ([]ports.CustomWorkflow, error) {
 	}
 	var out []ports.CustomWorkflow
 	for _, id := range ids {
+		if workflow.IsProtected(id) {
+			continue // a home folder with a protected id is ignored, never "custom"
+		}
 		if isCustom(filepath.Join(h.WorkflowsDir(), id)) {
 			out = append(out, ports.CustomWorkflow{ID: id, BuiltinClash: slices.Contains(builtin, id)})
 		}
