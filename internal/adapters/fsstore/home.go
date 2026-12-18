@@ -21,6 +21,10 @@ type Home struct {
 	// faultAt is a test seam: Commit calls it before each step and aborts
 	// the step with its error.
 	faultAt func(step string) error
+	// protectedErr is why the runtime copy of the protected workflows could
+	// not be written at start (nil when it was). It never stops start: the
+	// protected workflows report it when loaded (spec R2.S6).
+	protectedErr error
 }
 
 // NewHome returns a Home rooted at root (must be absolute). defaults are the
@@ -84,6 +88,7 @@ func (h *Home) Init() (firstRun bool, err error) {
 	if err := h.SeedWorkflows(); err != nil {
 		return firstRun, err
 	}
+	h.protectedErr = h.syncProtected()
 	if _, err := os.Stat(h.RepositoriesPath()); errors.Is(err, fs.ErrNotExist) {
 		reg := environment.Registry{Version: environment.RegistryVersion, Environments: []environment.Environment{}}
 		if err := WriteYAML(h.RepositoriesPath(), SchemaRepositories, reg, 0o600); err != nil {
