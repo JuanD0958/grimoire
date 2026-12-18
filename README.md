@@ -2,7 +2,7 @@
 
 **A terminal command center for AI-assisted software development.**
 
-Grimoire is a TUI (terminal app) that turns tickets into finished work with [Claude Code](https://code.claude.com). Pick a Jira or Linear ticket and Grimoire does three things:
+Grimoire is a TUI (terminal app) that turns tickets into finished work with [Claude Code](https://code.claude.com). Pick a Jira, Linear or GitHub Issues ticket and Grimoire does three things:
 - creates an isolated git worktree and branch for it;
 - opens a real Claude Code session inside the app;
 - walks that session through a spec-driven workflow with human checkpoints: context → spec or root cause → plan → implementation → verification → review.
@@ -28,13 +28,13 @@ You stay in control of every decision. Grimoire keeps track of where each ticket
 
 | | |
 |---|---|
-| **Work from your tickets** | Assigned Jira Cloud or Linear tickets appear in the Tickets tab. `ticket.md` gives the agent the description, the latest comments, linked issues and linked pages (for example Confluence). Manual `LOCAL-n` tasks work offline. |
+| **Work from your tickets** | Open (not Done or Canceled) Jira Cloud, Linear or GitHub Issues tickets for your selected projects appear in the Tickets tab. `ticket.md` gives the agent the description, the latest comments, linked issues and linked pages (for example Confluence). Manual `LOCAL-n` tasks work offline. |
 | **One worktree per ticket** | Each task gets its own git worktree and a branch named from the ticket type (`feat/`, `fix/`, `task/`), so several tickets can be in progress side by side. |
 | **Real Claude Code, embedded** | Sessions run in real terminals inside Grimoire: permission prompts, the `/` menu, paste, and wheel scrolling all work. Switch between sessions without losing anything. Quit and later resume with the full conversation. |
 | **Spec-driven, human-in-the-loop workflows** | Every stage is a `/grimoire:<stage>` skill. The agent stops at checkpoints to ask you, requests data it can't reach (an exact read-only DB query or log search) and waits for your result, and needs your approval before planning and before implementing. |
 | **Two tracks, picked by ticket type** | **Bugs** go through root-cause analysis: reproduce, hypotheses, evidence, then a test-first fix. **Features** get an OpenSpec-style spec: requirements, WHEN/THEN scenarios, edge cases, data-model impact. **Spikes** get an investigation and a report. |
 | **See everything** | Plan (stage states, artifacts, approve/reject), Context (ticket, files, the exact launch command), Changes (diff against base, PR status and CI checks via `gh`), Activity (timeline of prompts, tools and decisions). |
-| **Customize workflows** | Workflows are YAML + Markdown. Override any stage per repository (`<repo>/.grimoire/workflows/`) without touching the global ones, and see what changed in the effective view. |
+| **Customize workflows** | Workflows are YAML + Markdown. Override any stage per repository (`<repo>/.grimoire/workflows/`) without touching the global ones, and see what changed in the effective view. On the Workflows tab, `n` starts the workflow creator for a new workflow and `e` edits a custom one; you approve the install in the Plan tab. |
 | **Plugin recommendations** | Grimoire scans the repo (languages, frameworks, infra, CI, ticket tracker) and recommends official Claude Code plugins, each with its reasons. It inspects hooks and MCP servers without running them, and installs only after your explicit approval. |
 | **Finish cleanly** | `d` marks a task done, stops its session, removes the worktree only if it's clean, and deletes the branch only after warning you about unpushed commits. Artifacts are always kept. |
 | **Local and private** | Everything is plain YAML/Markdown on disk, with no database and no cloud. Tokens live only in `~/.grimoire/secrets.yaml` (mode 0600), and Claude is denied access to it. |
@@ -47,7 +47,7 @@ You stay in control of every decision. Grimoire keeps track of where each ticket
 - [Claude Code](https://code.claude.com) **≥ 2.1.326**, logged in
 - `git` ≥ 2.40
 - Go (the version in `go.mod`) to build from source
-- Optional: a Jira Cloud API token or a Linear API key; [`gh`](https://cli.github.com) logged in, for pull request status
+- Optional: a Jira Cloud API token or a Linear API key; [`gh`](https://cli.github.com) logged in, for GitHub Issues and pull request status
 
 ## Install
 
@@ -78,7 +78,7 @@ grimoire
 ```
 
 1. **Register the repository.** On the first run Grimoire offers to register the current repo. It creates `<repo>/.grimoire/` and, with your approval, adds it to `.git/info/exclude`. Your `.gitignore` is never touched.
-2. **Connect a tracker** (optional). Press `5` (Settings), then **Add Jira** or **Add Linear**, or **Import from old config**. Grimoire tests the token before saving it. Then pick the projects or teams for this repo.
+2. **Connect a tracker** (optional). Press `5` (Settings), then **Add Jira**, **Add Linear** or **Add GitHub**, or **Import from old config**. Grimoire tests the token before saving it. Then pick the projects or teams for this repo.
 3. **Start a ticket.** Press `1` (Tickets), select a ticket, and press `⏎`. The start dialog checks the repo, the worktree, Claude Code and the workflow. Press `w` to change the suggested workflow, then `⏎` to create the worktree and start Claude.
 4. **Run the workflow** inside Claude:
    ```text
@@ -109,7 +109,8 @@ Each command is `/grimoire:<name>`; ✋ marks a stage that needs your approval. 
 | `f` | Run the next workflow stage |
 | `a` `r` `s` | Approve / reject (with a note) / skip a stage, in the Plan tab |
 | `d` | Finish a task |
-| `n` | New manual task |
+| `n` | New manual task (the modal has a Workflow field: `tab` to it, `←`/`→` to choose). On the Workflows tab: new workflow with the creator |
+| `e` | Edit the selected custom workflow with the creator (Workflows tab) |
 | `U` | Update a built-in workflow (Workflows tab) |
 | `?` | All key bindings |
 
