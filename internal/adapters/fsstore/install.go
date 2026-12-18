@@ -17,6 +17,9 @@ const (
 	stepHistory = "history"
 	stepSwap    = "swap"
 	stepIndex   = "index"
+	// stepRollback is called while undoing a swap, after the staged folder
+	// was removed (a test seam; its error is ignored).
+	stepRollback = "rollback"
 )
 
 // customMarkerBody is the content of a freshly written custom marker.
@@ -78,8 +81,11 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 	if err != nil {
 		return nil, err
 	}
+	keepWork := false // set when work/old is the only copy of the previous version
 	defer func() {
-		_ = os.RemoveAll(work)
+		if !keepWork {
+			_ = os.RemoveAll(work)
+		}
 		_ = os.Remove(stagingRoot) // only when empty
 	}()
 
@@ -143,33 +149,37 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 		}
 	}
 	placed := false // the staged folder is at target; only then is target ours to remove
-	undoSwap := func() {
+	// fail undoes the swap and returns err. If the previous version cannot be
+	// put back, nothing else is deleted: work/old and the history copy stay,
+	// and the error says where.
+	fail := func(err error) error {
 		if placed {
 			_ = os.RemoveAll(target)
 		}
+		_ = h.fault(stepRollback)
 		if hadInstalled {
-			_ = os.Rename(oldDir, target)
+			if rerr := os.Rename(oldDir, target); rerr != nil {
+				keepWork = true
+				return fmt.Errorf("%w; rollback failed, the previous version is kept at %s and in %s: %w", err, oldDir, prevDest, rerr)
+			}
 		}
 		undoHistory()
+		return err
 	}
 	if err := os.Rename(newDir, target); err != nil {
-		undoSwap()
-		return nil, fmt.Errorf("move new version into place: %w", err)
+		return nil, fail(fmt.Errorf("move new version into place: %w", err))
 	}
 	placed = true
 
 	// 4. The index goes last; it is one atomic file write.
 	if err := h.fault(stepIndex); err != nil {
-		undoSwap()
-		return nil, err
+		return nil, fail(err)
 	}
 	if err := os.MkdirAll(filepath.Dir(indexPath), 0o755); err != nil {
-		undoSwap()
-		return nil, err
+		return nil, fail(err)
 	}
 	if err := WriteFileAtomic(indexPath, indexData, 0o644); err != nil {
-		undoSwap()
-		return nil, fmt.Errorf("write history index: %w", err)
+		return nil, fail(fmt.Errorf("write history index: %w", err))
 	}
 
 	// Committed. Pruning must not undo it.

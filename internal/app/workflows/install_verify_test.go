@@ -99,3 +99,39 @@ func TestHistoryEntryHashMatchesStoredContent(t *testing.T) {
 		t.Error("history must not keep the marker")
 	}
 }
+
+// Lint findings repeat text from the untrusted draft (stage ids, file
+// names); none of it may reach the caller with control or formatting
+// characters.
+func TestInstallLintFindingsHaveNoControlCharacters(t *testing.T) {
+	svc, _ := setupHome(t)
+	dir := mkDraft(t, "mine", "x", "one")
+	p := filepath.Join(dir, "workflow.yaml")
+	b, _ := os.ReadFile(p)
+	evil := `stages: [one, "x\u001b[2Jy\u202ez\nforged line"]`
+	if err := os.WriteFile(p, []byte(strings.Replace(string(b), "stages: [one]", evil, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.Install(context.Background(), workflows.InstallRequest{DraftDir: dir, ID: "mine"})
+	var le *workflows.LintError
+	if !errors.As(err, &le) || len(le.Findings) == 0 {
+		t.Fatalf("want a LintError, got %v", err)
+	}
+	seen := false
+	for _, f := range le.Findings {
+		for _, s := range []string{f.Message, f.Stage} {
+			for _, r := range s {
+				if r < 0x20 || r == 0x7f || r == 0x202e {
+					t.Errorf("unescaped %q in %q", r, s)
+				}
+			}
+			seen = seen || strings.Contains(s, `\x1b`)
+		}
+	}
+	if !seen {
+		t.Errorf("the escape must appear as text in some finding: %+v", le.Findings)
+	}
+	if strings.ContainsAny(le.Error(), "\x1b\n") {
+		t.Errorf("error text: %q", le.Error())
+	}
+}

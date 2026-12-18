@@ -86,18 +86,26 @@ type DraftIssue struct {
 
 func (d DraftIssue) String() string { return SafeText(d.Path) + ": " + SafeText(d.Reason) }
 
-// SafeText escapes control characters (including ESC and newlines) as \xNN
-// or \uNNNN, so text taken from an untrusted draft cannot move the cursor,
-// redraw the screen or forge extra lines when it is printed.
+// SafeText escapes control characters (including ESC and newlines), format
+// characters (zero-width and bidirectional controls such as U+202E, tag
+// characters) and line or paragraph separators as \xNN, \uNNNN or
+// \UNNNNNNNN, so text taken from an untrusted draft cannot move the cursor,
+// redraw the screen, reorder what the developer reads or forge extra lines
+// when it is printed. Invalid UTF-8 becomes \ufffd.
 func SafeText(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		switch {
-		case r == utf8.RuneError || unicode.IsControl(r):
-			if r < 0x100 && r != utf8.RuneError {
-				fmt.Fprintf(&b, "\\x%02x", r)
-			} else {
-				fmt.Fprintf(&b, "\\u%04x", r)
+		case r == utf8.RuneError:
+			b.WriteString(`\ufffd`)
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r):
+			switch {
+			case r < 0x100:
+				fmt.Fprintf(&b, `\x%02x`, r)
+			case r < 0x10000:
+				fmt.Fprintf(&b, `\u%04x`, r)
+			default:
+				fmt.Fprintf(&b, `\U%08x`, r)
 			}
 		default:
 			b.WriteRune(r)

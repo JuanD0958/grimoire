@@ -130,15 +130,19 @@ func TestValidHistoryDir(t *testing.T) {
 
 func TestSafeText(t *testing.T) {
 	cases := map[string]string{
-		"plain/path.md":   "plain/path.md",
-		"é ü 日本":          "é ü 日本",
-		"a\x1b[2Jb":       `a\x1b[2Jb`,
-		"a\nb\r\tc":       `a\x0ab\x0d\x09c`,
-		"nul\x00":         `nul\x00`,
-		"\x7f":            `\x7f`,
-		"bad\xffbyte":     "bad\\ufffdbyte",
-		"c1\u0085control": `c1\x85control`,
-		" line-split":     " line-split", // not a control character
+		"plain/path.md":         "plain/path.md",
+		"é ü 日本":                "é ü 日本",
+		"a\x1b[2Jb":             `a\x1b[2Jb`,
+		"a\nb\r\tc":             `a\x0ab\x0d\x09c`,
+		"nul\x00":               `nul\x00`,
+		"\x7f":                  `\x7f`,
+		"bad\xffbyte":           "bad\\ufffdbyte",
+		"c1\u0085control":       `c1\x85control`,
+		"\u2028line\u2029split": `\u2028line\u2029split`,
+		"gpj\u202emd":           `gpj\u202emd`, // right-to-left override
+		"zero\u200bwidth":       `zero\u200bwidth`,
+		"tag\U000e0041":         `tag\U000e0041`, // tag character, outside the BMP
+		"\ufeffbom":             `\ufeffbom`,
 	}
 	for in, want := range cases {
 		if got := SafeText(in); got != want {

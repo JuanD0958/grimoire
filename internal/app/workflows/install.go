@@ -249,6 +249,7 @@ func (s *Service) installSnapshot(ctx context.Context, id string, snap workflow.
 	if err != nil {
 		return InstallResult{}, err
 	}
+	findings = safeFindings(findings)
 	res := InstallResult{ID: id, Hash: hash}
 	for _, f := range findings {
 		if f.Severity == workflow.SeverityError {
@@ -322,4 +323,16 @@ func (s *Service) inFlight(id string, oldStages, newStages []string, notices []s
 		}
 	}
 	return out, notices
+}
+
+// safeFindings escapes control and formatting characters in the text of lint
+// findings: messages and stage ids interpolate strings from the untrusted
+// draft (stage ids, file names) that the caller will print.
+func safeFindings(in []workflow.Finding) []workflow.Finding {
+	out := make([]workflow.Finding, len(in))
+	for i, f := range in {
+		f.Stage, f.Message = workflow.SafeText(f.Stage), workflow.SafeText(f.Message)
+		out[i] = f
+	}
+	return out
 }

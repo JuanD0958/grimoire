@@ -332,3 +332,42 @@ func TestCommitRefusesNonDirectoryTarget(t *testing.T) {
 		t.Error("the folder behind the symlink must be untouched")
 	}
 }
+
+// N3: when the previous version cannot be put back, nothing is deleted and
+// the error says where it is.
+func TestCommitKeepsThePreviousVersionWhenRollbackFails(t *testing.T) {
+	h := newBareHome(t)
+	firstInstall(t, h)
+	target := filepath.Join(h.WorkflowsDir(), "hot")
+	h.faultAt = func(step string) error {
+		switch step {
+		case stepIndex:
+			return errors.New("disk full")
+		case stepRollback: // after the new folder was removed, something takes its place
+			writeTree(t, target, map[string]string{"mine.md": "the developer's file"})
+		}
+		return nil
+	}
+	idx := []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}
+	_, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), Version: "1.0.1", PreviousDir: "1.0.0", Index: idx})
+	if err == nil || !strings.Contains(err.Error(), "rollback failed") || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("want the original and the rollback error, got %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(target, "mine.md")); string(b) != "the developer's file" {
+		t.Error("the folder that took the target's place must survive")
+	}
+	// The error names where the previous version is, and it is intact.
+	msg := err.Error()
+	i := strings.Index(msg, "kept at ")
+	if i < 0 {
+		t.Fatalf("the error must name the path: %v", err)
+	}
+	old := strings.Fields(msg[i+len("kept at "):])[0]
+	if b, rerr := os.ReadFile(filepath.Join(old, "workflow.yaml")); rerr != nil || string(b) != v1Files()["workflow.yaml"] {
+		t.Errorf("previous version at %s: %v %q", old, rerr, b)
+	}
+	// So is the history copy.
+	if _, rerr := os.Stat(filepath.Join(h.WorkflowsDir(), HistoryDir, "hot", "1.0.0", "workflow.yaml")); rerr != nil {
+		t.Errorf("the history copy must stay: %v", rerr)
+	}
+}
