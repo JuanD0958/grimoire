@@ -2,6 +2,7 @@ package sessions_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,12 @@ func TestTimelineAndLaunchInfo(t *testing.T) {
 			t.Errorf("non-Grimoire env recorded: %s", kv)
 		}
 	}
-	if len(li.Env) != 4 {
+	if len(li.Env) != 5 {
 		t.Errorf("env: %v", li.Env)
+	}
+	// GRIMOIRE_BIN is the binary from the hook command, so instructions can
+	// run `grimoire workflow lint` without relying on PATH.
+	if !slices.Contains(li.Env, "GRIMOIRE_BIN=/bin/true") {
+		t.Errorf("no GRIMOIRE_BIN in %v", li.Env)
 	}
 }

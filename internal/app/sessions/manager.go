@@ -84,6 +84,22 @@ func grimoireEnv(env []string) []string {
 	return out
 }
 
+// sessionEnv is the Grimoire environment every session gets. GRIMOIRE_BIN is
+// the absolute path of the running binary, so stage instructions can call
+// `grimoire workflow lint` even when the binary is not on the session's PATH.
+func (m *Manager) sessionEnv(sessionID, taskDir, envID string) []string {
+	env := []string{
+		"GRIMOIRE_SESSION_ID=" + sessionID,
+		"GRIMOIRE_TASK_DIR=" + taskDir,
+		"GRIMOIRE_ENV_ID=" + envID,
+		"GRIMOIRE_HOME=" + m.cfg.HomeDir,
+	}
+	if len(m.cfg.HookCommand) > 0 && m.cfg.HookCommand[0] != "" {
+		env = append(env, "GRIMOIRE_BIN="+m.cfg.HookCommand[0])
+	}
+	return env
+}
+
 // Gates is the content of GatesFile.
 type Gates struct {
 	TaskDir string                   `json:"task_dir"`
@@ -342,12 +358,7 @@ func (m *Manager) spawn(ctx context.Context, env environment.Environment, t task
 		RuntimeDir: rtDir, HookCommand: m.cfg.HookCommand,
 		ProtectedPaths: m.cfg.ProtectedPaths, ExtraArgs: m.cfg.ExtraArgs,
 		MemoryFiles: memory, Specs: specs,
-		Env: []string{
-			"GRIMOIRE_SESSION_ID=" + s.ID,
-			"GRIMOIRE_TASK_DIR=" + taskDir,
-			"GRIMOIRE_ENV_ID=" + env.ID,
-			"GRIMOIRE_HOME=" + m.cfg.HomeDir,
-		},
+		Env: m.sessionEnv(s.ID, taskDir, env.ID),
 	})
 	if err != nil {
 		return err

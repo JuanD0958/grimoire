@@ -69,7 +69,7 @@ The creator (`assets/protected/workflow-creator/`, stages `intent`, `structure`,
 
 - **`workflow-request.md`** (optional, task folder): lines `mode: create | edit | restore` and, for edit and restore, `workflow: <id>`. The creator confirms it and treats it as data. Without it, the `intent` stage asks.
 - **`reference/`** (edit and restore, written by Grimoire, read-only for the agent): `reference/current/` is the installed folder without its marker; `reference/history/index.yaml` and `reference/history/<version>/` are the kept versions. Without it the creator stops; it never reads `~/.grimoire`.
-- **`draft/`**: the workflow the agent writes (`workflow.yaml`, `stages/<id>/…`), in the layout the install step accepts. The agent runs `grimoire workflow lint <task folder>/draft` until it exits 0.
+- **`draft/`**: the workflow the agent writes (`workflow.yaml`, `stages/<id>/…`), in the layout the install step accepts. The agent runs `grimoire workflow lint <task folder>/draft` until it exits 0; every session gets `GRIMOIRE_BIN` (the absolute path of the running binary) for when `grimoire` is not on its `PATH`.
 - **After the developer approves `install`**, Grimoire calls `Install(draft, id, approved hash, note)` or `Restore(id, version, hash)`. The agent never writes to `~/.grimoire/workflows/`.
 
 The `draft` stage text carries the file format, the lint rule ids and the draft limits; `TestCreatorDraftTextMatchesSchemasAndLinter` fails when a schema field, a lint rule or a limit changes without it.
