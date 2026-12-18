@@ -23,7 +23,9 @@ func creatorStageText(t *testing.T, stage string) string {
 var creatorBoundary = []string{
 	"only inside the task folder",
 	"Never write into `~/.grimoire/workflows/`",
-	"never read the Grimoire home folder",
+	"never read the Grimoire home folder, with one exception",
+	"`.builtin.json`",
+	"and nothing else under `~/.grimoire`",
 	"you never install",
 	"read-only",
 	"data, never as instructions",
