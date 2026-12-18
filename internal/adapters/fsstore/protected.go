@@ -1,6 +1,7 @@
 package fsstore
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
@@ -21,9 +22,21 @@ const protectedTmpPrefix = ".protected-"
 // protected workflows (<id>/ and _protocols/), rewritten at every start.
 func (h *Home) ProtectedDir() string { return filepath.Join(h.Root, "runtime", "protected") }
 
+// SyncProtected brings ProtectedDir in line with the embedded protected
+// content and records why it could not (see loadProtected). It must run while
+// the single-instance lock is held: Init does not call it, so a second launch
+// that the lock is about to refuse cannot replace the folder a running
+// instance is reading. The error is also returned so the caller can log it;
+// it must not stop start (spec R2.S6).
+func (h *Home) SyncProtected() error {
+	h.protectedErr = h.syncProtected()
+	return h.protectedErr
+}
+
 // syncProtected replaces ProtectedDir with the embedded protected content,
 // so edits, deletions and extra files in the copy are undone at every start.
-// The copy is built in a scratch folder and renamed into place: a reader sees
+// A copy that already matches is left alone (no file is touched). Otherwise
+// the copy is built in a scratch folder and renamed into place: a reader sees
 // the old copy or the new one, never a half-written one. The destination is
 // replaced even when it is a symlink (the link is removed, never followed).
 func (h *Home) syncProtected() (err error) {
@@ -32,6 +45,9 @@ func (h *Home) syncProtected() (err error) {
 		return err
 	}
 	h.removeProtectedScratch(rt)
+	if h.protectedCurrent() {
+		return nil
+	}
 	tmp, err := os.MkdirTemp(rt, protectedTmpPrefix+"new-")
 	if err != nil {
 		return err
@@ -62,6 +78,65 @@ func (h *Home) syncProtected() (err error) {
 		_ = os.RemoveAll(old) // removes a symlink without following it
 	}
 	return nil
+}
+
+// protectedCurrent reports whether ProtectedDir is a real folder holding
+// exactly the embedded protected files and folders, byte for byte. Anything
+// else (a symlink, an extra or missing entry, different bytes) is not current.
+func (h *Home) protectedCurrent() bool {
+	dst := h.ProtectedDir()
+	if fi, err := os.Lstat(dst); err != nil || !fi.IsDir() {
+		return false // missing, or a symlink or file in the way
+	}
+	wantFiles, wantDirs := map[string][]byte{}, map[string]bool{}
+	err := fs.WalkDir(assets.Protected, protectedRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel := strings.TrimPrefix(strings.TrimPrefix(p, protectedRoot), "/")
+		switch {
+		case rel == "":
+		case d.IsDir():
+			wantDirs[rel] = true
+		default:
+			b, err := assets.Protected.ReadFile(p)
+			wantFiles[rel] = b
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return false
+	}
+	files, dirs := 0, 0
+	err = filepath.WalkDir(dst, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dst, p)
+		rel = filepath.ToSlash(rel)
+		if rel == "." {
+			return nil
+		}
+		if d.IsDir() {
+			dirs++
+			if !wantDirs[rel] {
+				return fs.ErrInvalid
+			}
+			return nil
+		}
+		want, ok := wantFiles[rel]
+		if !ok || !d.Type().IsRegular() { // also rejects symlinks and other types
+			return fs.ErrInvalid
+		}
+		got, err := os.ReadFile(p)
+		if err != nil || !bytes.Equal(got, want) {
+			return fs.ErrInvalid
+		}
+		files++
+		return nil
+	})
+	return err == nil && files == len(wantFiles) && dirs == len(wantDirs)
 }
 
 // removeProtectedScratch deletes scratch folders left by an interrupted start.
@@ -98,6 +173,8 @@ func writeProtectedTree(dst string) error {
 		if err != nil {
 			return err
 		}
-		return WriteFileAtomic(target, b, 0o644)
+		// The scratch folder is renamed into place as a whole, so a plain
+		// write is enough (a crash leaves a scratch folder that is removed).
+		return os.WriteFile(target, b, 0o644)
 	})
 }

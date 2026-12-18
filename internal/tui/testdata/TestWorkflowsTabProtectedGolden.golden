@@ -6,7 +6,7 @@
 │ software-development (default) global                        ││Workflow creator · workflow-creator · protected                                               │
 │▌workflow-creator built-in · protected                        ││                                                                                              │
 │  protected workflow: ignoring the folder with this id in this││ Research        /grimoire:research [global]                                                  │
-│repository's workflows                                        ││ Planning        /grimoire:plan [global] approval                                             │
+│  repository's workflows                                      ││ Planning        /grimoire:plan [global] approval                                             │
 │                                                              ││ Implementation  /grimoire:implement-plan [global]                                            │
 │⏎ inspect · protected (read-only)                             ││──────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                              ││SKILL research                                                                                │

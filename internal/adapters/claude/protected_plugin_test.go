@@ -21,6 +21,9 @@ func resolveCreator(t *testing.T) workflow.Effective {
 	if _, err := h.Init(); err != nil {
 		t.Fatal(err)
 	}
+	if err := h.SyncProtected(); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.RemoveAll(h.WorkflowsDir()); err != nil { // R9.S3
 		t.Fatal(err)
 	}

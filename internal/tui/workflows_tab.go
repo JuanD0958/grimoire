@@ -140,7 +140,10 @@ func (m *Model) onWorkflowsKey(k string) (tea.Model, tea.Cmd, bool) {
 			id = m.wft.list[m.wft.idx].ID
 		}
 		if _, ok := m.wft.updates[id]; !ok {
-			if _, ok := m.wft.updates[workflowProtocols]; ok {
+			protected := m.wft.idx < n && m.wft.list[m.wft.idx].Source == workflow.Protected
+			// A protected workflow changes only with a release; the shared
+			// protocols update is not for it.
+			if _, ok := m.wft.updates[workflowProtocols]; ok && !protected {
 				id = workflowProtocols
 			} else {
 				m.setNotice("No built-in update for this workflow", false)
@@ -204,7 +207,9 @@ func (m *Model) workflowList(w int) []string {
 		}
 		out = append(out, selectRow(i == m.wft.idx, theme.Text.Render(name)+" "+tag))
 		if s.Notice != "" {
-			out = append(out, wrap("  "+theme.Warning.Render(s.Notice), w)...)
+			for _, l := range wrap(theme.Warning.Render(s.Notice), max(w-2, 1)) {
+				out = append(out, "  "+l)
+			}
 		}
 		if s.Err != nil {
 			out = append(out, "  "+theme.Bad.Render("invalid: "+s.Err.Error()))

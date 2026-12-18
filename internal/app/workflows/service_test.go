@@ -37,6 +37,9 @@ func setup(t *testing.T) (*workflows.Service, *fsstore.Home, environment.Environ
 	if _, err := home.Init(); err != nil {
 		t.Fatal(err)
 	}
+	if err := home.SyncProtected(); err != nil {
+		t.Fatal(err)
+	}
 	repo := filepath.Join(base, "repo")
 	apptest.GitRepo(t, repo)
 	g := git.New()

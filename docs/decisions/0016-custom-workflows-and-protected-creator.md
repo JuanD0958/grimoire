@@ -1,6 +1,6 @@
 # ADR-0016: Custom workflows and the protected workflow creator
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-17; confirmed by the developer in the GRIMOIRE-52 feedback stage, after #50, #51 and #52 were built on it)
 - **Date:** 2026-12-16
 - **Extends:** [ADR-0013](0013-spec-driven-hitl-workflows.md) (the built-in set and the update model, item 6) and [ADR-0014](0014-skills-plugin-per-workflow.md) (one skills plugin per workflow). No earlier decision is reversed (see "Relationship to earlier ADRs").
 
@@ -71,7 +71,7 @@ Not decided here and not built; each can be added without changing the decisions
 
 ## Settled by the protected-loading issue (#52)
 - **Embed root:** a separate root, `assets/protected/` (`<id>/` and `_protocols/`), not a folder of `assets/workflows/`. No seeding or built-in code path can reach it.
-- **Runtime copy:** `~/.grimoire/runtime/protected/` is rewritten from the embed at every start (scratch folder, then rename). A write failure doesn't stop start; loading the creator then returns the error and never reads an older copy.
+- **Runtime copy:** `~/.grimoire/runtime/protected/` is brought in line with the embed at every start by `Home.SyncProtected`, called after the single-instance lock is acquired (`Init` does not call it, so a second launch that the lock refuses cannot touch the running instance's copy). A copy that already matches is left untouched; otherwise it is rebuilt in a scratch folder and renamed into place. A write failure doesn't stop start; loading the creator then returns the error and never reads an older copy.
 - **Source:** the existing `ListGlobalWorkflows` and `LoadGlobalWorkflow` return it with the source value `protected`; one new port method, `ShadowedProtected`, reports home or repo folders that carry a protected id.
 - **Protocols:** it uses its own copies of the shared protocols, shipped in the protected root, so edits to `~/.grimoire/workflows/_protocols` can't change its instructions.
 - **Refusals:** the adapter (`ScaffoldOverride`, `LoadLocalWorkflow`, `UpdateBuiltin`) and the service (`Resolve`, `ScaffoldOverride`, `extends: global:<protected id>`) each refuse with `workflow.ErrProtected`.

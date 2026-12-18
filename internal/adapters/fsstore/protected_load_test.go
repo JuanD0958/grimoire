@@ -126,13 +126,14 @@ func TestUnwrittenCopyIsNeverLoaded(t *testing.T) { // R2.S6: not even a stale c
 		t.Skip("needs POSIX permissions and a non-root user")
 	}
 	h := initHome(t)
+	tamperProtected(t, h) // a stale copy is on disk; it must not be served
 	rt := filepath.Join(h.Root, "runtime")
 	if err := os.Chmod(rt, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(rt, 0o700) })
-	if _, err := h.Init(); err != nil {
-		t.Fatal(err)
+	if err := h.SyncProtected(); err == nil {
+		t.Fatal("expected the write to fail")
 	}
 	_, err := h.LoadGlobalWorkflow(workflow.CreatorID)
 	if err == nil || !strings.Contains(err.Error(), "unavailable") {

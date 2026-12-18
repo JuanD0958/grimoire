@@ -110,6 +110,11 @@ func runTUI() error {
 	log := logfile.NewLogger(lw, slog.LevelInfo)
 	slog.SetDefault(log)
 	log.Info("start", "version", buildinfo.String(), "home", root)
+	// Under the lock, so a second launch can't replace what this one reads.
+	// A failure must not stop start: the protected workflow reports it.
+	if err := home.SyncProtected(); err != nil {
+		log.Warn("protected workflows unavailable", "err", err)
+	}
 
 	settings, err := home.LoadSettings()
 	if err != nil {

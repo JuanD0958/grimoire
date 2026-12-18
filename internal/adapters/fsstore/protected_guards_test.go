@@ -168,6 +168,9 @@ func TestSeedingNeverWritesProtected(t *testing.T) { // R11.S4, R11.S5
 	if _, err := h.Init(); err != nil {
 		t.Fatal(err)
 	}
+	if err := h.SyncProtected(); err != nil {
+		t.Fatal(err)
+	}
 	if !reflect.DeepEqual(before, snapshotTree(t, h.WorkflowsDir())) {
 		t.Error("starting changed ~/.grimoire/workflows")
 	}

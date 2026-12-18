@@ -18,6 +18,11 @@ var Workflows embed.FS
 // on purpose, so seeding, the built-in status check and "U" never see it. It
 // is written to ~/.grimoire/runtime/protected at every start.
 //
+// Protocols under protected/_protocols are copies on purpose: the protected
+// workflows must not read ~/.grimoire/workflows/_protocols, which the user can
+// edit. A copy may diverge from its shared original. Don't put notes about
+// that in the files: their text is injected into the agent's instructions.
+//
 //go:embed all:protected
 var Protected embed.FS
 

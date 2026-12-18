@@ -19,6 +19,9 @@ func initHome(t *testing.T) *Home {
 	if _, err := h.Init(); err != nil {
 		t.Fatal(err)
 	}
+	if err := h.SyncProtected(); err != nil { // what start does once it holds the lock
+		t.Fatal(err)
+	}
 	return h
 }
 

@@ -162,3 +162,28 @@ func TestProtectedHasNoBuiltinUpdate(t *testing.T) {
 		t.Errorf("updated %v", wf.updated)
 	}
 }
+
+// R7.S3 with a shared-protocols update pending: U on the protected row must
+// not open that update (review 2); the same key on another row still does.
+func TestProtectedIgnoresTheSharedProtocolsUpdate(t *testing.T) {
+	wf := protectedWorkflowsFake()
+	wf.updates = []ports.BuiltinStatus{{ID: "_protocols", State: ports.BuiltinOutdated, Changed: []string{"checkpoints.md"}}}
+	tm := teatest.NewTestModel(t, newModelWF(registered(), newFakeSessions(), newFakeTickets(), &fakeIntegrations{}, wf), teatest.WithInitialTermSize(160, 44))
+	waitAll(t, tm, "esm-api")
+	tm.Type("3")
+	waitAll(t, tm, "built-in · protected", "shared protocols")
+	tm.Type("jj")
+	waitAll(t, tm, "protected (read-only)")
+	tm.Type("U")
+	waitAll(t, tm, "No built-in update for this workflow")
+	if frame := finalFrame(t, tm); strings.Contains(frame, "Update built-in") {
+		t.Fatalf("the protocols update opened on the protected row:\n%s", frame)
+	}
+
+	tm2 := teatest.NewTestModel(t, newModelWF(registered(), newFakeSessions(), newFakeTickets(), &fakeIntegrations{}, wf), teatest.WithInitialTermSize(160, 44))
+	waitAll(t, tm2, "esm-api")
+	tm2.Type("3")
+	waitAll(t, tm2, "bug-fix")
+	tm2.Type("U") // first row: the fallback to the shared protocols still works
+	waitAll(t, tm2, "Update built-in _protocols?")
+}
