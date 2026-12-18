@@ -67,6 +67,23 @@ type Summary struct {
 	Err    error
 }
 
+// Editable reports whether the workflow creator can edit this workflow:
+// only a custom workflow installed globally and not overridden in the
+// repository. When it can't, why says so, for the developer.
+func (s Summary) Editable() (ok bool, why string) {
+	switch {
+	case s.Source == workflow.Protected:
+		return false, s.ID + " is a protected built-in: it can't be edited"
+	case s.Source == workflow.Local && !s.Overridden:
+		return false, s.ID + " is defined in this repository: only custom workflows can be edited (press n to create one)"
+	case s.Overridden:
+		return false, s.ID + " is overridden in this repository: the repository copy wins, so editing the global one would not change what runs here"
+	case !s.Custom:
+		return false, s.ID + " is a built-in: it can't be edited (press n to create a new workflow)"
+	}
+	return true, ""
+}
+
 // List returns the environment's effective workflows: global ones, shadowed
 // by local workflows/overrides with the same id.
 func (s *Service) List(ctx context.Context, env environment.Environment) ([]Summary, error) {
@@ -496,9 +513,29 @@ func (s *Service) ScanArtifacts(ctx context.Context, env environment.Environment
 	return changed, err
 }
 
-// Approve approves a stage, recording the SHA-256 of its output artifact.
+// Approve approves a stage, recording the SHA-256 of its output artifact. The
+// workflow creator's install stage can't be approved this way: it needs the
+// draft hash the developer was shown (see ApproveStage).
 func (s *Service) Approve(ctx context.Context, env environment.Environment, key, stageID string) error {
-	return s.update(ctx, env, key, task.ActApproved, func(v TaskView, st *workflow.TaskState) (bool, error) {
+	_, err := s.ApproveStage(ctx, env, key, stageID, ApproveOptions{})
+	return err
+}
+
+// ApproveResult is what ApproveStage reports besides the error.
+type ApproveResult struct {
+	// Notice is a line for the developer; the install summary for the
+	// creator's install stage, empty otherwise.
+	Notice string
+}
+
+// ApproveStage approves a stage like Approve and returns what the approval
+// did. For a task of the workflow creator, approving its install stage
+// installs the task's draft first (only the draft whose hash is
+// opts.DraftHash, see ReviewDraft), and records the approval only when the
+// install succeeded or had nothing to change.
+func (s *Service) ApproveStage(ctx context.Context, env environment.Environment, key, stageID string, opts ApproveOptions) (ApproveResult, error) {
+	var res ApproveResult
+	err := s.update(ctx, env, key, task.ActApproved, func(v TaskView, st *workflow.TaskState) (bool, error) {
 		stage, ok := v.Workflow.Stage(stageID)
 		if !ok || len(stage.Outputs) == 0 {
 			return false, fmt.Errorf("stage %s has no artifact to approve", stageID)
@@ -507,8 +544,20 @@ func (s *Service) Approve(ctx context.Context, env environment.Environment, key,
 		if err != nil {
 			return false, fmt.Errorf("read %s: %w", stage.Outputs[0], err)
 		}
-		return true, st.Approve(v.Workflow, stageID, s.user, s.now(), digest(b))
+		sum := digest(b)
+		if v.Workflow.ID == workflow.CreatorID && stageID == workflow.CreatorInstallStage {
+			// Check the approval is possible before installing anything.
+			probe := st.Clone()
+			if err := probe.Approve(v.Workflow, stageID, s.user, s.now(), sum); err != nil {
+				return false, err
+			}
+			if res.Notice, err = s.installCreatorDraft(ctx, env, key, string(b), opts.DraftHash); err != nil {
+				return false, err
+			}
+		}
+		return true, st.Approve(v.Workflow, stageID, s.user, s.now(), sum)
 	})
+	return res, err
 }
 
 // Reject sends a stage back to in-progress and appends the note to

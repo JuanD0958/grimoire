@@ -79,7 +79,10 @@ type Options struct {
 	Tickets      Tickets
 	Integrations Integrations
 	Workflows    Workflows
-	Plugins      Plugins
+	// Creator starts workflow-creator sessions from the Workflows tab (n, e).
+	// Nil disables those keys.
+	Creator Creator
+	Plugins Plugins
 	// SkillPreview renders a stage's generated skill (wired from the runtime adapter).
 	SkillPreview func(workflow.Effective, workflow.Stage) string
 	Cwd          string
@@ -430,6 +433,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case artifactMsg:
 		m.onArtifactMsg(msg)
+		return m, nil
+
+	case reviewMsg:
+		m.onReviewMsg(msg)
 		return m, nil
 
 	case wfActionMsg:

@@ -8,7 +8,7 @@
 │a built-in named bug-fix exists but your custom workflow takes││ Research        /grimoire:research [global]                                                  │
 │precedence; rename yours to receive it                        ││ Planning        /grimoire:plan [global] approval                                             │
 │                                                              ││ Implementation  /grimoire:implement-plan [global]                                            │
-│⏎ inspect · o override for this repo                          ││──────────────────────────────────────────────────────────────────────────────────────────────│
+│⏎ inspect · o override for this repo · n new workflow · e edit││──────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                              ││SKILL research                                                                                │
 │                                                              ││                                                                                              │
 │                                                              ││                                                                                              │

@@ -127,6 +127,18 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (InstallResul
 	if err := workflow.CheckNewID(req.ID, nil); err != nil {
 		return InstallResult{}, err
 	}
+	return s.installDraft(ctx, req, nil)
+}
+
+// draftCheck is a caller's rule on the draft's id, run on the same snapshot
+// that is installed; exists says whether a workflow with that id is installed
+// and same whether the draft is identical to it.
+type draftCheck func(id string, exists, same bool) error
+
+// installDraft reads the draft once and installs that snapshot. An empty
+// req.ID means the id is the draft's own; check (optional) runs after the id
+// is known and before anything is written.
+func (s *Service) installDraft(ctx context.Context, req InstallRequest, check draftCheck) (InstallResult, error) {
 	note, err := workflow.CheckNote(req.Note)
 	if err != nil {
 		return InstallResult{}, err
@@ -140,7 +152,26 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (InstallResul
 	if len(issues) > 0 {
 		return InstallResult{}, &DraftError{Issues: issues}
 	}
-	return s.installSnapshot(ctx, req.ID, snap, note, req.ExpectedHash)
+	id := req.ID
+	if id == "" {
+		if id, _, issues = s.installer.DraftInfo(snap); len(issues) > 0 {
+			return InstallResult{}, &DraftError{Issues: issues}
+		}
+		if err := workflow.CheckNewID(id, nil); err != nil {
+			return InstallResult{}, err
+		}
+	}
+	if check != nil {
+		inst, err := s.installer.Installed(id)
+		if err != nil {
+			return InstallResult{}, err
+		}
+		same := inst.Exists && workflow.ContentHash(inst.Snapshot) == workflow.ContentHash(snap)
+		if err := check(id, inst.Exists, same); err != nil {
+			return InstallResult{}, err
+		}
+	}
+	return s.installSnapshot(ctx, id, snap, note, req.ExpectedHash)
 }
 
 // Restore reinstalls a version from the history as a new version.

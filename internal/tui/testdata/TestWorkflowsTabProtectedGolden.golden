@@ -8,7 +8,7 @@
 │  protected workflow: ignoring the folder with this id in this││ Research        /grimoire:research [global]                                                  │
 │  repository's workflows                                      ││ Planning        /grimoire:plan [global] approval                                             │
 │                                                              ││ Implementation  /grimoire:implement-plan [global]                                            │
-│⏎ inspect · protected (read-only)                             ││──────────────────────────────────────────────────────────────────────────────────────────────│
+│⏎ inspect · protected (read-only) · n new workflow            ││──────────────────────────────────────────────────────────────────────────────────────────────│
 │                                                              ││SKILL research                                                                                │
 │                                                              ││                                                                                              │
 │                                                              ││                                                                                              │

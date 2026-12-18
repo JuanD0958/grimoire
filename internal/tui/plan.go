@@ -29,7 +29,8 @@ type Workflows interface {
 	Adopt(ctx context.Context, env environment.Environment, key string) error
 	OnPrompt(ctx context.Context, env environment.Environment, key, prompt string) (bool, error)
 	ScanArtifacts(ctx context.Context, env environment.Environment, key string) ([]string, error)
-	Approve(ctx context.Context, env environment.Environment, key, stageID string) error
+	ApproveStage(ctx context.Context, env environment.Environment, key, stageID string, opts workflows.ApproveOptions) (workflows.ApproveResult, error)
+	ReviewDraft(ctx context.Context, env environment.Environment, key string) (workflows.DraftReview, error)
 	Reject(ctx context.Context, env environment.Environment, key, stageID, note string) error
 	Skip(ctx context.Context, env environment.Environment, key, stageID string) error
 	Next(ctx context.Context, env environment.Environment, key string) (workflow.Stage, bool, string, error)
@@ -103,6 +104,10 @@ type planState struct {
 	scroll   int
 	note     textinput.Model
 	scans    int
+	// review is Grimoire's reading of the creator's draft (key: the task it
+	// belongs to), shown above install.md and quoted when approving.
+	review    workflows.DraftReview
+	reviewKey string
 }
 
 func newPlanState() planState {
@@ -132,6 +137,12 @@ type planMsg2 struct {
 	key  string
 	view workflows.TaskView
 	err  error
+}
+
+type reviewMsg struct {
+	key    string
+	review workflows.DraftReview
+	err    error
 }
 
 type artifactMsg struct {
@@ -165,6 +176,31 @@ func (m *Model) planTabCmd() tea.Cmd {
 }
 
 func (m *Model) artifactCmd(key string, st workflow.Stage) tea.Cmd {
+	if m.isCreatorInstall(st) {
+		return tea.Batch(m.artifactCmd1(key, st), m.reviewCmd(key))
+	}
+	return m.artifactCmd1(key, st)
+}
+
+// isCreatorInstall says st is the install stage of the workflow creator,
+// whose approval installs the draft.
+func (m *Model) isCreatorInstall(st workflow.Stage) bool {
+	return m.plan.view.Workflow.ID == workflow.CreatorID && st.ID == workflow.CreatorInstallStage
+}
+
+// reviewCmd asks the app layer to read the draft (I/O in a Cmd).
+func (m *Model) reviewCmd(key string) tea.Cmd {
+	if m.opts.Workflows == nil {
+		return nil
+	}
+	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
+	return func() tea.Msg {
+		r, err := wf.ReviewDraft(ctx, env, key)
+		return reviewMsg{key: key, review: r, err: err}
+	}
+}
+
+func (m *Model) artifactCmd1(key string, st workflow.Stage) tea.Cmd {
 	if len(st.Outputs) == 0 || m.opts.Workflows == nil {
 		return nil
 	}
@@ -387,8 +423,21 @@ func (m *Model) onPlanKey(k string) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 	case "a":
 		if hasStage {
+			opts := workflows.ApproveOptions{}
+			if m.isCreatorInstall(st) {
+				if m.plan.reviewKey != key || m.plan.review.Hash == "" {
+					m.setNotice("The draft can't be installed yet: "+m.reviewBlockers(), true)
+					return m, m.reviewCmd(key), true
+				}
+				opts.DraftHash = m.plan.review.Hash
+			}
 			return m, m.wfAction("Approving…", func() (string, string, error) {
-				return st.Name + " approved", "", wf.Approve(ctx, env, key, st.ID)
+				res, err := wf.ApproveStage(ctx, env, key, st.ID, opts)
+				notice := st.Name + " approved"
+				if res.Notice != "" {
+					notice += " · " + res.Notice
+				}
+				return notice, "", err
 			}), true
 		}
 	case "r":
@@ -507,6 +556,9 @@ func (m *Model) planLines(w, h int) []string {
 	lines = append(lines, theme.Dim.Render(strings.Repeat("─", w)))
 	rest := h - len(lines) - 1
 	art := strings.Split(m.plan.artifact[m.stageKey()], "\n")
+	if st, ok := m.planStage(); ok && m.isCreatorInstall(st) {
+		art = append(m.reviewLines(w), art...)
+	}
 	if m.plan.scroll > 0 && m.plan.scroll < len(art) {
 		art = art[m.plan.scroll:]
 	}
@@ -525,6 +577,58 @@ func (m *Model) stageKey() string {
 		return st.ID
 	}
 	return ""
+}
+
+func (m *Model) onReviewMsg(msg reviewMsg) {
+	if msg.key != m.plan.key {
+		return
+	}
+	if msg.err != nil {
+		msg.review = workflows.DraftReview{Problems: []string{msg.err.Error()}}
+	}
+	m.plan.review, m.plan.reviewKey = msg.review, msg.key
+}
+
+func (m *Model) reviewBlockers() string {
+	if why := m.plan.review.Blockers(); len(why) > 0 {
+		return strings.Join(why, "; ")
+	}
+	return "no review yet"
+}
+
+// reviewLines renders the draft review shown above install.md.
+func (m *Model) reviewLines(w int) []string {
+	r := m.plan.review
+	if m.plan.reviewKey != m.plan.key {
+		return []string{theme.Dim.Render("Reading the draft…"), ""}
+	}
+	out := []string{theme.Title.Render("Draft review") + theme.Dim.Render(" · read by Grimoire just now, not written by the agent")}
+	add := func(s string) { out = append(out, wrap(s, max(w-1, 1))...) }
+	if r.ID != "" {
+		target := "new workflow"
+		if r.Replaces != "" {
+			target = "replaces version " + r.Replaces
+		}
+		if r.SameAsInstalled {
+			target = "identical to installed version " + r.Replaces + ": approving only records the approval"
+		}
+		add(theme.Dim.Render("workflow ") + theme.Text.Render(r.ID) + theme.Dim.Render(" · "+target+" · "+string(r.Mode)))
+		add(theme.Dim.Render("stages   ") + theme.Text.Render(strings.Join(r.Stages, ", ")))
+	}
+	if r.Hash != "" {
+		add(theme.Dim.Render("hash     ") + theme.Text.Render(r.Hash[:min(12, len(r.Hash))]) + theme.Dim.Render(" · approving installs exactly this draft"))
+	}
+	add(theme.Dim.Render(fmt.Sprintf("lint     %d error(s) · %d warning(s)", len(r.Errors), len(r.Warnings))))
+	for _, f := range r.Errors {
+		add("  " + theme.Bad.Render("✗ "+f.Rule+": "+f.Message))
+	}
+	for _, f := range r.Warnings {
+		add("  " + theme.Warning.Render("! "+f.Rule+": "+f.Message))
+	}
+	for _, p := range r.Problems {
+		add(theme.Bad.Render("✗ " + p))
+	}
+	return append(out, theme.Dim.Render(strings.Repeat("─", max(w-1, 1))))
 }
 
 func (m *Model) onArtifactMsg(msg artifactMsg) {
