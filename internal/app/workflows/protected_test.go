@@ -160,7 +160,7 @@ func TestProtectedCanBeSelectedForATask(t *testing.T) { // R8.S1-S4
 	}
 
 	// R8.S3: once a stage started, switching is refused like for any workflow.
-	if ch, err := svc.OnPrompt(ctx, env, "ESM-1", "/grimoire:workflow-creator"); err != nil || !ch {
+	if ch, err := svc.OnPrompt(ctx, env, "ESM-1", "/grimoire:intent"); err != nil || !ch {
 		t.Fatalf("prompt: %v %v", ch, err)
 	}
 	if err := svc.Select(ctx, env, "ESM-1", "bug-fix"); !errors.Is(err, workflows.ErrWorkflowStarted) {

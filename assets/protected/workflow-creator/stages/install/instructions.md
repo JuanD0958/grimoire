@@ -1,0 +1,1 @@
+Work in progress: the full instructions for the install stage of the workflow creator are written in the next commit of this change. For now, tell the developer this stage is not ready, write nothing outside the task folder, never write into `~/.grimoire/workflows/`, and stop.

@@ -1,0 +1,11 @@
+version: 1
+id: install
+name: Install
+skill: install
+description: "Review the final structure and lint warnings, add an optional change note and approve; Grimoire installs after approval."
+depends_on:
+  - { stage: draft, requires: done }
+inputs: [intent.md, structure.md, draft.md]
+outputs: [install.md]
+approval: after
+optional: false
