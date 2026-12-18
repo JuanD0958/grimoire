@@ -31,6 +31,9 @@ type Service struct {
 	now      func() time.Time
 	user     string
 
+	installer ports.WorkflowInstaller
+	installMu sync.Mutex // one install at a time
+
 	mu   sync.Mutex
 	seen map[string]string // env/key/artifact → last seen sha
 }

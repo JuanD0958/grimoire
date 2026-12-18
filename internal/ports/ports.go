@@ -7,6 +7,7 @@ package ports
 
 import (
 	"context"
+	"errors"
 
 	"github.com/JuanD0958/grimoire/internal/domain/config"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
@@ -114,4 +115,68 @@ type BuiltinStatus struct {
 	ID      string
 	State   string
 	Changed []string // files that differ from this release
+}
+
+// ErrBadHistory is returned when a workflow's install history index is
+// unreadable or invalid.
+var ErrBadHistory = errors.New("history index is invalid")
+
+// InstalledWorkflow is what is installed under ~/.grimoire/workflows/<id>/.
+type InstalledWorkflow struct {
+	Exists bool
+	// Custom is true when the folder carries a valid custom marker.
+	Custom bool
+	// Snapshot holds the folder's files without the marker.
+	Snapshot workflow.Snapshot
+	// Version is workflow_version as written (may be empty or not semver).
+	Version string
+	// Stages are the stage ids listed in workflow.yaml.
+	Stages []string
+	// Index is .history/<id>/index.yaml, newest first (HasIndex false when
+	// the file does not exist).
+	Index    []workflow.HistoryEntry
+	HasIndex bool
+}
+
+// InstallCommit is everything Commit needs, already decided by the app layer.
+type InstallCommit struct {
+	ID string
+	// Files is the new folder's content, stamped, without the marker.
+	Files workflow.Snapshot
+	// Version is the workflow_version Files must carry; Commit checks the
+	// stamped workflow.yaml before writing anything.
+	Version string
+	// PreviousDir is the .history/<id>/ folder name for the currently
+	// installed folder, which Commit copies there (marker excluded). Empty
+	// for a new workflow.
+	PreviousDir string
+	// Index is the complete new index, newest first.
+	Index []workflow.HistoryEntry
+	// Prune lists history folder names to remove once the install is done.
+	Prune []string
+}
+
+// WorkflowInstaller is the disk side of installing a draft as a custom
+// workflow (ADR-0016): reading drafts and history, and the all-or-nothing
+// write. Decisions (versions, ids, retention, warnings) are the app's.
+type WorkflowInstaller interface {
+	// ReadDraft reads a draft folder into a snapshot. A draft with issues
+	// has an empty snapshot.
+	ReadDraft(dir string) (workflow.Snapshot, []workflow.DraftIssue, error)
+	// DraftInfo returns the id and stage ids declared by a snapshot's
+	// workflow.yaml, and the workflow.yaml keys a draft may not use.
+	DraftInfo(s workflow.Snapshot) (id string, stages []string, issues []workflow.DraftIssue)
+	// LintSnapshot runs the workflow linter on a snapshot.
+	LintSnapshot(s workflow.Snapshot) ([]workflow.Finding, error)
+	// BuiltinIDs lists the workflow ids this release ships.
+	BuiltinIDs() ([]string, error)
+	// Installed reads the installed folder and its history for id.
+	Installed(id string) (InstalledWorkflow, error)
+	// HistoryVersion reads .history/<id>/<dirName>/.
+	HistoryVersion(id, dirName string) (workflow.Snapshot, error)
+	// Commit writes the new version atomically: on any error the installed
+	// folder, the history and the index are as they were. Warnings are
+	// problems after the commit (for example a pruned folder that could not
+	// be removed).
+	Commit(c InstallCommit) (warnings []string, err error)
 }
