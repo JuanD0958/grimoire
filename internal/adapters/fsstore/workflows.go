@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -198,11 +199,70 @@ func loadProtocols(root string) (map[string]string, error) {
 	return out, nil
 }
 
-// ListGlobalWorkflows implements ports.WorkflowSource.
-func (h *Home) ListGlobalWorkflows() ([]string, error) { return listDirs(h.WorkflowsDir()) }
+// ListGlobalWorkflows implements ports.WorkflowSource. The protected
+// workflows are always listed, once, whatever the home folder holds: a home
+// folder with a protected id is ignored.
+func (h *Home) ListGlobalWorkflows() ([]string, error) {
+	ids, err := listDirs(h.WorkflowsDir())
+	if err != nil {
+		return nil, err
+	}
+	ids = slices.DeleteFunc(ids, workflow.IsProtected)
+	ids = append(ids, workflow.ProtectedIDs()...)
+	sort.Strings(ids)
+	return ids, nil
+}
+
+// loadProtected loads a protected workflow from the runtime copy written at
+// start, with the protocols shipped next to it (never the editable global
+// ones). When the copy could not be written at start it returns that error
+// rather than reading whatever an earlier start left behind.
+func (h *Home) loadProtected(id string) (*workflow.Loaded, error) {
+	if h.protectedErr != nil {
+		return nil, fmt.Errorf("protected workflow %s is unavailable: %w", id, h.protectedErr)
+	}
+	dir, err := SafeJoin(h.ProtectedDir(), id)
+	if err != nil {
+		return nil, err
+	}
+	l, err := loadWorkflowDir(dir, workflow.Protected)
+	if err != nil {
+		return nil, fmt.Errorf("protected workflow %s: %w", id, err)
+	}
+	if l.Def.Extends != "" || l.Def.ID != id {
+		return nil, fmt.Errorf("protected workflow %s: invalid definition", id)
+	}
+	if l.ProtocolTexts, err = loadProtocols(h.ProtectedDir()); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+// ShadowedProtected implements ports.WorkflowSource.
+func (h *Home) ShadowedProtected(repo string) ([]ports.ShadowedWorkflow, error) {
+	var out []ports.ShadowedWorkflow
+	for _, id := range workflow.ProtectedIDs() {
+		sw := ports.ShadowedWorkflow{ID: id}
+		if _, err := os.Lstat(filepath.Join(h.WorkflowsDir(), id)); err == nil {
+			sw.Home = true
+		}
+		if repo != "" {
+			if _, err := os.Lstat(filepath.Join(localWorkflowsDir(repo), id)); err == nil {
+				sw.Repo = true
+			}
+		}
+		if sw.Home || sw.Repo {
+			out = append(out, sw)
+		}
+	}
+	return out, nil
+}
 
 // LoadGlobalWorkflow implements ports.WorkflowSource.
 func (h *Home) LoadGlobalWorkflow(id string) (*workflow.Loaded, error) {
+	if workflow.IsProtected(id) {
+		return h.loadProtected(id)
+	}
 	dir, err := SafeJoin(h.WorkflowsDir(), id)
 	if err != nil {
 		return nil, err

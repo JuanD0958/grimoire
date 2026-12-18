@@ -17,7 +17,7 @@ func TestBuiltinWorkflowsSeedAndResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids, err := h.ListGlobalWorkflows()
-	if err != nil || strings.Join(ids, ",") != "bug-fix,software-development,technical-investigation,ticket-triage" {
+	if err != nil || strings.Join(ids, ",") != "bug-fix,software-development,technical-investigation,ticket-triage,workflow-creator" {
 		t.Fatalf("%v %v", ids, err)
 	}
 	for _, id := range ids {

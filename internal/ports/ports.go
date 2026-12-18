@@ -95,6 +95,16 @@ type WorkflowSource interface {
 	UpdateBuiltin(id string) (string, error)
 	// CustomWorkflows lists the global folders that carry the custom marker.
 	CustomWorkflows() ([]CustomWorkflow, error)
+	// ShadowedProtected reports the home or repo folders that carry the id
+	// of a protected workflow. They are ignored; the report lets the UI say so.
+	ShadowedProtected(repo string) ([]ShadowedWorkflow, error)
+}
+
+// ShadowedWorkflow is a protected workflow id that a folder tries to shadow.
+type ShadowedWorkflow struct {
+	ID   string
+	Home bool // ~/.grimoire/workflows/<id> exists
+	Repo bool // <repo>/.grimoire/workflows/<id> exists
 }
 
 // CustomWorkflow is a global workflow folder marked as the developer's own.
