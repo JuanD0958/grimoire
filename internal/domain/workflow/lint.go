@@ -14,6 +14,18 @@ const (
 	SeverityWarning Severity = "warning"
 )
 
+// LintRules lists every rule id the linter can report, sorted. The workflow
+// creator's instructions must name each one; a test keeps this list equal to
+// the rule ids used in the lint code.
+var LintRules = []string{
+	"bad-approval", "base-skipped", "dependency-cycle", "duplicate-output",
+	"duplicate-skill", "duplicate-stage", "file-too-large", "invalid-name",
+	"missing-stage", "no-human-gate", "no-stages", "path-escape", "schema",
+	"secret-like", "short-instructions", "stage-id-mismatch", "undeclared-input",
+	"unknown-dependency", "unknown-protocol", "unlisted-stage",
+	"unproduced-input", "unused-approval",
+}
+
 // Finding is one lint result. Stage is empty for workflow-level findings.
 type Finding struct {
 	Rule     string   `json:"rule"`
