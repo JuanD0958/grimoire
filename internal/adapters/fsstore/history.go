@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
+	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
 // Folders under the workflows root that are not workflows. Neither has a
@@ -29,7 +30,7 @@ type historyFile struct {
 }
 
 // ErrBadHistory is returned when an index.yaml is unreadable or invalid.
-var ErrBadHistory = errors.New("history index is invalid")
+var ErrBadHistory = ports.ErrBadHistory
 
 // checkID rejects ids that are not one safe path element: SafeJoin only
 // keeps paths inside the workflows root, and "../x" would still stay in it.

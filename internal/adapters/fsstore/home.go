@@ -18,6 +18,9 @@ import (
 type Home struct {
 	Root     string
 	defaults config.Settings
+	// faultAt is a test seam: Commit calls it before each step and aborts
+	// the step with its error.
+	faultAt func(step string) error
 }
 
 // NewHome returns a Home rooted at root (must be absolute). defaults are the

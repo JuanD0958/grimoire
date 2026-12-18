@@ -1,0 +1,282 @@
+package fsstore
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
+	"github.com/JuanD0958/grimoire/internal/ports"
+)
+
+// tree returns every path under root (folders with a trailing slash) with
+// file contents, to compare whole trees byte for byte.
+func tree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		if rel == "." {
+			return nil
+		}
+		if d.IsDir() {
+			out[rel+"/"] = ""
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		out[rel] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func sameTree(t *testing.T, a, b map[string]string) {
+	t.Helper()
+	for k, v := range a {
+		if w, ok := b[k]; !ok || w != v {
+			t.Errorf("tree differs at %s", k)
+		}
+	}
+	for k := range b {
+		if _, ok := a[k]; !ok {
+			t.Errorf("unexpected %s", k)
+		}
+	}
+}
+
+func snap(files map[string]string) workflow.Snapshot {
+	var fs []workflow.File
+	for p, c := range files {
+		fs = append(fs, workflow.File{Path: p, Data: []byte(c)})
+	}
+	return workflow.NewSnapshot(fs)
+}
+
+func entry(v, note string) workflow.HistoryEntry {
+	return workflow.HistoryEntry{Version: v, Date: "2026-12-17T10:00:00Z", Hash: hash64, Note: note}
+}
+
+func v1Files() map[string]string {
+	return map[string]string{
+		"workflow.yaml":         "version: 1\nid: hot\nname: Hot\nworkflow_version: 1.0.0\nstages: [one]\n",
+		"stages/one/stage.yaml": draftStageYAML,
+	}
+}
+
+func v2Files() map[string]string {
+	f := v1Files()
+	f["workflow.yaml"] = "version: 1\nid: hot\nname: Hot\nworkflow_version: 1.0.1\nstages: [one]\n"
+	f["stages/one/instructions.md"] = "v2\n"
+	return f
+}
+
+func firstInstall(t *testing.T, h *Home) {
+	t.Helper()
+	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v1Files()), Index: []workflow.HistoryEntry{entry("1.0.0", "first")}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCommitNewWorkflowOnFreshHome(t *testing.T) {
+	h := newTestHome(t)
+	if err := os.RemoveAll(filepath.Join(h.WorkflowsDir(), HistoryDir)); err != nil {
+		t.Fatal(err)
+	}
+	firstInstall(t, h)
+	dir := filepath.Join(h.WorkflowsDir(), "hot")
+	if !isCustom(dir) {
+		t.Error("the marker must be written and valid")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "stages/one/stage.yaml")); string(b) != draftStageYAML {
+		t.Errorf("stage file: %q", b)
+	}
+	idx, exists, err := h.readIndex("hot")
+	if err != nil || !exists || len(idx) != 1 || idx[0].Version != "1.0.0" {
+		t.Errorf("index: %+v %v %v", idx, exists, err)
+	}
+	if _, err := os.Stat(filepath.Join(h.WorkflowsDir(), StagingDir)); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("staging must be gone")
+	}
+	ids, _ := h.ListGlobalWorkflows()
+	if !contains(ids, "hot") {
+		t.Errorf("hot must list: %v", ids)
+	}
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func TestCommitEditMovesPreviousIntoHistory(t *testing.T) {
+	h := newTestHome(t)
+	firstInstall(t, h)
+	idx := []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}
+	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), PreviousDir: "1.0.0", Index: idx}); err != nil {
+		t.Fatal(err)
+	}
+	hist := filepath.Join(h.WorkflowsDir(), HistoryDir, "hot", "1.0.0")
+	if b, _ := os.ReadFile(filepath.Join(hist, "workflow.yaml")); string(b) != v1Files()["workflow.yaml"] {
+		t.Errorf("history copy: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(hist, CustomMarker)); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("history must not keep the marker")
+	}
+	if b, _ := os.ReadFile(filepath.Join(h.WorkflowsDir(), "hot", "stages/one/instructions.md")); string(b) != "v2\n" {
+		t.Errorf("installed: %q", b)
+	}
+	got, _, _ := h.readIndex("hot")
+	if len(got) != 2 || got[0].Version != "1.0.1" {
+		t.Errorf("index: %+v", got)
+	}
+	ids, _ := h.ListGlobalWorkflows()
+	if len(ids) != 1+countBuiltins(t, ids) {
+		t.Errorf(".history must not list as a workflow: %v", ids)
+	}
+}
+
+func countBuiltins(t *testing.T, ids []string) int {
+	t.Helper()
+	b, err := builtinIDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, id := range ids {
+		if contains(b, id) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestCommitFaultAtEveryStepChangesNothing(t *testing.T) {
+	for _, edit := range []bool{false, true} {
+		for _, step := range []string{stepStage, stepHistory, stepSwap, stepIndex} {
+			if !edit && step == stepHistory {
+				continue // a new workflow has no history step
+			}
+			h := newTestHome(t)
+			c := ports.InstallCommit{ID: "hot", Files: snap(v1Files()), Index: []workflow.HistoryEntry{entry("1.0.0", "first")}}
+			if edit {
+				firstInstall(t, h)
+				c = ports.InstallCommit{ID: "hot", Files: snap(v2Files()), PreviousDir: "1.0.0",
+					Index: []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}}
+			}
+			before := tree(t, h.WorkflowsDir())
+			boom := errors.New("disk full")
+			h.faultAt = func(s string) error {
+				if s == step {
+					return boom
+				}
+				return nil
+			}
+			_, err := h.Commit(c)
+			if !errors.Is(err, boom) {
+				t.Errorf("edit=%v step=%s: want the injected error, got %v", edit, step, err)
+			}
+			sameTree(t, before, tree(t, h.WorkflowsDir()))
+			if edit {
+				if !isCustom(filepath.Join(h.WorkflowsDir(), "hot")) {
+					t.Errorf("step %s: previous version lost its marker", step)
+				}
+				if l, err := h.LoadGlobalWorkflow("hot"); err != nil || l.Def.ID != "hot" {
+					t.Errorf("step %s: previous version must still load: %v", step, err)
+				}
+			}
+			// A retry after the fault works.
+			h.faultAt = nil
+			if _, err := h.Commit(c); err != nil {
+				t.Errorf("edit=%v step=%s: retry: %v", edit, step, err)
+			}
+		}
+	}
+}
+
+func TestCommitInterruptedLeavesNoHalfWrittenFolder(t *testing.T) {
+	h := newTestHome(t)
+	// Simulate a crash after staging: debris in .staging, nothing at the id.
+	debris := filepath.Join(h.WorkflowsDir(), StagingDir, "hot-123", "new")
+	writeTree(t, debris, map[string]string{"workflow.yaml": "id: hot\n"})
+	ids, _ := h.ListGlobalWorkflows()
+	if contains(ids, "hot") {
+		t.Fatal("staging debris must not list as a workflow")
+	}
+	if _, err := h.LoadGlobalWorkflow("hot"); err == nil {
+		t.Error("nothing is installed under the id")
+	}
+	// The next install clears the debris.
+	firstInstall(t, h)
+	if _, err := os.Stat(filepath.Join(h.WorkflowsDir(), StagingDir)); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("stale staging must be removed")
+	}
+}
+
+func TestCommitPrunesAndWarnsOnFailure(t *testing.T) {
+	h := newTestHome(t)
+	firstInstall(t, h)
+	old := filepath.Join(h.WorkflowsDir(), HistoryDir, "hot", "0.9.0")
+	writeTree(t, old, map[string]string{"workflow.yaml": "x"})
+	idx := []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}
+	w, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), PreviousDir: "1.0.0", Index: idx, Prune: []string{"0.9.0"}})
+	if err != nil || len(w) != 0 {
+		t.Fatalf("commit: %v %v", w, err)
+	}
+	if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("pruned folder must be removed")
+	}
+	// A prune that cannot work is a warning, never an error. The name is
+	// refused by SafeJoin's id-less path rules via a non-empty read-only dir.
+	hard := filepath.Join(h.WorkflowsDir(), HistoryDir, "hot", "0.8.0")
+	writeTree(t, hard, map[string]string{"workflow.yaml": "x"})
+	if err := os.Chmod(hard, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(hard, 0o700) })
+	idx = []workflow.HistoryEntry{entry("1.0.2", "third"), entry("1.0.1", "second")}
+	w, err = h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v1Files()), PreviousDir: "1.0.1", Index: idx, Prune: []string{"0.8.0"}})
+	if err != nil {
+		t.Fatalf("prune failure must not fail the install: %v", err)
+	}
+	if os.Geteuid() != 0 && (len(w) != 1 || !strings.Contains(w[0], "0.8.0")) {
+		t.Errorf("want one warning naming 0.8.0, got %v", w)
+	}
+}
+
+func TestCommitRefusesExistingHistoryFolderAndBadIDs(t *testing.T) {
+	h := newTestHome(t)
+	firstInstall(t, h)
+	writeTree(t, filepath.Join(h.WorkflowsDir(), HistoryDir, "hot", "1.0.0"), map[string]string{"workflow.yaml": "x"})
+	before := tree(t, h.WorkflowsDir())
+	idx := []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}
+	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), PreviousDir: "1.0.0", Index: idx}); err == nil {
+		t.Error("an existing history folder must not be overwritten")
+	}
+	sameTree(t, before, tree(t, h.WorkflowsDir()))
+	for _, id := range []string{"../x", "", "a/b", ".history", "_protocols"} {
+		if _, err := h.Commit(ports.InstallCommit{ID: id, Files: snap(v1Files()), Index: idx[:1]}); err == nil {
+			t.Errorf("id %q must be refused", id)
+		}
+	}
+	// A snapshot path escaping the folder is refused before the swap.
+	bad := snap(v1Files()).With("../../escape.md", []byte("x"))
+	if _, err := h.Commit(ports.InstallCommit{ID: "other", Files: bad, Index: idx[:1]}); err == nil {
+		t.Error("escaping snapshot path must be refused")
+	}
+	if _, err := os.Stat(filepath.Join(h.WorkflowsDir(), "other")); err == nil {
+		t.Error("nothing may be installed after a refused path")
+	}
+}

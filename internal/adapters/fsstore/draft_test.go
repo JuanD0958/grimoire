@@ -17,10 +17,12 @@ workflow_version: 9.9.9
 stages: [one]
 `
 
-const draftStageYAML = `id: one
+const draftStageYAML = `version: 1
+id: one
 name: One
 skill: one
-output: one.md
+description: Do the one thing.
+outputs: [one.md]
 `
 
 func writeTree(t *testing.T, root string, files map[string]string) {
