@@ -89,12 +89,12 @@ The TUI hosts a live interactive program, so keys have to be routed without ambi
 | `t` | Toggle terminal focus (TERM mode) |
 | `w` | Session switcher (modal, fuzzy) |
 | `f` | Run workflow stage: picks the next stage and types `/grimoire:<skill>` into the session (Claude Code itself submits it) |
-| `a` / `r` / `s` | Approve / reject (with a note) / skip (optional) the selected stage (Plan tab) |
+| `a` / `r` / `s` | Approve / reject (with a note) / skip (optional) the selected stage (Plan tab). For the workflow creator's `install` stage the tab first shows a review Grimoire reads from the draft folder (target id, new or the version it replaces, stages, lint findings, hash); `a` installs exactly that draft, and is refused if the draft changed since it was shown |
 | `A` | Adopt a changed workflow for the task (Plan tab) |
 | `P`, `[` / `]` | Plan tab; cycle workspace tabs |
-| `n` | New manual task (`LOCAL-n`) |
+| `n` | New manual task (`LOCAL-n`). On the Workflows tab (list focused): start the workflow creator for a new workflow (a `LOCAL-n` task titled "New workflow") |
 | `o` | Scaffold a repo override of the selected workflow (Workflows tab) |
-| `e` | Environment switcher |
+| `e` | Environment switcher. On the Workflows tab (list focused): edit the selected custom workflow with the creator (task "Edit workflow: <id>"); refused with a reason on built-ins, the protected creator and repository workflows |
 | `/` | Filter the current list |
 | `R` | Refresh tickets |
 | `x` | Terminate the focused session (confirm) |
