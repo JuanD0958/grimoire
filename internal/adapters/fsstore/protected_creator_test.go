@@ -51,7 +51,7 @@ func TestCreatorInstructionsKeepKeyRules(t *testing.T) {
 			"grimoire workflow lint", "$GRIMOIRE_BIN", "repeat until it exits 0", "Never finish while it exits 1 or 2",
 			"do not claim the draft is valid", "Do not hide or drop warnings", "draft.md",
 			"reference/current/", "byte-identical", "`draft/`", "ask whether to reuse it or start again",
-			"256 KiB per file, 200 files, 2 MiB in total", "Grimoire sets the real value",
+			"256 KiB per file, 200 files, 2 MiB in total", "Grimoire sets the real value", "unchanged in edit mode",
 			"write no draft", "no `extends`, no `overrides`",
 		},
 		"install": {
@@ -59,6 +59,7 @@ func TestCreatorInstructionsKeepKeyRules(t *testing.T) {
 			"or write \"none\"", "invalidates the approval", "Warnings never block",
 			"new version with the old content", "lists the affected in-flight tasks after the install",
 			"the developer approves it in Grimoire",
+			"run the linter again and update `draft.md`",
 			"the edit changed nothing", "does not raise the version",
 		},
 	}
