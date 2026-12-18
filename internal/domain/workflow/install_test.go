@@ -89,7 +89,7 @@ func TestHistoryDirName(t *testing.T) {
 	if got := HistoryDirName("1.0.3", "sha256:abc"); got != "1.0.3" {
 		t.Error(got)
 	}
-	for _, v := range []string{"", "..", "../x", "a/b", ".hidden", "a b", strings.Repeat("a", 65)} {
+	for _, v := range []string{"", "..", "../x", "a/b", ".hidden", "a b", "2", "1.0.0-rc1", "legacy-x", strings.Repeat("a", 65)} {
 		if got := HistoryDirName(v, "sha256:0123456789abcdef"); got != "legacy-01234567" {
 			t.Errorf("%q -> %q", v, got)
 		}
@@ -111,6 +111,19 @@ func TestPlanRetention(t *testing.T) {
 		}
 		if wantDrop > 0 && dropped[0].Version != mk(n)[6].Version {
 			t.Errorf("n=%d: dropped must be the oldest", n)
+		}
+	}
+}
+
+func TestValidHistoryDir(t *testing.T) {
+	for _, ok := range []string{"1.0.0", "12.3.45", "legacy-0123abcd"} {
+		if !ValidHistoryDir(ok) {
+			t.Errorf("%q must be valid", ok)
+		}
+	}
+	for _, bad := range []string{"", "..", "../1.0.0", "1.0", "legacy-", "legacy-XYZ", "legacy-0123456789", "x"} {
+		if ValidHistoryDir(bad) {
+			t.Errorf("%q must be invalid", bad)
 		}
 	}
 }

@@ -223,10 +223,10 @@ func RestoreNote(version string) string { return "restored from " + version }
 var safeDirName = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$`)
 
 // HistoryDirName is the folder name a version gets under .history/<id>/. A
-// version that is not a safe single path element is stored as
-// legacy-<8 hex of its content hash>.
+// version that is not a plain semver (and so possibly not a safe single path
+// element) is stored as legacy-<8 hex of its content hash>.
 func HistoryDirName(version, contentHash string) string {
-	if safeDirName.MatchString(version) {
+	if _, ok := ParseSemver(version); ok && safeDirName.MatchString(version) {
 		return version
 	}
 	h := strings.TrimPrefix(contentHash, "sha256:")
@@ -250,3 +250,14 @@ func PlanRetention(entries []HistoryEntry) (kept, dropped []HistoryEntry) {
 // ValidID reports whether id is a well-formed workflow id (lowercase
 // kebab-case, not starting with "_"), so it is safe as one path element.
 func ValidID(id string) bool { return idPattern.MatchString(id) }
+
+var legacyDir = regexp.MustCompile(`^legacy-[0-9a-f]{1,8}$`)
+
+// ValidHistoryDir reports whether name is a folder name HistoryDirName can
+// produce: a plain semver or legacy-<hex>.
+func ValidHistoryDir(name string) bool {
+	if _, ok := ParseSemver(name); ok {
+		return true
+	}
+	return legacyDir.MatchString(name)
+}

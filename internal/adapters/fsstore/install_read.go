@@ -80,7 +80,7 @@ func (h *Home) Installed(id string) (ports.InstalledWorkflow, error) {
 
 // HistoryVersion implements ports.WorkflowInstaller.
 func (h *Home) HistoryVersion(id, dirName string) (workflow.Snapshot, error) {
-	if workflow.HistoryDirName(dirName, "") != dirName {
+	if !workflow.ValidHistoryDir(dirName) {
 		return workflow.Snapshot{}, fmt.Errorf("invalid history version %q", dirName)
 	}
 	dir, err := h.historyPath(id, dirName)

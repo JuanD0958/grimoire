@@ -1,0 +1,312 @@
+package workflows
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/JuanD0958/grimoire/internal/domain/task"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
+	"github.com/JuanD0958/grimoire/internal/ports"
+)
+
+// Install and Restore implement ADR-0016's draft-then-install: Grimoire, not
+// the agent, validates a draft and writes it into ~/.grimoire/workflows/.
+
+// Install errors the caller (the approval screen) can tell apart.
+var (
+	// ErrNoInstaller means the service was built without an installer.
+	ErrNoInstaller = errors.New("workflow install is not available")
+	// ErrNotCustom means the target folder exists but is not a custom
+	// workflow (no valid marker); install never overwrites it.
+	ErrNotCustom = errors.New("the folder is not a custom workflow")
+	// ErrHashMismatch means the content differs from the approved hash.
+	ErrHashMismatch = errors.New("the content changed after it was approved")
+	// ErrUnknownVersion means the version is not in the workflow's history.
+	ErrUnknownVersion = errors.New("version not found in the history")
+	// ErrTamperedHistory means a stored version no longer matches its index entry.
+	ErrTamperedHistory = errors.New("stored version does not match its history entry")
+)
+
+// DraftError carries every reason a draft was rejected.
+type DraftError struct{ Issues []workflow.DraftIssue }
+
+func (e *DraftError) Error() string {
+	var parts []string
+	for _, i := range e.Issues {
+		parts = append(parts, i.String())
+	}
+	return "draft rejected: " + strings.Join(parts, "; ")
+}
+
+// LintError carries the findings of a failed lint; Findings has errors and
+// warnings, in the linter's order.
+type LintError struct{ Findings []workflow.Finding }
+
+func (e *LintError) Error() string {
+	n := 0
+	for _, f := range e.Findings {
+		if f.Severity == workflow.SeverityError {
+			n++
+		}
+	}
+	return fmt.Sprintf("workflow has %d lint error(s)", n)
+}
+
+// InstallRequest is the input of Install.
+type InstallRequest struct {
+	// DraftDir is the draft folder (usually inside the task folder).
+	DraftDir string
+	// ID is the target workflow id; the draft's workflow.yaml id must match.
+	ID string
+	// ExpectedHash is the content hash the developer approved; empty skips
+	// the check (the caller owns approval).
+	ExpectedHash string
+	// Note is the one-line change note; empty records the default.
+	Note string
+}
+
+// RestoreRequest is the input of Restore.
+type RestoreRequest struct {
+	ID      string
+	Version string
+	// ExpectedHash is the approved content hash of that version; optional.
+	ExpectedHash string
+}
+
+// InFlightWarning says a task has progress in stages the new version no
+// longer has.
+type InFlightWarning struct {
+	Env    string // repository path
+	Task   string // task key
+	Stages []string
+}
+
+// Message is the warning text.
+func (w InFlightWarning) Message() string {
+	return fmt.Sprintf("task %s (%s): stage %s may be removed or renamed by this version; its progress is lost if the task adopts it",
+		w.Task, w.Env, strings.Join(w.Stages, ", "))
+}
+
+// InstallResult is what Install and Restore return on success.
+type InstallResult struct {
+	ID      string
+	Version string // the installed version (unchanged for a no-op)
+	Hash    string // content hash
+	NoOp    bool   // the content was already installed
+	// Warnings are the linter's warnings.
+	Warnings []workflow.Finding
+	// InFlight are warnings for unfinished tasks that use removed stages.
+	InFlight []InFlightWarning
+	// Pruned lists the versions retention dropped from the history.
+	Pruned []string
+	// Notices are non-fatal problems: an incomplete task scan, or a pruned
+	// folder that could not be removed.
+	Notices []string
+}
+
+// WithInstaller sets the installer used by Install and Restore.
+func (s *Service) WithInstaller(i ports.WorkflowInstaller) *Service {
+	s.installer = i
+	return s
+}
+
+// Install installs a draft as the custom workflow req.ID (see ADR-0016).
+func (s *Service) Install(ctx context.Context, req InstallRequest) (InstallResult, error) {
+	if s.installer == nil {
+		return InstallResult{}, ErrNoInstaller
+	}
+	if err := workflow.CheckNewID(req.ID, nil); err != nil {
+		return InstallResult{}, err
+	}
+	note, err := workflow.CheckNote(req.Note)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
+	snap, issues, err := s.installer.ReadDraft(req.DraftDir)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	if len(issues) > 0 {
+		return InstallResult{}, &DraftError{Issues: issues}
+	}
+	return s.installSnapshot(ctx, req.ID, snap, note, req.ExpectedHash)
+}
+
+// Restore reinstalls a version from the history as a new version.
+func (s *Service) Restore(ctx context.Context, req RestoreRequest) (InstallResult, error) {
+	if s.installer == nil {
+		return InstallResult{}, ErrNoInstaller
+	}
+	if err := workflow.CheckNewID(req.ID, nil); err != nil {
+		return InstallResult{}, err
+	}
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
+	inst, err := s.installer.Installed(req.ID)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	if !inst.Exists {
+		return InstallResult{}, fmt.Errorf("workflow %q is not installed", req.ID)
+	}
+	if !inst.Custom {
+		return InstallResult{}, fmt.Errorf("%w: %s", ErrNotCustom, req.ID)
+	}
+	idx := slices.IndexFunc(inst.Index, func(e workflow.HistoryEntry) bool { return e.Version == req.Version })
+	if idx < 0 {
+		return InstallResult{}, fmt.Errorf("%w: %s %s", ErrUnknownVersion, req.ID, req.Version)
+	}
+	entry := inst.Index[idx]
+	if idx == 0 { // the installed version: nothing to restore
+		return s.installSnapshot(ctx, req.ID, inst.Snapshot, workflow.RestoreNote(req.Version), req.ExpectedHash)
+	}
+	snap, err := s.installer.HistoryVersion(req.ID, entry.Version) // entries store folder names
+	if err != nil {
+		return InstallResult{}, fmt.Errorf("%w: %s %s: %v", ErrUnknownVersion, req.ID, req.Version, err)
+	}
+	if workflow.ContentHash(snap) != entry.Hash {
+		return InstallResult{}, fmt.Errorf("%w: %s", ErrTamperedHistory, req.Version)
+	}
+	return s.installSnapshot(ctx, req.ID, snap, workflow.RestoreNote(req.Version), req.ExpectedHash)
+}
+
+// installSnapshot is the shared pipeline: checks, lint, no-op detection,
+// version and index, commit, then the in-flight scan.
+func (s *Service) installSnapshot(ctx context.Context, id string, snap workflow.Snapshot, note, expected string) (InstallResult, error) {
+	draftID, newStages, issues := s.installer.DraftInfo(snap)
+	if len(issues) > 0 {
+		return InstallResult{}, &DraftError{Issues: issues}
+	}
+	if draftID != id {
+		return InstallResult{}, fmt.Errorf("the draft's workflow.yaml id is %q but the target is %q", draftID, id)
+	}
+	inst, err := s.installer.Installed(id)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	if inst.Exists && !inst.Custom {
+		return InstallResult{}, fmt.Errorf("%w: %s (it has no custom marker; Grimoire won't overwrite it)", ErrNotCustom, id)
+	}
+	if !inst.Exists {
+		builtins, err := s.installer.BuiltinIDs()
+		if err != nil {
+			return InstallResult{}, err
+		}
+		if err := workflow.CheckNewID(id, builtins); err != nil {
+			return InstallResult{}, err
+		}
+	}
+	hash := workflow.ContentHash(snap)
+	if expected != "" && expected != hash {
+		return InstallResult{}, fmt.Errorf("%w: approved %s, now %s", ErrHashMismatch, expected, hash)
+	}
+	findings, err := s.installer.LintSnapshot(snap)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	res := InstallResult{ID: id, Hash: hash}
+	for _, f := range findings {
+		if f.Severity == workflow.SeverityError {
+			return InstallResult{}, &LintError{Findings: findings}
+		}
+		res.Warnings = append(res.Warnings, f)
+	}
+
+	instHash := ""
+	if inst.Exists {
+		instHash = workflow.ContentHash(inst.Snapshot)
+		if instHash == hash {
+			res.NoOp, res.Version = true, inst.Version
+			return res, nil
+		}
+	}
+
+	now := s.now().UTC().Format(time.RFC3339)
+	commit := ports.InstallCommit{ID: id}
+	var entries []workflow.HistoryEntry
+	if inst.Exists {
+		prevDir := workflow.HistoryDirName(inst.Version, instHash)
+		cur := workflow.HistoryEntry{Version: prevDir, Date: now, Hash: instHash, Note: "installed before history"}
+		if inst.HasIndex && len(inst.Index) > 0 {
+			// Keep the recorded date and note; the folder is what it is now.
+			cur.Date, cur.Note = inst.Index[0].Date, inst.Index[0].Note
+			entries = append(entries, inst.Index[1:]...)
+		}
+		entries = append([]workflow.HistoryEntry{cur}, entries...)
+		commit.PreviousDir = prevDir
+	}
+	var taken []string
+	for _, e := range entries {
+		taken = append(taken, e.Version)
+	}
+	version := workflow.NextVersion(!inst.Exists, inst.Version, taken)
+	wf, _ := snap.File(workflow.WorkflowFile)
+	stamped := snap.With(workflow.WorkflowFile, workflow.StampVersion(wf, version))
+	newEntry := workflow.HistoryEntry{Version: version, Date: now, Hash: hash, Note: note}
+	kept, dropped := workflow.PlanRetention(append([]workflow.HistoryEntry{newEntry}, entries...))
+	commit.Files, commit.Version, commit.Index = stamped, version, kept
+	for _, d := range dropped {
+		commit.Prune = append(commit.Prune, d.Version)
+		res.Pruned = append(res.Pruned, d.Version)
+	}
+	warns, err := s.installer.Commit(commit)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	res.Version = version
+	res.Notices = append(res.Notices, warns...)
+	if inst.Exists {
+		res.InFlight, res.Notices = s.inFlight(id, inst.Stages, newStages, res.Notices)
+	}
+	return res, nil
+}
+
+// inFlight finds unfinished tasks of any registered repository that use
+// workflow id and have progress in a stage of oldStages that newStages lacks.
+// It never fails: problems become notices.
+func (s *Service) inFlight(id string, oldStages, newStages []string, notices []string) ([]InFlightWarning, []string) {
+	var removed []string
+	for _, st := range oldStages {
+		if !slices.Contains(newStages, st) {
+			removed = append(removed, st)
+		}
+	}
+	if len(removed) == 0 {
+		return nil, notices
+	}
+	reg, err := s.projects.LoadRegistry()
+	if err != nil {
+		return nil, append(notices, fmt.Sprintf("could not check tasks in progress: %v", err))
+	}
+	var out []InFlightWarning
+	for _, env := range reg.Environments {
+		tasks, err := s.tasks.ListTasks(env.Path)
+		if err != nil {
+			notices = append(notices, fmt.Sprintf("the check for tasks in progress is incomplete: could not read the tasks of %s: %v", env.Path, err))
+			continue
+		}
+		sort.Slice(tasks, func(i, j int) bool { return tasks[i].Key < tasks[j].Key })
+		for _, t := range tasks {
+			if t.Workflow == nil || t.Workflow.ID != id || t.Status == task.Done || t.Status == task.Abandoned {
+				continue
+			}
+			var lost []string
+			for _, st := range removed {
+				if ss := t.Workflow.Stages[st]; ss != nil && ss.State != workflow.Pending {
+					lost = append(lost, st)
+				}
+			}
+			if len(lost) > 0 {
+				out = append(out, InFlightWarning{Env: env.Path, Task: t.Key, Stages: lost})
+			}
+		}
+	}
+	return out, notices
+}
