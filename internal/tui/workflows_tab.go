@@ -153,6 +153,10 @@ func (m *Model) onWorkflowsKey(k string) (tea.Model, tea.Cmd, bool) {
 	case "o":
 		if m.wft.idx < n {
 			s := m.wft.list[m.wft.idx]
+			if s.Source == workflow.Protected {
+				m.setNotice(s.ID+" is a protected built-in: it can't be overridden or copied", true)
+				return m, nil, true
+			}
 			if s.Source == workflow.Local {
 				m.setNotice(s.ID+" already has a local definition", true)
 				return m, nil, true
@@ -181,6 +185,8 @@ func (m *Model) workflowList(w int) []string {
 	for i, s := range m.wft.list {
 		tag := theme.Dim.Render("global")
 		switch {
+		case s.Source == workflow.Protected:
+			tag = theme.Info.Render("built-in · protected")
 		case s.Overridden:
 			tag = theme.Info.Render("override")
 		case s.Source == workflow.Local:
@@ -197,6 +203,9 @@ func (m *Model) workflowList(w int) []string {
 			tag += " " + updateTag(u)
 		}
 		out = append(out, selectRow(i == m.wft.idx, theme.Text.Render(name)+" "+tag))
+		if s.Notice != "" {
+			out = append(out, wrap("  "+theme.Warning.Render(s.Notice), w)...)
+		}
 		if s.Err != nil {
 			out = append(out, "  "+theme.Bad.Render("invalid: "+s.Err.Error()))
 		}
@@ -212,6 +221,12 @@ func (m *Model) workflowList(w int) []string {
 	hint := "⏎ inspect · o override for this repo"
 	if len(m.wft.updates) > 0 {
 		hint = "⏎ inspect · o override · U update"
+	}
+	if m.wft.idx < len(m.wft.list) && m.wft.list[m.wft.idx].Source == workflow.Protected {
+		hint = "⏎ inspect · protected (read-only)" // o is disabled on a protected workflow
+		if len(m.wft.updates) > 0 {
+			hint += " · U update"
+		}
 	}
 	return append(out, "", theme.Dim.Render(hint))
 }
@@ -336,5 +351,8 @@ func (m *Model) workflowExplain(w, h int) []string {
 	}
 	lines = append(lines, fitRows(preview, max(rest, 0))...)
 	hint := "⏎/tab focus stages · j/k stage · pgdn scroll SKILL.md · o override"
+	if e.Source == workflow.Protected {
+		hint = "⏎/tab focus stages · j/k stage · pgdn scroll SKILL.md · read-only"
+	}
 	return append(lines, theme.Info.Render(hint))
 }

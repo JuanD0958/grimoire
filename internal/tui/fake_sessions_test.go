@@ -426,6 +426,7 @@ func (f *fakeIntegrations) CheckGitHub(context.Context, string) (string, error) 
 // fakeWorkflows runs the real domain state machine in memory.
 type fakeWorkflows struct {
 	forTaskCalls int
+	scaffolded   []string // ids passed to ScaffoldOverride
 	selected     []string
 	updates      []ports.BuiltinStatus
 	updated      []string
@@ -462,10 +463,18 @@ func (f *fakeWorkflows) List(context.Context, environment.Environment) ([]workfl
 	}
 	return []workflows.Summary{{ID: f.eff.ID, Name: f.eff.Name, Source: workflow.Global, Default: true}}, nil
 }
-func (f *fakeWorkflows) Resolve(context.Context, environment.Environment, string) (workflow.Effective, error) {
+func (f *fakeWorkflows) Resolve(_ context.Context, _ environment.Environment, id string) (workflow.Effective, error) {
+	if id == workflow.CreatorID { // the protected built-in, read-only
+		e := f.eff
+		e.ID, e.Name, e.Source = id, "Workflow creator", workflow.Protected
+		return e, nil
+	}
 	return f.eff, nil
 }
-func (f *fakeWorkflows) ScaffoldOverride(context.Context, environment.Environment, string) (string, error) {
+func (f *fakeWorkflows) ScaffoldOverride(_ context.Context, _ environment.Environment, id string) (string, error) {
+	f.mu.Lock()
+	f.scaffolded = append(f.scaffolded, id)
+	f.mu.Unlock()
 	return "/x/workflow.yaml", nil
 }
 func (f *fakeWorkflows) ForTask(_ context.Context, _ environment.Environment, key string) (workflows.TaskView, error) {

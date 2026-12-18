@@ -1,0 +1,44 @@
+ ✦ GRIMOIRE · AI Development Command Center                                                                                           esm-api ⎇ main · v0.1.0 ● 
+╭──────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+│Tickets  Sessions  Workflows  Plugins  Settings               ││No session selected                                                              /code/esm-api│
+│──────────────────────────────────────────────────────────────││Terminal  Plan  Context  Changes  Activity                                                    │
+│ bug-fix global                                               ││──────────────────────────────────────────────────────────────────────────────────────────────│
+│ software-development (default) global                        ││Workflow creator · workflow-creator · protected                                               │
+│▌workflow-creator built-in · protected                        ││                                                                                              │
+│  protected workflow: ignoring the folder with this id in this││ Research        /grimoire:research [global]                                                  │
+│repository's workflows                                        ││ Planning        /grimoire:plan [global] approval                                             │
+│                                                              ││ Implementation  /grimoire:implement-plan [global]                                            │
+│⏎ inspect · protected (read-only)                             ││──────────────────────────────────────────────────────────────────────────────────────────────│
+│                                                              ││SKILL research                                                                                │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│──────────────────────────────────────────────────────────────││                                                                                              │
+│SESSIONS                                                      ││                                                                                              │
+│No sessions yet                                               ││⏎/tab focus stages · j/k stage · pgdn scroll SKILL.md · read-only                             │
+╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+ NAV  ↑↓ move · ⏎ open · t terminal · f next stage · d finish · w sessions · ? help · q quit                                                                    
