@@ -247,3 +247,25 @@ func TestReadDraftCaseDuplicates(t *testing.T) {
 		t.Error("paths differing only by case must be refused")
 	}
 }
+
+// M2: names from an untrusted draft never reach the caller with control
+// characters in them.
+func TestReadDraftIssuesHaveNoControlCharacters(t *testing.T) {
+	dir := newDraft(t, map[string]string{"x\x1b[2Jevil.md": "x", "line\nbreak.md": "x"})
+	_, issues, err := ReadDraft(dir)
+	if err != nil || len(issues) < 2 {
+		t.Fatalf("want issues, got %v %v", issues, err)
+	}
+	for _, i := range issues {
+		for _, s := range []string{i.Path, i.Reason, i.String()} {
+			for _, r := range s {
+				if r < 0x20 || r == 0x7f {
+					t.Errorf("control character %q in %q", r, s)
+				}
+			}
+		}
+	}
+	if !strings.Contains(issues[0].String(), `\x1b`) && !strings.Contains(issues[1].String(), `\x1b`) {
+		t.Errorf("the escape must be shown as text: %v", issues)
+	}
+}

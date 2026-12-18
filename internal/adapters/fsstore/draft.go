@@ -121,7 +121,7 @@ type draftReader struct {
 }
 
 func (r *draftReader) add(rel, reason string) {
-	r.issues = append(r.issues, workflow.DraftIssue{Path: rel, Reason: reason})
+	r.issues = append(r.issues, workflow.DraftIssue{Path: workflow.SafeText(rel), Reason: workflow.SafeText(reason)})
 }
 
 func (r *draftReader) walk(rel string) error {
@@ -220,7 +220,7 @@ func parseDraftMeta(s workflow.Snapshot) (id string, stages []string, issues []w
 	}
 	var m map[string]any
 	if err := yaml.Unmarshal(data, &m); err != nil {
-		return "", nil, []workflow.DraftIssue{{Path: workflow.WorkflowFile, Reason: "is not valid YAML: " + oneLine(err)}}
+		return "", nil, []workflow.DraftIssue{{Path: workflow.WorkflowFile, Reason: workflow.SafeText("is not valid YAML: " + oneLine(err))}}
 	}
 	for _, k := range []string{"extends", "overrides"} {
 		if _, has := m[k]; has {

@@ -292,3 +292,43 @@ func TestCommitChecksTheStampedVersion(t *testing.T) {
 	}
 	sameTree(t, before, tree(t, h.WorkflowsDir()))
 }
+
+// M1: a failed placement must not delete a folder that appeared at the
+// target after the install looked.
+func TestCommitRollbackKeepsAFolderItDidNotPlace(t *testing.T) {
+	h := newBareHome(t)
+	target := filepath.Join(h.WorkflowsDir(), "hot")
+	h.faultAt = func(step string) error {
+		if step == stepSwap { // the id was free when Commit looked; now it is not
+			writeTree(t, target, map[string]string{"mine.md": "the developer's file"})
+		}
+		return nil
+	}
+	_, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v1Files()), Version: "1.0.0", Index: []workflow.HistoryEntry{entry("1.0.0", "first")}})
+	if err == nil {
+		t.Fatal("placing over a non-empty folder must fail")
+	}
+	if b, rerr := os.ReadFile(filepath.Join(target, "mine.md")); rerr != nil || string(b) != "the developer's file" {
+		t.Errorf("the folder that was already there must survive the rollback: %v %q", rerr, b)
+	}
+}
+
+// L2: Commit refuses to replace a symlink or a file.
+func TestCommitRefusesNonDirectoryTarget(t *testing.T) {
+	h := newBareHome(t)
+	elsewhere := filepath.Join(t.TempDir(), "real")
+	writeTree(t, elsewhere, map[string]string{"workflow.yaml": "x"})
+	if err := os.Symlink(elsewhere, filepath.Join(h.WorkflowsDir(), "hot")); err != nil {
+		t.Fatal(err)
+	}
+	idx := []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}
+	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), Version: "1.0.1", PreviousDir: "1.0.0", Index: idx}); err == nil {
+		t.Error("a symlink at the target must be refused")
+	}
+	if fi, err := os.Lstat(filepath.Join(h.WorkflowsDir(), "hot")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Error("the symlink must be untouched")
+	}
+	if b, _ := os.ReadFile(filepath.Join(elsewhere, "workflow.yaml")); string(b) != "x" {
+		t.Error("the folder behind the symlink must be untouched")
+	}
+}

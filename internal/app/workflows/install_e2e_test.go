@@ -19,8 +19,8 @@ import (
 // the loaded workflow after every step.
 func TestInstallRestoreLifecycle(t *testing.T) {
 	ctx := context.Background()
-	svc, home, env, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
+	env := noEnv
 	check := func(step string) {
 		t.Helper()
 		inst, err := home.Installed("life")

@@ -15,8 +15,7 @@ import (
 // R3.S1: a lint error leaves an installed workflow, its history and its
 // index byte-identical.
 func TestInstallLintErrorLeavesInstalledTreeUntouched(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	install(t, svc, "mine", mkDraft(t, "mine", "v1", "one"), "")
 	install(t, svc, "mine", mkDraft(t, "mine", "v2", "one"), "")
 	before := snapshotTree(t, home.WorkflowsDir())
@@ -41,8 +40,8 @@ func TestInstallLintErrorLeavesInstalledTreeUntouched(t *testing.T) {
 // R4.S4: the marker does not change the workflow hash and is not a stage.
 func TestMarkerIsNotAWorkflowInput(t *testing.T) {
 	ctx := context.Background()
-	svc, home, env, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
+	env := noEnv
 	install(t, svc, "mine", mkDraft(t, "mine", "v1", "one", "two"), "")
 	with, err := svc.Resolve(ctx, env, "mine")
 	if err != nil {
@@ -63,8 +62,7 @@ func TestMarkerIsNotAWorkflowInput(t *testing.T) {
 // R2.S3: a draft that names a stage with a traversal path is refused and
 // nothing outside the draft or the workflows folder is touched.
 func TestInstallRefusesTraversalInStageIDs(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	dir := mkDraft(t, "mine", "x", "one")
 	p := filepath.Join(dir, "workflow.yaml")
 	b, _ := os.ReadFile(p)
@@ -86,8 +84,7 @@ func TestInstallRefusesTraversalInStageIDs(t *testing.T) {
 
 // R7.S1: the history entry's hash is the content hash of the stored folder.
 func TestHistoryEntryHashMatchesStoredContent(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	install(t, svc, "mine", mkDraft(t, "mine", "v1", "one"), "")
 	install(t, svc, "mine", mkDraft(t, "mine", "v2", "one"), "")
 	inst, _ := home.Installed("mine")

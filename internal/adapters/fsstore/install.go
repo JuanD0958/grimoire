@@ -43,7 +43,7 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 		return nil, err
 	}
 	if v, _ := workflowMeta(c.Files); v != c.Version || c.Version == "" {
-		return nil, fmt.Errorf("stamped workflow_version is %q, expected %q", v, c.Version)
+		return nil, fmt.Errorf("stamped workflow_version is %q, expected %q (workflow.yaml must be a block-style YAML mapping)", v, c.Version)
 	}
 	indexData, err := encodeIndex(c.Index)
 	if err != nil {
@@ -97,8 +97,11 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 
 	// 2. Copy the installed folder (without the marker) next to it, then
 	// move the copy into history.
-	_, statErr := os.Lstat(target)
+	fi, statErr := os.Lstat(target)
 	hadInstalled := statErr == nil
+	if hadInstalled && (!fi.IsDir() || fi.Mode()&os.ModeSymlink != 0) {
+		return nil, fmt.Errorf("%s is not a plain folder; refusing to replace it", target)
+	}
 	if hadInstalled != (c.PreviousDir != "") {
 		return nil, fmt.Errorf("install of %s: installed folder and previous version disagree", c.ID)
 	}
@@ -139,12 +142,13 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 			return nil, fmt.Errorf("move installed folder aside: %w", err)
 		}
 	}
+	placed := false // the staged folder is at target; only then is target ours to remove
 	undoSwap := func() {
+		if placed {
+			_ = os.RemoveAll(target)
+		}
 		if hadInstalled {
-			_ = os.RemoveAll(target)
 			_ = os.Rename(oldDir, target)
-		} else {
-			_ = os.RemoveAll(target)
 		}
 		undoHistory()
 	}
@@ -152,6 +156,7 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 		undoSwap()
 		return nil, fmt.Errorf("move new version into place: %w", err)
 	}
+	placed = true
 
 	// 4. The index goes last; it is one atomic file write.
 	if err := h.fault(stepIndex); err != nil {

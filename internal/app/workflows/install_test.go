@@ -8,13 +8,35 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JuanD0958/grimoire/internal/adapters/fsstore"
+	"github.com/JuanD0958/grimoire/internal/app/apptest"
 	"github.com/JuanD0958/grimoire/internal/app/workflows"
+	"github.com/JuanD0958/grimoire/internal/domain/config"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 )
+
+// noEnv is an environment with no repository behind it, enough to resolve
+// global workflows.
+var noEnv = environment.Environment{ID: "none", Path: "/nonexistent/repo"}
+
+// setupHome builds a service on a bare home (an empty workflows folder, no
+// seeded built-ins, no repository), which is much faster than setup.
+func setupHome(t *testing.T) (*workflows.Service, *fsstore.Home) {
+	t.Helper()
+	home, err := fsstore.NewHome(filepath.Join(apptest.TempDir(t), ".grimoire"), config.Defaults("rt", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(home.WorkflowsDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	return workflows.New(home, home, home, "juan", func() time.Time { return now }).WithInstaller(home), home
+}
 
 // mkDraft writes a valid draft for id with the given stage ids into a fresh
 // folder and returns it. body is added to every stage's instructions so
@@ -88,8 +110,7 @@ func indexVersions(t *testing.T, home *fsstore.Home, id string) []string {
 }
 
 func TestInstallNewThenEdit(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	res := install(t, svc, "hotfix-lite", mkDraft(t, "hotfix-lite", "v1", "triage", "fix"), "first cut")
 	if res.Version != "1.0.0" || res.NoOp || res.Hash == "" {
 		t.Fatalf("new install: %+v", res)
@@ -214,8 +235,7 @@ func writeFolder(t *testing.T, root string, files map[string]string) {
 }
 
 func TestInstallSymlinkedDraftIsRejected(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	dir := mkDraft(t, "mine", "x", "one")
 	secret := filepath.Join(t.TempDir(), "secret.md")
 	_ = os.WriteFile(secret, []byte("secret"), 0o644)
@@ -233,8 +253,7 @@ func TestInstallSymlinkedDraftIsRejected(t *testing.T) {
 }
 
 func TestInstallHashBinding(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	ctx := context.Background()
 	dir := mkDraft(t, "mine", "x", "one")
 	first := install(t, svc, "mine", dir, "")
@@ -268,8 +287,7 @@ func hashOf(t *testing.T, home *fsstore.Home, dir string) string {
 }
 
 func TestInstallIdenticalContentIsNoOp(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	install(t, svc, "mine", mkDraft(t, "mine", "x", "one"), "")
 	before := snapshotTree(t, home.WorkflowsDir())
 	res := install(t, svc, "mine", mkDraft(t, "mine", "x", "one"), "again")
@@ -306,8 +324,7 @@ func snapshotTree(t *testing.T, root string) map[string]string {
 }
 
 func TestInstallRetentionKeepsFivePrevious(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	var pruned []string
 	for i := 1; i <= 8; i++ {
 		res := install(t, svc, "mine", mkDraft(t, "mine", fmt.Sprintf("rev %d", i), "one"), fmt.Sprintf("change %d", i))
@@ -340,8 +357,7 @@ func TestInstallRetentionKeepsFivePrevious(t *testing.T) {
 }
 
 func TestInstallCorruptIndexIsRefused(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	install(t, svc, "mine", mkDraft(t, "mine", "x", "one"), "")
 	idx := filepath.Join(home.WorkflowsDir(), fsstore.HistoryDir, "mine", fsstore.HistoryIndex)
 	if err := os.WriteFile(idx, []byte("versions: [\n"), 0o644); err != nil {
@@ -360,8 +376,7 @@ func TestInstallCorruptIndexIsRefused(t *testing.T) {
 }
 
 func TestInstallOverMarkedFolderWithoutIndex(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	// A custom folder from before history existed (marker, no index) and a
 	// non-semver version.
 	writeFolder(t, installed(home, "old"), map[string]string{
@@ -401,8 +416,7 @@ func TestInstallEditsCustomWorkflowThatClashesWithBuiltin(t *testing.T) {
 }
 
 func TestInstallReturnsLintWarnings(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, _ := setupHome(t)
 	dir := mkDraft(t, "mine", "x", "one")
 	// An empty instructions file is a warning, not an error.
 	if err := os.WriteFile(filepath.Join(dir, "stages/one/instructions.md"), []byte("ok\n"), 0o644); err != nil {
@@ -555,8 +569,7 @@ func TestInstallInFlightSeveralEnvironmentsAndUnreadable(t *testing.T) {
 // has a distinct stage-one instruction.
 func restoreFixture(t *testing.T) (*workflows.Service, *fsstore.Home) {
 	t.Helper()
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	for i := 0; i < 4; i++ {
 		install(t, svc, "mine", mkDraft(t, "mine", fmt.Sprintf("rev %d", i), "one"), fmt.Sprintf("note %d", i))
 	}
@@ -620,7 +633,8 @@ func TestRestoreRefusals(t *testing.T) {
 	if _, err := svc.Restore(ctx, workflows.RestoreRequest{ID: "nothing", Version: "1.0.0"}); err == nil {
 		t.Error("a workflow that is not installed cannot be restored")
 	}
-	if _, err := svc.Restore(ctx, workflows.RestoreRequest{ID: "bug-fix", Version: "1.0.0"}); !errors.Is(err, workflows.ErrNotCustom) {
+	writeFolder(t, installed(home, "copy"), map[string]string{"workflow.yaml": "version: 1\nid: copy\n"})
+	if _, err := svc.Restore(ctx, workflows.RestoreRequest{ID: "copy", Version: "1.0.0"}); !errors.Is(err, workflows.ErrNotCustom) {
 		t.Errorf("built-in: %v", err)
 	}
 	if _, err := svc.Restore(ctx, workflows.RestoreRequest{ID: "workflow-creator", Version: "1.0.0"}); err == nil {
@@ -727,8 +741,7 @@ func writeIndexFile(t *testing.T, home *fsstore.Home, id string, entries []workf
 }
 
 func TestRestoreLegacyVersion(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, home := setupHome(t)
 	writeFolder(t, installed(home, "old"), map[string]string{
 		"workflow.yaml":              "version: 1\nid: old\nname: Old\ndescription: d\nworkflow_version: 2\nstages: [one]\n",
 		"stages/one/stage.yaml":      "version: 1\nid: one\nname: one\nskill: one\ndescription: d\noutputs: [one.md]\n",
@@ -748,8 +761,7 @@ func TestRestoreLegacyVersion(t *testing.T) {
 }
 
 func TestInstallIgnoresTheDraftsOwnVersion(t *testing.T) {
-	svc, home, _, _ := setup(t)
-	svc.WithInstaller(home)
+	svc, _ := setupHome(t)
 	// An unquoted number would fail the schema, but install replaces it.
 	dir := mkDraft(t, "mine", "x", "one")
 	p := filepath.Join(dir, "workflow.yaml")
@@ -759,5 +771,33 @@ func TestInstallIgnoresTheDraftsOwnVersion(t *testing.T) {
 	}
 	if res := install(t, svc, "mine", dir, ""); res.Version != "1.0.0" {
 		t.Errorf("version: %s", res.Version)
+	}
+}
+
+// M3: a hand-edited workflow_version in the installed folder does not make
+// the next install collide with the history.
+func TestInstallAfterHandEditedVersion(t *testing.T) {
+	svc, home := setupHome(t)
+	install(t, svc, "mine", mkDraft(t, "mine", "v1", "one"), "")
+	install(t, svc, "mine", mkDraft(t, "mine", "v2", "one"), "") // installed 1.0.1, history 1.0.0
+	p := filepath.Join(installed(home, "mine"), "workflow.yaml")
+	b := readFile(t, p)
+	if err := os.WriteFile(p, []byte(strings.Replace(b, "workflow_version: 1.0.1", "workflow_version: 1.0.0", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := install(t, svc, "mine", mkDraft(t, "mine", "v3", "one"), "")
+	if res.Version != "1.0.2" {
+		t.Errorf("version: %s", res.Version)
+	}
+	inst, _ := home.Installed("mine")
+	if got := indexVersions(t, home, "mine"); strings.Join(got, ",") != "1.0.2,1.0.1,1.0.0" {
+		t.Errorf("index: %v", got)
+	}
+	if len(inst.Index) != 3 || len(historyDirs(t, home, "mine")) != 2 {
+		t.Errorf("index/dirs out of step: %+v %v", inst.Index, historyDirs(t, home, "mine"))
+	}
+	// The replaced folder is stored under the index head's name.
+	if _, err := os.Stat(filepath.Join(home.WorkflowsDir(), fsstore.HistoryDir, "mine", "1.0.1", "workflow.yaml")); err != nil {
+		t.Errorf("1.0.1 must hold the replaced folder: %v", err)
 	}
 }

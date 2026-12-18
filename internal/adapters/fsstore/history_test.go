@@ -2,6 +2,7 @@ package fsstore
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,13 +11,19 @@ import (
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 )
 
-func newTestHome(t *testing.T) *Home {
+// newTestHome is a bare home (see newBareHome): none of the install tests
+// need the seeded built-in workflows.
+func newTestHome(t *testing.T) *Home { return newBareHome(t) }
+
+// newBareHome is a home with an empty workflows folder: no seeding, so tests
+// that do not need the built-in workflows stay fast.
+func newBareHome(t *testing.T) *Home {
 	t.Helper()
 	h, err := NewHome(filepath.Join(t.TempDir(), ".grimoire"), config.Defaults("rt", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Init(); err != nil {
+	if err := os.MkdirAll(h.WorkflowsDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return h

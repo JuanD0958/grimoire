@@ -218,10 +218,17 @@ func (s *Service) installSnapshot(ctx context.Context, id string, snap workflow.
 		prevDir := workflow.HistoryDirName(inst.Version, instHash)
 		cur := workflow.HistoryEntry{Version: prevDir, Date: now, Hash: instHash, Note: "installed before history"}
 		if inst.HasIndex && len(inst.Index) > 0 {
-			// Keep the recorded date and note; the folder is what it is now.
+			// The index is the source of truth for history: the replaced
+			// folder keeps the head entry's name (even if workflow_version was
+			// edited by hand since), with its recorded date and note; only the
+			// hash follows the folder's actual content.
+			if head := inst.Index[0]; workflow.ValidHistoryDir(head.Version) {
+				cur.Version = head.Version
+			}
 			cur.Date, cur.Note = inst.Index[0].Date, inst.Index[0].Note
 			entries = append(entries, inst.Index[1:]...)
 		}
+		prevDir = cur.Version
 		entries = append([]workflow.HistoryEntry{cur}, entries...)
 		commit.PreviousDir = prevDir
 	}
@@ -229,6 +236,9 @@ func (s *Service) installSnapshot(ctx context.Context, id string, snap workflow.
 	for _, e := range entries {
 		taken = append(taken, e.Version)
 	}
+	// !inst.Exists is a new workflow. If .history/<id>/ was left behind by a
+	// folder removed by hand, the next edit fails with an explicit error (the
+	// later delete/rename work owns that cleanup).
 	version := workflow.NextVersion(!inst.Exists, inst.Version, taken)
 	wf, _ := snap.File(workflow.WorkflowFile)
 	// The draft's own workflow_version is never trusted: lint and install

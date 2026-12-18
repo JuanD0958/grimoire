@@ -84,7 +84,27 @@ type DraftIssue struct {
 	Reason string `json:"reason"`
 }
 
-func (d DraftIssue) String() string { return d.Path + ": " + d.Reason }
+func (d DraftIssue) String() string { return SafeText(d.Path) + ": " + SafeText(d.Reason) }
+
+// SafeText escapes control characters (including ESC and newlines) as \xNN
+// or \uNNNN, so text taken from an untrusted draft cannot move the cursor,
+// redraw the screen or forge extra lines when it is printed.
+func SafeText(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == utf8.RuneError || unicode.IsControl(r):
+			if r < 0x100 && r != utf8.RuneError {
+				fmt.Fprintf(&b, "\\x%02x", r)
+			} else {
+				fmt.Fprintf(&b, "\\u%04x", r)
+			}
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
 
 // HistoryEntry records one installed version. The first entry of an index is
 // the installed version; the rest are previous versions kept in
