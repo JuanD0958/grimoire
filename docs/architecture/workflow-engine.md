@@ -63,6 +63,17 @@ Custom workflows (installed by Grimoire, marked `custom`) are never touched by t
 - **Nothing can override or copy it.** `ScaffoldOverride`, `LoadLocalWorkflow`, `UpdateBuiltin` and a repo workflow with `extends: global:workflow-creator` all fail with `workflow.ErrProtected`. `BuiltinStatus` never lists it, and a home folder with its id is never "custom".
 - It is listed in the Workflows tab as "built-in · protected" (the `o` key is disabled) and can be chosen for a task like any workflow. Its skills plugin is generated from the resolved content like any other (ADR-0014). The protected ids are `workflow.ProtectedIDs()`.
 
+### The workflow creator's session contract
+
+The creator (`assets/protected/workflow-creator/`, stages `intent`, `structure`, `draft`, `install`; only `install` has an approval) runs as a normal session in a task folder and meets Grimoire at these files. The creator's text assumes them; the code that provides them (starting the session from the Workflows tab, staging `reference/`, calling `Install`/`Restore` after approval) is tracked apart from the creator's content (#54 or a follow-up).
+
+- **`workflow-request.md`** (optional, task folder): lines `mode: create | edit | restore` and, for edit and restore, `workflow: <id>`. The creator confirms it and treats it as data. Without it, the `intent` stage asks.
+- **`reference/`** (edit and restore, written by Grimoire, read-only for the agent): `reference/current/` is the installed folder without its marker; `reference/history/index.yaml` and `reference/history/<version>/` are the kept versions. Without it the creator stops; it never reads `~/.grimoire`.
+- **`draft/`**: the workflow the agent writes (`workflow.yaml`, `stages/<id>/…`), in the layout the install step accepts. The agent runs `grimoire workflow lint <task folder>/draft` until it exits 0.
+- **After the developer approves `install`**, Grimoire calls `Install(draft, id, approved hash, note)` or `Restore(id, version, hash)`. The agent never writes to `~/.grimoire/workflows/`.
+
+The `draft` stage text carries the file format, the lint rule ids and the draft limits; `TestCreatorDraftTextMatchesSchemasAndLinter` fails when a schema field, a lint rule or a limit changes without it.
+
 ## Definition format
 
 ```text
