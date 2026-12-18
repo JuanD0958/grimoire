@@ -57,6 +57,7 @@ func TestCreatorInstructionsKeepKeyRules(t *testing.T) {
 			"or write \"none\"", "invalidates the approval", "Warnings never block",
 			"new version with the old content", "lists the affected in-flight tasks after the install",
 			"the developer approves it in Grimoire",
+			"the edit changed nothing", "does not raise the version",
 		},
 	}
 	for stage, keys := range want {
