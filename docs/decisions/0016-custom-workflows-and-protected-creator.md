@@ -69,5 +69,13 @@ Not decided here and not built; each can be added without changing the decisions
 - **Concurrent installs:** the single-instance lock covers other processes; the service runs one install at a time (Q-20 in `docs/open-questions.md`).
 - **Folders without a marker** are never overwritten by install or restore.
 
+## Settled by the protected-loading issue (#52)
+- **Embed root:** a separate root, `assets/protected/` (`<id>/` and `_protocols/`), not a folder of `assets/workflows/`. No seeding or built-in code path can reach it.
+- **Runtime copy:** `~/.grimoire/runtime/protected/` is rewritten from the embed at every start (scratch folder, then rename). A write failure doesn't stop start; loading the creator then returns the error and never reads an older copy.
+- **Source:** the existing `ListGlobalWorkflows` and `LoadGlobalWorkflow` return it with the source value `protected`; one new port method, `ShadowedProtected`, reports home or repo folders that carry a protected id.
+- **Protocols:** it uses its own copies of the shared protocols, shipped in the protected root, so edits to `~/.grimoire/workflows/_protocols` can't change its instructions.
+- **Refusals:** the adapter (`ScaffoldOverride`, `LoadLocalWorkflow`, `UpdateBuiltin`) and the service (`Resolve`, `ScaffoldOverride`, `extends: global:<protected id>`) each refuse with `workflow.ErrProtected`.
+- **Workflows tab:** it is listed as "built-in · protected", read-only (`o` is disabled), and selectable for a task like any workflow.
+
 ## Not decided here
-How delete and rename are built (a later issue), whether `workflow-creator` is listed read-only in the Workflows tab and selectable with `w` (#52), whether the marker shows in the Effective view, and the provenance label in the Workflows tab (built-in, custom, repo override).
+How delete and rename are built (a later issue), whether the marker shows in the Effective view, and the provenance label in the Workflows tab for built-in, custom and repo override (the protected label is settled above).
