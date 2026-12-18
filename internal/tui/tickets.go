@@ -228,13 +228,21 @@ func (m *Model) branchCheckCmd(name string) tea.Cmd {
 	}
 }
 
-func (m *Model) createManualCmd(title, desc string) tea.Cmd {
-	tasksSvc, sess, ctx, env := m.opts.Tasks, m.opts.Sessions, m.ctx, m.env
+// createManualCmd creates a manual task and starts its session. A non-empty
+// wfID (a non-default choice) is applied with Select before the session starts; if that fails the
+// session is not started and the task is kept.
+func (m *Model) createManualCmd(title, desc, wfID string) tea.Cmd {
+	tasksSvc, sess, wf, ctx, env := m.opts.Tasks, m.opts.Sessions, m.opts.Workflows, m.ctx, m.env
 	m.busy = "Creating task…"
 	return func() tea.Msg {
 		tk, err := tasksSvc.CreateManual(ctx, env, title, desc)
 		if err != nil {
 			return openedMsg{err: err}
+		}
+		if wfID != "" && wf != nil {
+			if err := wf.Select(ctx, env, tk.Key, wfID); err != nil {
+				return openedMsg{err: fmt.Errorf("%s created, but selecting workflow %s failed: %w", tk.Key, wfID, err)}
+			}
 		}
 		id, err := sess.StartNew(ctx, env, tk)
 		return openedMsg{id: id, err: err}

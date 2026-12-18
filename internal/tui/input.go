@@ -8,6 +8,8 @@ import (
 
 	"github.com/JuanD0958/grimoire/internal/app/environments"
 	"github.com/JuanD0958/grimoire/internal/app/sessions"
+	"github.com/JuanD0958/grimoire/internal/app/workflows"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
@@ -338,7 +340,58 @@ func (m *Model) openNewTask() tea.Cmd {
 	m.newTitle.SetValue("")
 	m.newDesc.SetValue("")
 	m.newDesc.Blur()
+	m.newWfOpts, m.newWfIdx = nil, 0
+	if m.opts.Workflows != nil {
+		m.newWfOpts, m.newWfIdx = newTaskWorkflowOptions(m.wft.list)
+	}
 	return m.newTitle.Focus()
+}
+
+// wfOption is one workflow offered by the new-task modal.
+type wfOption struct {
+	ID      string
+	Name    string
+	Default bool
+}
+
+// newTaskWorkflowOptions lists the workflows the new-task modal offers, in
+// list order, without errored or protected entries, and the index of the
+// default (the first entry when none is marked).
+func newTaskWorkflowOptions(list []workflows.Summary) ([]wfOption, int) {
+	var opts []wfOption
+	def := -1
+	for _, s := range list {
+		if s.Err != nil || s.Source == workflow.Protected {
+			continue
+		}
+		name := s.Name
+		if name == "" {
+			name = s.ID
+		}
+		if s.Default && def < 0 {
+			def = len(opts)
+		}
+		opts = append(opts, wfOption{ID: s.ID, Name: name, Default: s.Default})
+	}
+	return opts, max(def, 0)
+}
+
+// newStops is the number of focus stops in the new-task modal.
+func (m *Model) newStops() int {
+	if len(m.newWfOpts) > 0 {
+		return 3
+	}
+	return 2
+}
+
+// newWfID is the id to apply with Select: the selected workflow when it is
+// not the default, and "" when the field is hidden or the default is selected
+// (the task then gets the default as it always did, with no extra call).
+func (m *Model) newWfID() string {
+	if m.newWfIdx < len(m.newWfOpts) && !m.newWfOpts[m.newWfIdx].Default {
+		return m.newWfOpts[m.newWfIdx].ID
+	}
+	return ""
 }
 
 func (m *Model) onNewTaskKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -347,13 +400,31 @@ func (m *Model) onNewTaskKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.modal = modalNone
 		return m, nil
 	case "tab", "shift+tab", "down", "up":
-		m.newFocus = 1 - m.newFocus
-		if m.newFocus == 0 {
-			m.newDesc.Blur()
-			return m, m.newTitle.Focus()
+		n := m.newStops()
+		if k := msg.String(); k == "shift+tab" || k == "up" {
+			m.newFocus = (m.newFocus + n - 1) % n
+		} else {
+			m.newFocus = (m.newFocus + 1) % n
 		}
 		m.newTitle.Blur()
-		return m, m.newDesc.Focus()
+		m.newDesc.Blur()
+		switch m.newFocus {
+		case 0:
+			return m, m.newTitle.Focus()
+		case 1:
+			return m, m.newDesc.Focus()
+		}
+		return m, nil
+	case "left", "h", "right", "l":
+		if m.newFocus == 2 && len(m.newWfOpts) > 0 {
+			n := len(m.newWfOpts)
+			if k := msg.String(); k == "left" || k == "h" {
+				m.newWfIdx = (m.newWfIdx + n - 1) % n
+			} else {
+				m.newWfIdx = (m.newWfIdx + 1) % n
+			}
+			return m, nil
+		}
 	case "enter":
 		title := strings.TrimSpace(m.newTitle.Value())
 		if title == "" {
@@ -361,7 +432,7 @@ func (m *Model) onNewTaskKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.modal = modalNone
-		return m, m.createManualCmd(title, strings.TrimSpace(m.newDesc.Value()))
+		return m, m.createManualCmd(title, strings.TrimSpace(m.newDesc.Value()), m.newWfID())
 	}
 	return m.updateInputs(msg)
 }

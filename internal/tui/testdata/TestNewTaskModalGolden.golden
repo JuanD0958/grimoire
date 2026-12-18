@@ -1,0 +1,39 @@
+╭──────────────────────────────────────────────────────────────╮
+│                                                              │
+│  New manual task  (LOCAL-n, no tracker)                      │
+│                                                              │
+│  Title       ›                                               │
+│  Description ›                                               │
+│  Workflow    › ‹ Software Development (default) ›            │
+│                                                              │
+│  Creates ticket.md, a worktree + branch, and starts a        │
+│  session.                                                    │
+│                                                              │
+│  tab next field · ←→ workflow · ⏎ create · esc cancel        │
+│                                                              │
+╰──────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
