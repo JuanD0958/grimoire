@@ -61,7 +61,7 @@ func TestCreatorDraftTextMatchesSchemasAndLinter(t *testing.T) {
 	}
 
 	// R7.S2, R7.S3: every lint rule the linter can report.
-	for _, id := range workflow.LintRules {
+	for _, id := range workflow.LintRuleIDs() {
 		if !strings.Contains(text, "`"+id+"`") {
 			t.Errorf("draft instructions do not name the lint rule `%s`; add it to the Lint rules section", id)
 		}

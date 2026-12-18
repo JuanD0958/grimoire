@@ -87,6 +87,21 @@ func TestCreatorDefinition(t *testing.T) {
 	if strings.Contains(strings.ToLower(string(b)), "placeholder") {
 		t.Error("workflow.yaml still says placeholder")
 	}
+	// R1.S1: each stage after the first depends on the previous one being done.
+	order := []string{"intent", "structure", "draft", "install"}
+	for i, stage := range order {
+		sy, err := assets.Protected.ReadFile(path.Join("protected", root, "stages", stage, "stage.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "depends_on: []"
+		if i > 0 {
+			want = "{ stage: " + order[i-1] + ", requires: done }"
+		}
+		if !strings.Contains(string(sy), want) {
+			t.Errorf("stage %s: want %q in stage.yaml", stage, want)
+		}
+	}
 	approval := map[string]string{"intent": "none", "structure": "none", "draft": "none", "install": "after"}
 	for stage, a := range approval {
 		sy, err := assets.Protected.ReadFile(path.Join("protected", root, "stages", stage, "stage.yaml"))
