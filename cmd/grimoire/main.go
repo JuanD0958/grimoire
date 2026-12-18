@@ -146,7 +146,7 @@ func runTUI() error {
 	}
 
 	envSvc := environments.New(g, home, worktreeRoot, nil)
-	wfSvc := workflows.New(home, home, home, currentUser(), nil)
+	wfSvc := workflows.New(home, home, home, currentUser(), nil).WithInstaller(home)
 	mgr := sessions.New(sessions.Deps{
 		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{},
 		Tasks: home, Sessions: home, Events: home.Events(), Workflows: wfSvc, Memory: home, Specs: home, Log: log,

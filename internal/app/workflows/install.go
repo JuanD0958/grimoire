@@ -207,27 +207,10 @@ func (s *Service) installSnapshot(ctx context.Context, id string, snap workflow.
 	if expected != "" && expected != hash {
 		return InstallResult{}, fmt.Errorf("%w: approved %s, now %s", ErrHashMismatch, expected, hash)
 	}
-	findings, err := s.installer.LintSnapshot(snap)
-	if err != nil {
-		return InstallResult{}, err
-	}
-	res := InstallResult{ID: id, Hash: hash}
-	for _, f := range findings {
-		if f.Severity == workflow.SeverityError {
-			return InstallResult{}, &LintError{Findings: findings}
-		}
-		res.Warnings = append(res.Warnings, f)
-	}
-
 	instHash := ""
 	if inst.Exists {
 		instHash = workflow.ContentHash(inst.Snapshot)
-		if instHash == hash {
-			res.NoOp, res.Version = true, inst.Version
-			return res, nil
-		}
 	}
-
 	now := s.now().UTC().Format(time.RFC3339)
 	commit := ports.InstallCommit{ID: id}
 	var entries []workflow.HistoryEntry
@@ -248,7 +231,27 @@ func (s *Service) installSnapshot(ctx context.Context, id string, snap workflow.
 	}
 	version := workflow.NextVersion(!inst.Exists, inst.Version, taken)
 	wf, _ := snap.File(workflow.WorkflowFile)
+	// The draft's own workflow_version is never trusted: lint and install
+	// the content as it will be stamped.
 	stamped := snap.With(workflow.WorkflowFile, workflow.StampVersion(wf, version))
+
+	findings, err := s.installer.LintSnapshot(stamped)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	res := InstallResult{ID: id, Hash: hash}
+	for _, f := range findings {
+		if f.Severity == workflow.SeverityError {
+			return InstallResult{}, &LintError{Findings: findings}
+		}
+		res.Warnings = append(res.Warnings, f)
+	}
+
+	if inst.Exists && instHash == hash {
+		res.NoOp, res.Version = true, inst.Version
+		return res, nil
+	}
+
 	newEntry := workflow.HistoryEntry{Version: version, Date: now, Hash: hash, Note: note}
 	kept, dropped := workflow.PlanRetention(append([]workflow.HistoryEntry{newEntry}, entries...))
 	commit.Files, commit.Version, commit.Index = stamped, version, kept

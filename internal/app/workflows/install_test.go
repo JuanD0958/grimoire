@@ -11,6 +11,7 @@ import (
 
 	"github.com/JuanD0958/grimoire/internal/adapters/fsstore"
 	"github.com/JuanD0958/grimoire/internal/app/workflows"
+	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 )
@@ -501,25 +502,262 @@ func TestInstallInFlightNoWarning(t *testing.T) {
 	}
 }
 
-func TestInstallInFlightSeveralEnvironmentsAndUnreadable(t *testing.T) {
-	svc, home, _, repo := setup(t)
-	svc.WithInstaller(home)
-	install(t, svc, "mine", mkDraft(t, "mine", "v1", "plan", "build"), "")
-	setTask(t, home, repo, "ESM-1", "mine", task.Active, map[string]workflow.StageState{"plan": workflow.InProgress})
+// fakeTasks serves canned tasks per repository, and fails for one.
+type fakeTasks struct {
+	*fsstore.Home
+	byRepo map[string][]task.Task
+	fail   string
+}
 
-	// A second registered repo that cannot be read.
+func (f fakeTasks) ListTasks(repo string) ([]task.Task, error) {
+	if repo == f.fail {
+		return nil, errors.New("disk on fire")
+	}
+	return f.byRepo[repo], nil
+}
+
+func TestInstallInFlightSeveralEnvironmentsAndUnreadable(t *testing.T) {
+	_, home, env, _ := setup(t)
+	mk := func(key string) task.Task {
+		return task.Task{Key: key, Status: task.Active, Workflow: &workflow.TaskState{ID: "mine",
+			Stages: map[string]*workflow.StageStatus{"plan": {State: workflow.Done}}}}
+	}
 	reg, _ := home.LoadRegistry()
-	reg.Environments = append(reg.Environments, reg.Environments[0])
-	reg.Environments[1].ID, reg.Environments[1].Path = "ghost", filepath.Join(t.TempDir(), "gone", "repo")
+	e2, e3 := env, env
+	e2.ID, e2.Path = "two", "/repos/two"
+	e3.ID, e3.Path = "three", "/repos/three"
+	reg.Environments = []environment.Environment{e2, env, e3}
 	if err := home.SaveRegistry(reg); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(reg.Environments[1].Path, nil, 0o644); err == nil {
-		t.Log("unexpected: ghost path creatable")
-	}
+	ft := fakeTasks{Home: home, fail: "/repos/three", byRepo: map[string][]task.Task{
+		env.Path:     {mk("ESM-2"), mk("ESM-1")},
+		"/repos/two": {mk("TWO-1")},
+	}}
+	svc := workflows.New(home, home, ft, "u", nil).WithInstaller(home)
+	install(t, svc, "mine", mkDraft(t, "mine", "v1", "plan", "build"), "")
 	res := install(t, svc, "mine", mkDraft(t, "mine", "v2", "build"), "")
-	if len(res.InFlight) != 1 {
-		t.Errorf("the readable repo still warns: %+v", res.InFlight)
+	var got []string
+	for _, w := range res.InFlight {
+		got = append(got, w.Env+":"+w.Task)
 	}
-	_ = res.Notices // the unreadable repo yields a notice only when ListTasks fails; see the e2e test
+	// Registry order, then task key within a repository.
+	want := "/repos/two:TWO-1," + env.Path + ":ESM-1," + env.Path + ":ESM-2"
+	if strings.Join(got, ",") != want {
+		t.Errorf("warnings %v, want %s", got, want)
+	}
+	if len(res.Notices) != 1 || !strings.Contains(res.Notices[0], "/repos/three") || !strings.Contains(res.Notices[0], "incomplete") {
+		t.Errorf("an unreadable repo must give a notice, not an error: %v", res.Notices)
+	}
+}
+
+// restoreFixture installs versions 1.0.0 to 1.0.3 of "mine"; each revision
+// has a distinct stage-one instruction.
+func restoreFixture(t *testing.T) (*workflows.Service, *fsstore.Home) {
+	t.Helper()
+	svc, home, _, _ := setup(t)
+	svc.WithInstaller(home)
+	for i := 0; i < 4; i++ {
+		install(t, svc, "mine", mkDraft(t, "mine", fmt.Sprintf("rev %d", i), "one"), fmt.Sprintf("note %d", i))
+	}
+	return svc, home
+}
+
+func TestRestoreInstallsOldContentAsNewVersion(t *testing.T) {
+	svc, home := restoreFixture(t)
+	res, err := svc.Restore(context.Background(), workflows.RestoreRequest{ID: "mine", Version: "1.0.1"})
+	if err != nil || res.Version != "1.0.4" || res.NoOp {
+		t.Fatalf("restore: %+v %v", res, err)
+	}
+	if got := readFile(t, filepath.Join(installed(home, "mine"), "stages/one/instructions.md")); !strings.Contains(got, "rev 1") {
+		t.Errorf("restored content: %q", got)
+	}
+	if !strings.Contains(readFile(t, filepath.Join(installed(home, "mine"), "workflow.yaml")), "workflow_version: 1.0.4") {
+		t.Error("restore must stamp a new version")
+	}
+	inst, _ := home.Installed("mine")
+	if inst.Index[0].Version != "1.0.4" || inst.Index[0].Note != "restored from 1.0.1" || inst.Index[1].Version != "1.0.3" {
+		t.Errorf("index: %+v", inst.Index)
+	}
+	// History is never rewritten: 1.0.1 is still there.
+	if v := indexVersions(t, home, "mine"); !contains(v, "1.0.1") {
+		t.Errorf("1.0.1 must stay in the history: %v", v)
+	}
+	if _, err := os.Stat(filepath.Join(home.WorkflowsDir(), fsstore.HistoryDir, "mine", "1.0.1", "workflow.yaml")); err != nil {
+		t.Errorf("1.0.1 directory must stay: %v", err)
+	}
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRestoreRefusals(t *testing.T) {
+	svc, home := restoreFixture(t)
+	ctx := context.Background()
+	before := snapshotTree(t, home.WorkflowsDir())
+	same := func(what string) {
+		t.Helper()
+		after := snapshotTree(t, home.WorkflowsDir())
+		if len(after) != len(before) {
+			t.Errorf("%s: tree changed", what)
+		}
+		for k, v := range before {
+			if after[k] != v {
+				t.Errorf("%s: %s changed", what, k)
+			}
+		}
+	}
+	if _, err := svc.Restore(ctx, workflows.RestoreRequest{ID: "mine", Version: "9.9.9"}); !errors.Is(err, workflows.ErrUnknownVersion) {
+		t.Errorf("unknown version: %v", err)
+	}
+	same("unknown version")
+	if _, err := svc.Restore(ctx, workflows.RestoreRequest{ID: "nothing", Version: "1.0.0"}); err == nil {
+		t.Error("a workflow that is not installed cannot be restored")
+	}
+	if _, err := svc.Restore(ctx, workflows.RestoreRequest{ID: "bug-fix", Version: "1.0.0"}); !errors.Is(err, workflows.ErrNotCustom) {
+		t.Errorf("built-in: %v", err)
+	}
+	if _, err := svc.Restore(ctx, workflows.RestoreRequest{ID: "workflow-creator", Version: "1.0.0"}); err == nil {
+		t.Error("reserved id")
+	}
+	// The directory of a listed version is gone.
+	if err := os.RemoveAll(filepath.Join(home.WorkflowsDir(), fsstore.HistoryDir, "mine", "1.0.0")); err != nil {
+		t.Fatal(err)
+	}
+	before = snapshotTree(t, home.WorkflowsDir())
+	if _, err := svc.Restore(ctx, workflows.RestoreRequest{ID: "mine", Version: "1.0.0"}); !errors.Is(err, workflows.ErrUnknownVersion) {
+		t.Errorf("missing directory: %v", err)
+	}
+	same("missing directory")
+	// A hash that does not match the stored content.
+	if _, err := svc.Restore(ctx, workflows.RestoreRequest{ID: "mine", Version: "1.0.1", ExpectedHash: "sha256:nope"}); !errors.Is(err, workflows.ErrHashMismatch) {
+		t.Errorf("expected hash: %v", err)
+	}
+	same("hash mismatch")
+}
+
+func TestRestoreDetectsTamperedHistory(t *testing.T) {
+	svc, home := restoreFixture(t)
+	p := filepath.Join(home.WorkflowsDir(), fsstore.HistoryDir, "mine", "1.0.1", "stages/one/instructions.md")
+	if err := os.WriteFile(p, []byte("injected instructions\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotTree(t, home.WorkflowsDir())
+	_, err := svc.Restore(context.Background(), workflows.RestoreRequest{ID: "mine", Version: "1.0.1"})
+	if !errors.Is(err, workflows.ErrTamperedHistory) || !strings.Contains(err.Error(), "1.0.1") {
+		t.Fatalf("tampered: %v", err)
+	}
+	after := snapshotTree(t, home.WorkflowsDir())
+	for k, v := range before {
+		if after[k] != v {
+			t.Errorf("%s changed", k)
+		}
+	}
+}
+
+func TestRestoreOfInstalledContentIsNoOp(t *testing.T) {
+	svc, home := restoreFixture(t)
+	before := snapshotTree(t, home.WorkflowsDir())
+	res, err := svc.Restore(context.Background(), workflows.RestoreRequest{ID: "mine", Version: "1.0.3"})
+	if err != nil || !res.NoOp || res.Version != "1.0.3" {
+		t.Fatalf("restore of the installed version: %+v %v", res, err)
+	}
+	after := snapshotTree(t, home.WorkflowsDir())
+	for k, v := range before {
+		if after[k] != v {
+			t.Errorf("%s changed", k)
+		}
+	}
+	// Identical content under an older version number is also a no-op: make
+	// 1.0.4 equal to 1.0.2 by installing 1.0.2's text, then restore 1.0.2.
+	if _, err := svc.Install(context.Background(), workflows.InstallRequest{DraftDir: mkDraft(t, "mine", "rev 2", "one"), ID: "mine"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = svc.Restore(context.Background(), workflows.RestoreRequest{ID: "mine", Version: "1.0.2"})
+	if err != nil || !res.NoOp {
+		t.Errorf("same content as installed: %+v %v", res, err)
+	}
+}
+
+func TestRestoreRunsLintOnStoredContent(t *testing.T) {
+	svc, home := restoreFixture(t)
+	// Make version 1.0.0's stored content fail the linter (its stage folder
+	// vanishes) while keeping its index hash valid: rewrite the entry.
+	inst, _ := home.Installed("mine")
+	broken := filepath.Join(home.WorkflowsDir(), fsstore.HistoryDir, "mine", "1.0.0")
+	if err := os.RemoveAll(filepath.Join(broken, "stages")); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := home.HistoryVersion("mine", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range inst.Index {
+		if inst.Index[i].Version == "1.0.0" {
+			inst.Index[i].Hash = workflow.ContentHash(snap)
+		}
+	}
+	// Commit a no-change reinstall of the same folder to persist the index:
+	// write it directly, as a hand-fixed index would be.
+	writeIndexFile(t, home, "mine", inst.Index)
+	_, err = svc.Restore(context.Background(), workflows.RestoreRequest{ID: "mine", Version: "1.0.0"})
+	var le *workflows.LintError
+	if !errors.As(err, &le) {
+		t.Fatalf("restore with lint errors: %v", err)
+	}
+}
+
+func writeIndexFile(t *testing.T, home *fsstore.Home, id string, entries []workflow.HistoryEntry) {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("versions:\n")
+	for _, e := range entries {
+		fmt.Fprintf(&b, "  - version: %s\n    date: %s\n    hash: %s\n    note: %q\n", e.Version, e.Date, e.Hash, e.Note)
+	}
+	p := filepath.Join(home.WorkflowsDir(), fsstore.HistoryDir, id, fsstore.HistoryIndex)
+	if err := os.WriteFile(p, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestoreLegacyVersion(t *testing.T) {
+	svc, home, _, _ := setup(t)
+	svc.WithInstaller(home)
+	writeFolder(t, installed(home, "old"), map[string]string{
+		"workflow.yaml":              "version: 1\nid: old\nname: Old\ndescription: d\nworkflow_version: 2\nstages: [one]\n",
+		"stages/one/stage.yaml":      "version: 1\nid: one\nname: one\nskill: one\ndescription: d\noutputs: [one.md]\n",
+		"stages/one/instructions.md": "old\n",
+		fsstore.CustomMarker:         "{\"custom\": true}\n",
+	})
+	install(t, svc, "old", mkDraft(t, "old", "new", "one"), "")
+	inst, _ := home.Installed("old")
+	legacy := inst.Index[1].Version
+	res, err := svc.Restore(context.Background(), workflows.RestoreRequest{ID: "old", Version: legacy})
+	if err != nil || res.Version != "1.0.1" {
+		t.Fatalf("restore of %s: %+v %v", legacy, res, err)
+	}
+	if got := readFile(t, filepath.Join(installed(home, "old"), "stages/one/instructions.md")); got != "old\n" {
+		t.Errorf("content: %q", got)
+	}
+}
+
+func TestInstallIgnoresTheDraftsOwnVersion(t *testing.T) {
+	svc, home, _, _ := setup(t)
+	svc.WithInstaller(home)
+	// An unquoted number would fail the schema, but install replaces it.
+	dir := mkDraft(t, "mine", "x", "one")
+	p := filepath.Join(dir, "workflow.yaml")
+	b, _ := os.ReadFile(p)
+	if err := os.WriteFile(p, []byte(strings.Replace(string(b), "workflow_version: 9.9.9", "workflow_version: 7", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if res := install(t, svc, "mine", dir, ""); res.Version != "1.0.0" {
+		t.Errorf("version: %s", res.Version)
+	}
 }
