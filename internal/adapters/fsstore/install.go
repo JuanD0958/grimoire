@@ -42,6 +42,9 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if v, _ := workflowMeta(c.Files); v != c.Version || c.Version == "" {
+		return nil, fmt.Errorf("stamped workflow_version is %q, expected %q", v, c.Version)
+	}
 	indexData, err := encodeIndex(c.Index)
 	if err != nil {
 		return nil, err

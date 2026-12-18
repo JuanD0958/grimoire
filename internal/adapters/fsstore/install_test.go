@@ -81,7 +81,7 @@ func v2Files() map[string]string {
 
 func firstInstall(t *testing.T, h *Home) {
 	t.Helper()
-	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v1Files()), Index: []workflow.HistoryEntry{entry("1.0.0", "first")}}); err != nil {
+	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v1Files()), Version: "1.0.0", Index: []workflow.HistoryEntry{entry("1.0.0", "first")}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -125,7 +125,7 @@ func TestCommitEditMovesPreviousIntoHistory(t *testing.T) {
 	h := newTestHome(t)
 	firstInstall(t, h)
 	idx := []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}
-	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), PreviousDir: "1.0.0", Index: idx}); err != nil {
+	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), Version: "1.0.1", PreviousDir: "1.0.0", Index: idx}); err != nil {
 		t.Fatal(err)
 	}
 	hist := filepath.Join(h.WorkflowsDir(), HistoryDir, "hot", "1.0.0")
@@ -170,10 +170,10 @@ func TestCommitFaultAtEveryStepChangesNothing(t *testing.T) {
 				continue // a new workflow has no history step
 			}
 			h := newTestHome(t)
-			c := ports.InstallCommit{ID: "hot", Files: snap(v1Files()), Index: []workflow.HistoryEntry{entry("1.0.0", "first")}}
+			c := ports.InstallCommit{ID: "hot", Files: snap(v1Files()), Version: "1.0.0", Index: []workflow.HistoryEntry{entry("1.0.0", "first")}}
 			if edit {
 				firstInstall(t, h)
-				c = ports.InstallCommit{ID: "hot", Files: snap(v2Files()), PreviousDir: "1.0.0",
+				c = ports.InstallCommit{ID: "hot", Files: snap(v2Files()), Version: "1.0.1", PreviousDir: "1.0.0",
 					Index: []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}}
 			}
 			before := tree(t, h.WorkflowsDir())
@@ -231,7 +231,7 @@ func TestCommitPrunesAndWarnsOnFailure(t *testing.T) {
 	old := filepath.Join(h.WorkflowsDir(), HistoryDir, "hot", "0.9.0")
 	writeTree(t, old, map[string]string{"workflow.yaml": "x"})
 	idx := []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}
-	w, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), PreviousDir: "1.0.0", Index: idx, Prune: []string{"0.9.0"}})
+	w, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), Version: "1.0.1", PreviousDir: "1.0.0", Index: idx, Prune: []string{"0.9.0"}})
 	if err != nil || len(w) != 0 {
 		t.Fatalf("commit: %v %v", w, err)
 	}
@@ -247,7 +247,7 @@ func TestCommitPrunesAndWarnsOnFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(hard, 0o700) })
 	idx = []workflow.HistoryEntry{entry("1.0.2", "third"), entry("1.0.1", "second")}
-	w, err = h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v1Files()), PreviousDir: "1.0.1", Index: idx, Prune: []string{"0.8.0"}})
+	w, err = h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v1Files()), Version: "1.0.0", PreviousDir: "1.0.1", Index: idx, Prune: []string{"0.8.0"}})
 	if err != nil {
 		t.Fatalf("prune failure must not fail the install: %v", err)
 	}
@@ -262,21 +262,33 @@ func TestCommitRefusesExistingHistoryFolderAndBadIDs(t *testing.T) {
 	writeTree(t, filepath.Join(h.WorkflowsDir(), HistoryDir, "hot", "1.0.0"), map[string]string{"workflow.yaml": "x"})
 	before := tree(t, h.WorkflowsDir())
 	idx := []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}
-	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), PreviousDir: "1.0.0", Index: idx}); err == nil {
+	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), Version: "1.0.1", PreviousDir: "1.0.0", Index: idx}); err == nil {
 		t.Error("an existing history folder must not be overwritten")
 	}
 	sameTree(t, before, tree(t, h.WorkflowsDir()))
 	for _, id := range []string{"../x", "", "a/b", ".history", "_protocols"} {
-		if _, err := h.Commit(ports.InstallCommit{ID: id, Files: snap(v1Files()), Index: idx[:1]}); err == nil {
+		if _, err := h.Commit(ports.InstallCommit{ID: id, Files: snap(v1Files()), Version: "1.0.0", Index: idx[:1]}); err == nil {
 			t.Errorf("id %q must be refused", id)
 		}
 	}
 	// A snapshot path escaping the folder is refused before the swap.
 	bad := snap(v1Files()).With("../../escape.md", []byte("x"))
-	if _, err := h.Commit(ports.InstallCommit{ID: "other", Files: bad, Index: idx[:1]}); err == nil {
+	if _, err := h.Commit(ports.InstallCommit{ID: "other", Files: bad, Version: "1.0.0", Index: idx[:1]}); err == nil {
 		t.Error("escaping snapshot path must be refused")
 	}
 	if _, err := os.Stat(filepath.Join(h.WorkflowsDir(), "other")); err == nil {
 		t.Error("nothing may be installed after a refused path")
 	}
+}
+
+func TestCommitChecksTheStampedVersion(t *testing.T) {
+	h := newTestHome(t)
+	before := tree(t, h.WorkflowsDir())
+	for _, v := range []string{"", "9.9.9"} {
+		_, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v1Files()), Version: v, Index: []workflow.HistoryEntry{entry("1.0.0", "x")}})
+		if err == nil {
+			t.Errorf("version %q: a workflow.yaml that does not carry the version must be refused", v)
+		}
+	}
+	sameTree(t, before, tree(t, h.WorkflowsDir()))
 }

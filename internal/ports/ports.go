@@ -143,6 +143,9 @@ type InstallCommit struct {
 	ID string
 	// Files is the new folder's content, stamped, without the marker.
 	Files workflow.Snapshot
+	// Version is the workflow_version Files must carry; Commit checks the
+	// stamped workflow.yaml before writing anything.
+	Version string
 	// PreviousDir is the .history/<id>/ folder name for the currently
 	// installed folder, which Commit copies there (marker excluded). Empty
 	// for a new workflow.

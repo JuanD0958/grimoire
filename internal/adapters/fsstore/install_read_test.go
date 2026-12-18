@@ -105,7 +105,7 @@ func TestHistoryVersion(t *testing.T) {
 	h := newTestHome(t)
 	firstInstall(t, h)
 	idx := []workflow.HistoryEntry{entry("1.0.1", "second"), entry("1.0.0", "first")}
-	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), PreviousDir: "1.0.0", Index: idx}); err != nil {
+	if _, err := h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), Version: "1.0.1", PreviousDir: "1.0.0", Index: idx}); err != nil {
 		t.Fatal(err)
 	}
 	s, err := h.HistoryVersion("hot", "1.0.0")
