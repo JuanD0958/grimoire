@@ -441,6 +441,7 @@ type fakeWorkflows struct {
 	staleOnce     *workflows.DraftReview // set: the next ApproveStage fails with ErrHashMismatch and review becomes this
 	approveNotice string
 	list          []workflows.Summary // overrides the default List result
+	selectErr     error               // Select fails with it
 }
 
 func newFakeWorkflows() *fakeWorkflows {
@@ -558,6 +559,9 @@ func (f *fakeWorkflows) Suggest(_ context.Context, _ environment.Environment, _ 
 func (f *fakeWorkflows) Select(_ context.Context, _ environment.Environment, key, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.selectErr != nil {
+		return f.selectErr
+	}
 	f.selected = append(f.selected, key+"="+id)
 	return nil
 }

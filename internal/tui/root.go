@@ -208,8 +208,10 @@ type Model struct {
 	polling     bool
 	newTitle    textinput.Model
 	newDesc     textinput.Model
-	newFocus    int
+	newFocus    int // 0 title, 1 description, 2 workflow (when shown)
 	newErr      string
+	newWfOpts   []wfOption // workflows offered by the new-task modal, captured on open
+	newWfIdx    int
 	busy        string // e.g. "Stopping sessions…"
 	attention   map[string]bool
 	lastFrameAt time.Time
@@ -539,7 +541,7 @@ func (m *Model) updateInputs(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pfBranch, cmd = m.pfBranch.Update(msg)
 	case m.modal == modalNewTask && m.newFocus == 0:
 		m.newTitle, cmd = m.newTitle.Update(msg)
-	case m.modal == modalNewTask:
+	case m.modal == modalNewTask && m.newFocus == 1:
 		m.newDesc, cmd = m.newDesc.Update(msg)
 	case m.modal == modalReject:
 		m.plan.note, cmd = m.plan.note.Update(msg)

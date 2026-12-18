@@ -501,12 +501,19 @@ func (m *Model) modalView() string {
 	case modalNewTask:
 		var b strings.Builder
 		b.WriteString(theme.Title.Render("New manual task") + theme.Dim.Render("  (LOCAL-n, no tracker)") + "\n\n")
-		b.WriteString(m.newTitle.View() + "\n" + m.newDesc.View() + "\n\n")
-		b.WriteString(theme.Dim.Render("Creates ticket.md, a worktree + branch, and starts a session.") + "\n")
+		b.WriteString(m.newTitle.View() + "\n" + m.newDesc.View() + "\n")
+		if len(m.newWfOpts) > 0 {
+			b.WriteString(m.newWorkflowLine(min(64, m.w-4)) + "\n")
+		}
+		b.WriteString("\n" + theme.Dim.Render("Creates ticket.md, a worktree + branch, and starts a session.") + "\n")
 		if m.newErr != "" {
 			b.WriteString(theme.Bad.Render(m.newErr) + "\n")
 		}
-		b.WriteString("\n" + theme.Dim.Render("tab next field · ⏎ create · esc cancel"))
+		hint := "tab next field · ⏎ create · esc cancel"
+		if m.newFocus == 2 {
+			hint = "tab next field · ←→ workflow · ⏎ create · esc cancel"
+		}
+		b.WriteString("\n" + theme.Dim.Render(hint))
 		return theme.Modal().Width(min(64, m.w-4)).Render(b.String())
 	case modalSessions:
 		var b strings.Builder
@@ -692,4 +699,21 @@ func truncLeft(s string, w int) string {
 		r = r[1:]
 	}
 	return "…" + string(r)
+}
+
+// newWorkflowLine renders the Workflow field of the new-task modal.
+func (m *Model) newWorkflowLine(width int) string {
+	o := m.newWfOpts[m.newWfIdx]
+	label := o.Name
+	if o.Default {
+		label += " (default)"
+	}
+	const prompt = "Workflow    › "
+	if room := width - 6 - lipgloss.Width(prompt) - 4; room > 1 && lipgloss.Width(label) > room {
+		label = ansi.Truncate(label, room, "…")
+	}
+	if m.newFocus == 2 {
+		return theme.Dim.Render(prompt) + theme.Selected.Render("‹ "+label+" ›")
+	}
+	return theme.Dim.Render(prompt) + theme.Text.Render(label)
 }
