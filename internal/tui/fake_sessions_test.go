@@ -425,17 +425,22 @@ func (f *fakeIntegrations) CheckGitHub(context.Context, string) (string, error) 
 
 // fakeWorkflows runs the real domain state machine in memory.
 type fakeWorkflows struct {
-	forTaskCalls int
-	scaffolded   []string // ids passed to ScaffoldOverride
-	selected     []string
-	updates      []ports.BuiltinStatus
-	updated      []string
-	evidence     map[string][]workflow.EvidenceRequest
-	mu           sync.Mutex
-	eff          workflow.Effective
-	state        map[string]*workflow.TaskState
-	approved     []string
-	list         []workflows.Summary // overrides the default List result
+	forTaskCalls  int
+	scaffolded    []string // ids passed to ScaffoldOverride
+	selected      []string
+	updates       []ports.BuiltinStatus
+	updated       []string
+	evidence      map[string][]workflow.EvidenceRequest
+	mu            sync.Mutex
+	eff           workflow.Effective
+	state         map[string]*workflow.TaskState
+	approved      []string
+	approveErr    error
+	approveOpts   []workflows.ApproveOptions
+	review        workflows.DraftReview
+	staleOnce     *workflows.DraftReview // set: the next ApproveStage fails with ErrHashMismatch and review becomes this
+	approveNotice string
+	list          []workflows.Summary // overrides the default List result
 }
 
 func newFakeWorkflows() *fakeWorkflows {
@@ -508,11 +513,26 @@ func (f *fakeWorkflows) OnPrompt(context.Context, environment.Environment, strin
 func (f *fakeWorkflows) ScanArtifacts(context.Context, environment.Environment, string) ([]string, error) {
 	return nil, nil
 }
-func (f *fakeWorkflows) Approve(_ context.Context, _ environment.Environment, key, stage string) error {
+func (f *fakeWorkflows) ReviewDraft(context.Context, environment.Environment, string) (workflows.DraftReview, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.review, nil
+}
+
+func (f *fakeWorkflows) ApproveStage(_ context.Context, _ environment.Environment, key, stage string, opts workflows.ApproveOptions) (workflows.ApproveResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.approved = append(f.approved, stage)
-	return f.st(key).Approve(f.eff, stage, "me", time.Now(), "sha")
+	f.approveOpts = append(f.approveOpts, opts)
+	if f.staleOnce != nil { // the draft changed after it was shown: refuse once and show the new review
+		next := *f.staleOnce
+		f.staleOnce, f.review = nil, next
+		return workflows.ApproveResult{}, workflows.ErrHashMismatch
+	}
+	if f.approveErr != nil {
+		return workflows.ApproveResult{}, f.approveErr
+	}
+	return workflows.ApproveResult{Notice: f.approveNotice}, f.st(key).Approve(f.eff, stage, "me", time.Now(), "sha")
 }
 func (f *fakeWorkflows) Reject(context.Context, environment.Environment, string, string, string) error {
 	return nil
@@ -555,4 +575,33 @@ func (f *fakeWorkflows) UpdateBuiltin(_ context.Context, id string) (string, err
 }
 func (f *fakeWorkflows) Artifact(_ context.Context, _ environment.Environment, _ string, name string) (string, error) {
 	return "# " + name + "\n\nArtifact body for " + name + ".\n", nil
+}
+
+// fakeCreator records creator starts and makes a task like the real service.
+type fakeCreator struct {
+	tasks fakeTasks
+	mu    sync.Mutex
+	reqs  []workflow.CreatorRequest
+	err   error
+}
+
+func (f *fakeCreator) Start(ctx context.Context, env environment.Environment, req workflow.CreatorRequest) (task.Task, error) {
+	f.mu.Lock()
+	f.reqs = append(f.reqs, req)
+	err := f.err
+	f.mu.Unlock()
+	if err != nil {
+		return task.Task{}, err
+	}
+	title := "New workflow"
+	if req.Mode == workflow.CreatorEdit {
+		title = "Edit workflow: " + req.Workflow
+	}
+	return f.tasks.CreateManual(ctx, env, title, "")
+}
+
+func (f *fakeCreator) requests() []workflow.CreatorRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]workflow.CreatorRequest(nil), f.reqs...)
 }

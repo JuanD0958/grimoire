@@ -35,6 +35,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/adapters/pty"
 	"github.com/JuanD0958/grimoire/internal/adapters/reposcan"
 	"github.com/JuanD0958/grimoire/internal/adapters/vt"
+	"github.com/JuanD0958/grimoire/internal/app/creator"
 	"github.com/JuanD0958/grimoire/internal/app/environments"
 	"github.com/JuanD0958/grimoire/internal/app/integrations"
 	"github.com/JuanD0958/grimoire/internal/app/onboarding"
@@ -174,6 +175,8 @@ func runTUI() error {
 		Git: g, Worktrees: g, Changes: g, CodeHost: github.New(), Projects: home, Tasks: home, Sessions: home, Runtime: rt, Live: mgr,
 	}, worktreeRoot)
 
+	creatorSvc := creator.New(taskSvc, wfSvc, home, home)
+
 	m := tui.New(tui.Options{
 		Envs:           envSvc,
 		Onboarding:     onboarding.New(g, rt),
@@ -182,6 +185,7 @@ func runTUI() error {
 		Tickets:        ticketSvc,
 		Integrations:   integSvc,
 		Workflows:      wfSvc,
+		Creator:        creatorSvc,
 		Plugins:        plugins.New(rt, reposcan.Scanner{}, home, home, nil),
 		SkillPreview:   claude.SkillMarkdown,
 		Cwd:            cwd,

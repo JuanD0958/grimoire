@@ -120,7 +120,22 @@ func (m *Model) onWorkflowsKey(k string) (tea.Model, tea.Cmd, bool) {
 		}
 	}
 	n := len(m.wft.list)
+	if (k == "n" || k == "e") && (m.opts.Creator == nil || m.focus == focusWorkspace || !m.hasEnv) {
+		return m, nil, false // keep the global meaning of the key
+	}
 	switch k {
+	case "n":
+		return m, m.startCreatorCmd(workflow.CreatorRequest{Mode: workflow.CreatorCreate}), true
+	case "e":
+		if n == 0 || m.wft.idx >= n {
+			return m, nil, true
+		}
+		s := m.wft.list[m.wft.idx]
+		if ok, why := s.Editable(); !ok {
+			m.setNotice(why, true)
+			return m, nil, true
+		}
+		return m, m.startCreatorCmd(workflow.CreatorRequest{Mode: workflow.CreatorEdit, Workflow: s.ID}), true
 	case "j", "down":
 		if n > 0 {
 			m.wft.idx, m.wft.stageIdx = (m.wft.idx+1)%n, 0
@@ -233,7 +248,13 @@ func (m *Model) workflowList(w int) []string {
 			hint += " · U update"
 		}
 	}
-	return append(out, "", theme.Dim.Render(hint))
+	if m.opts.Creator != nil {
+		hint += " · n new workflow"
+		if m.wft.idx < len(m.wft.list) && editable(m.wft.list[m.wft.idx]) {
+			hint += " · e edit"
+		}
+	}
+	return append(append(out, ""), wrap(theme.Dim.Render(hint), max(w, 1))...)
 }
 
 // workflowProtocols is the shared protocols folder (updated like a built-in).
@@ -360,4 +381,9 @@ func (m *Model) workflowExplain(w, h int) []string {
 		hint = "⏎/tab focus stages · j/k stage · pgdn scroll SKILL.md · read-only"
 	}
 	return append(lines, theme.Info.Render(hint))
+}
+
+func editable(s workflows.Summary) bool {
+	ok, _ := s.Editable()
+	return ok
 }
