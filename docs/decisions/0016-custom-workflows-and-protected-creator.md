@@ -61,5 +61,13 @@ Not decided here and not built; each can be added without changing the decisions
 - Because the version is in the hash, an install or a restore prompts adopt on every task that uses the workflow.
 - Adding a protected workflow needs a separate embed root or exclusion, a new `WorkflowSource` method and changes to `Resolve` and `ScaffoldOverride`; that work belongs to #52.
 
+## Settled by the install issue (#51)
+- **History storage:** `~/.grimoire/workflows/.history/<id>/<version>/` holds each replaced version's folder (without the marker) and `.history/<id>/index.yaml` (schema `schemas/history-index.schema.json`) lists the installed version first, then up to 5 previous ones, each with `version`, `date` (UTC), content `hash` and `note`. Versions that are not plain semver are stored as `legacy-<8 hex of the content hash>`.
+- **Version storage:** `workflow_version` stays a string. Install sets it: `1.0.0` for a new workflow, otherwise the highest valid semver among the installed version and the history plus one patch. The draft's value is never used. The content hash that approval and history use leaves out the `workflow_version` line.
+- **Accepted draft files:** `workflow.yaml`, `stages/<id>/stage.yaml` and `stages/<id>/*.md`, as regular files with `.md`, `.yaml` or `.yml` extensions. Rejected: symlinks, hidden files and folders, `extends`, `overrides`, `_protocols/`, `skills/` and anything else.
+- **Size limits:** 256 KiB per file, 2 MiB and 200 files per draft; a change note is one line of at most 200 characters.
+- **Concurrent installs:** the single-instance lock covers other processes; the service runs one install at a time (Q-20 in `docs/open-questions.md`).
+- **Folders without a marker** are never overwritten by install or restore.
+
 ## Not decided here
-Where the 5 versions are stored, how the monotonic `workflow_version` is stored in the existing string field (and whether the schema changes), how delete and rename are built (the install issue, to be filed), whether `workflow-creator` is listed read-only in the Workflows tab and selectable with `w` (#52), how concurrent installs of one id behave (to be added to `docs/open-questions.md` when the install issue starts), size limits, the exact list of rejected draft files, whether the marker shows in the Effective view, and the provenance label in the Workflows tab (built-in, custom, repo override).
+How delete and rename are built (a later issue), whether `workflow-creator` is listed read-only in the Workflows tab and selectable with `w` (#52), whether the marker shows in the Effective view, and the provenance label in the Workflows tab (built-in, custom, repo override).

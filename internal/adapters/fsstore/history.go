@@ -55,7 +55,7 @@ func encodeIndex(entries []workflow.HistoryEntry) ([]byte, error) {
 		return nil, err
 	}
 	if err := ValidateYAML(SchemaHistoryIndex, b); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrBadHistory, err)
+		return nil, fmt.Errorf("%w: %w", ErrBadHistory, err)
 	}
 	return b, nil
 }
@@ -75,11 +75,11 @@ func (h *Home) readIndex(id string) (entries []workflow.HistoryEntry, exists boo
 		return nil, false, err
 	}
 	if err := ValidateYAML(SchemaHistoryIndex, b); err != nil {
-		return nil, true, fmt.Errorf("%w: %s: %v", ErrBadHistory, p, err)
+		return nil, true, fmt.Errorf("%w: %s: %w", ErrBadHistory, p, err)
 	}
 	var f historyFile
 	if err := yaml.Unmarshal(b, &f); err != nil {
-		return nil, true, fmt.Errorf("%w: %s: %v", ErrBadHistory, p, err)
+		return nil, true, fmt.Errorf("%w: %s: %w", ErrBadHistory, p, err)
 	}
 	return f.Versions, true, nil
 }

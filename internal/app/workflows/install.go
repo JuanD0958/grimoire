@@ -169,7 +169,7 @@ func (s *Service) Restore(ctx context.Context, req RestoreRequest) (InstallResul
 	}
 	snap, err := s.installer.HistoryVersion(req.ID, entry.Version) // entries store folder names
 	if err != nil {
-		return InstallResult{}, fmt.Errorf("%w: %s %s: %v", ErrUnknownVersion, req.ID, req.Version, err)
+		return InstallResult{}, fmt.Errorf("%w: %s %s: %w", ErrUnknownVersion, req.ID, req.Version, err)
 	}
 	if workflow.ContentHash(snap) != entry.Hash {
 		return InstallResult{}, fmt.Errorf("%w: %s", ErrTamperedHistory, req.Version)

@@ -78,7 +78,7 @@ func ReadDraft(dir string) (Draft, []workflow.DraftIssue, error) {
 	}
 	fi, err := os.Lstat(root)
 	if err != nil {
-		return Draft{}, nil, fmt.Errorf("%w: %s: %v", ErrNotWorkflowDir, dir, err)
+		return Draft{}, nil, fmt.Errorf("%w: %s: %w", ErrNotWorkflowDir, dir, err)
 	}
 	if fi.Mode()&fs.ModeSymlink != 0 || !fi.IsDir() {
 		return Draft{}, nil, fmt.Errorf("%w: %s is not a plain folder", ErrNotWorkflowDir, dir)
