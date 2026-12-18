@@ -135,3 +135,16 @@ func TestInstallLintFindingsHaveNoControlCharacters(t *testing.T) {
 		t.Errorf("error text: %q", le.Error())
 	}
 }
+
+// The in-flight warning repeats ids from installed files; it is escaped too.
+func TestInFlightWarningMessageIsEscaped(t *testing.T) {
+	m := workflows.InFlightWarning{Task: "A\x1b[2J", Env: "/repo\nforged", Stages: []string{"p\u202elan", "ok"}}.Message()
+	for _, r := range m {
+		if r < 0x20 || r == 0x7f || r == 0x202e {
+			t.Errorf("unescaped %q in %q", r, m)
+		}
+	}
+	if !strings.Contains(m, `A\x1b[2J`) || !strings.Contains(m, `p\u202elan, ok`) {
+		t.Errorf("message: %q", m)
+	}
+}

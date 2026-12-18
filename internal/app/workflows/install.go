@@ -88,8 +88,12 @@ type InFlightWarning struct {
 
 // Message is the warning text.
 func (w InFlightWarning) Message() string {
+	stages := make([]string, len(w.Stages))
+	for i, st := range w.Stages {
+		stages[i] = workflow.SafeText(st)
+	}
 	return fmt.Sprintf("task %s (%s): stage %s may be removed or renamed by this version; its progress is lost if the task adopts it",
-		w.Task, w.Env, strings.Join(w.Stages, ", "))
+		workflow.SafeText(w.Task), workflow.SafeText(w.Env), strings.Join(stages, ", "))
 }
 
 // InstallResult is what Install and Restore return on success.

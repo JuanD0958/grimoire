@@ -62,7 +62,7 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 			return nil, err
 		}
 		if _, err := os.Lstat(prevDest); err == nil {
-			return nil, fmt.Errorf("history already has a folder %s for %s", c.PreviousDir, c.ID)
+			return nil, fmt.Errorf("history already has a folder %s for %s (%s): it is not in the index, so restore from it or remove it, then install again", c.PreviousDir, c.ID, prevDest)
 		}
 	}
 	stagingRoot, err := SafeJoin(root, StagingDir)
@@ -160,7 +160,9 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 		if hadInstalled {
 			if rerr := os.Rename(oldDir, target); rerr != nil {
 				keepWork = true
-				return fmt.Errorf("%w; rollback failed, the previous version is kept at %s and in %s: %w", err, oldDir, prevDest, rerr)
+				return fmt.Errorf("%w; rollback failed and %s could not be restored: the previous version is kept in %s "+
+					"(copy it back to %s or remove it before installing again; %s is temporary): %w",
+					err, target, prevDest, target, oldDir, rerr)
 			}
 		}
 		undoHistory()

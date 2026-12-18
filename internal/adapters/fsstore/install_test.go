@@ -356,18 +356,23 @@ func TestCommitKeepsThePreviousVersionWhenRollbackFails(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(target, "mine.md")); string(b) != "the developer's file" {
 		t.Error("the folder that took the target's place must survive")
 	}
-	// The error names where the previous version is, and it is intact.
+	// The error points at the history copy, which is intact, and says that
+	// the work folder is temporary.
 	msg := err.Error()
-	i := strings.Index(msg, "kept at ")
-	if i < 0 {
-		t.Fatalf("the error must name the path: %v", err)
+	histDir := filepath.Join(h.WorkflowsDir(), HistoryDir, "hot", "1.0.0")
+	if !strings.Contains(msg, "kept in "+histDir) || !strings.Contains(msg, "is temporary") {
+		t.Fatalf("the error must name the history copy and call the work folder temporary: %v", err)
 	}
-	old := strings.Fields(msg[i+len("kept at "):])[0]
-	if b, rerr := os.ReadFile(filepath.Join(old, "workflow.yaml")); rerr != nil || string(b) != v1Files()["workflow.yaml"] {
-		t.Errorf("previous version at %s: %v %q", old, rerr, b)
+	if b, rerr := os.ReadFile(filepath.Join(histDir, "workflow.yaml")); rerr != nil || string(b) != v1Files()["workflow.yaml"] {
+		t.Errorf("history copy %s: %v %q", histDir, rerr, b)
 	}
-	// So is the history copy.
-	if _, rerr := os.Stat(filepath.Join(h.WorkflowsDir(), HistoryDir, "hot", "1.0.0", "workflow.yaml")); rerr != nil {
-		t.Errorf("the history copy must stay: %v", rerr)
+	// The next install does not erase it, and its refusal says what to do.
+	h.faultAt = nil
+	_, err = h.Commit(ports.InstallCommit{ID: "hot", Files: snap(v2Files()), Version: "1.0.1", PreviousDir: "1.0.0", Index: idx})
+	if err == nil || !strings.Contains(err.Error(), "restore from it or remove it") {
+		t.Errorf("the retry must refuse with a hint: %v", err)
+	}
+	if _, rerr := os.Stat(filepath.Join(histDir, "workflow.yaml")); rerr != nil {
+		t.Errorf("a retry must not erase the history copy: %v", rerr)
 	}
 }
