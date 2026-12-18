@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"fmt"
+	"slices"
 )
 
 // Severity is the tier of a lint finding.
@@ -13,6 +14,21 @@ const (
 	SeverityError   Severity = "error"
 	SeverityWarning Severity = "warning"
 )
+
+// lintRules lists every rule id the linter can report, sorted. A test keeps
+// it equal to the rule ids used in the lint code.
+var lintRules = []string{
+	"bad-approval", "base-skipped", "dependency-cycle", "duplicate-output",
+	"duplicate-skill", "duplicate-stage", "file-too-large", "invalid-name",
+	"missing-stage", "no-human-gate", "no-stages", "path-escape", "schema",
+	"secret-like", "short-instructions", "stage-id-mismatch", "undeclared-input",
+	"unknown-dependency", "unknown-protocol", "unlisted-stage",
+	"unproduced-input", "unused-approval",
+}
+
+// LintRuleIDs returns every rule id the linter can report, sorted, as a new
+// slice. The workflow creator's instructions must name each one.
+func LintRuleIDs() []string { return slices.Clone(lintRules) }
 
 // Finding is one lint result. Stage is empty for workflow-level findings.
 type Finding struct {

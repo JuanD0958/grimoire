@@ -1,8 +1,8 @@
 version: 1
 id: workflow-creator
 name: Workflow creator
-description: "Protected built-in that creates, edits and repairs custom workflows. Loaded from the release, never editable. (Placeholder: the real stages arrive with GRIMOIRE-53.)"
-workflow_version: 0.1.0
-stages: [draft]
+description: "Protected built-in that creates, edits and restores custom workflows through a guided interview. It writes a draft in the task folder; Grimoire lints and installs it after your approval. Loaded from the release, never editable."
+workflow_version: 1.0.0
+stages: [intent, structure, draft, install]
 protocols: [checkpoints]
 requires_capabilities: []

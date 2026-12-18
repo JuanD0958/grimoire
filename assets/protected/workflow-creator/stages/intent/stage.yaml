@@ -1,0 +1,10 @@
+version: 1
+id: intent
+name: Intent
+skill: intent
+description: "Settle the mode (create, edit or restore) and interview the developer about how they work and what the workflow is for."
+depends_on: []
+inputs: []
+outputs: [intent.md]
+approval: none
+optional: false

@@ -1,0 +1,11 @@
+version: 1
+id: structure
+name: Structure
+skill: structure
+description: "Propose the stages, order, outputs, approvals and protocols before any file is written."
+depends_on:
+  - { stage: intent, requires: done }
+inputs: [intent.md]
+outputs: [structure.md]
+approval: none
+optional: false

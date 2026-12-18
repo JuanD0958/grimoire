@@ -1,10 +1,11 @@
 version: 1
 id: draft
-name: Draft a workflow
-skill: workflow-creator
-description: "Placeholder stage of the protected workflow creator."
-depends_on: []
-inputs: [ticket.md]
-outputs: [workflow-draft-notes.md]
+name: Draft
+skill: draft
+description: "Write the workflow into the draft folder and run the linter until there are no errors."
+depends_on:
+  - { stage: structure, requires: done }
+inputs: [intent.md, structure.md]
+outputs: [draft.md]
 approval: none
 optional: false

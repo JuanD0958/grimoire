@@ -59,6 +59,7 @@ Not decided here and not built; each can be added without changing the decisions
 - Custom workflows exist on one machine only: a machine switch or a disk failure loses them unless the home folder is backed up. They are plain files, safe to copy.
 - `workflow_version` is local. The same id and version on two machines can differ in content; the hash is the identity.
 - Because the version is in the hash, an install or a restore prompts adopt on every task that uses the workflow.
+- Settled by the creator content (#53, 2026-12-17): the creator's stages and the three files it relies on (`workflow-request.md`, `reference/`, `draft/`) are described in `docs/architecture/workflow-engine.md`. No decision above changes.
 - Adding a protected workflow needs a separate embed root or exclusion, a new `WorkflowSource` method and changes to `Resolve` and `ScaffoldOverride`; that work belongs to #52.
 
 ## Settled by the install issue (#51)
