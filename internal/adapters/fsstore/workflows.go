@@ -215,9 +215,12 @@ func (h *Home) ListGlobalWorkflows() ([]string, error) {
 
 // loadProtected loads a protected workflow from the runtime copy written at
 // start, with the protocols shipped next to it (never the editable global
-// ones). When the copy could not be written at start it returns that error
-// rather than reading whatever an earlier start left behind.
+// ones). Until SyncProtected has run, and when it could not write the copy, it
+// returns an error rather than reading whatever an earlier start left behind.
 func (h *Home) loadProtected(id string) (*workflow.Loaded, error) {
+	if !h.protectedSynced {
+		return nil, fmt.Errorf("protected workflow %s is unavailable: not synced yet (SyncProtected was not called)", id)
+	}
 	if h.protectedErr != nil {
 		return nil, fmt.Errorf("protected workflow %s is unavailable: %w", id, h.protectedErr)
 	}

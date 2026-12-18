@@ -16,7 +16,8 @@ var Workflows embed.FS
 // Protected holds the protected built-in workflows (ADR-0016): protected/<id>/
 // plus the shared protected/_protocols. It is a separate root from Workflows
 // on purpose, so seeding, the built-in status check and "U" never see it. It
-// is written to ~/.grimoire/runtime/protected at every start.
+// is synced into ~/.grimoire/runtime/protected at every start (under the
+// single-instance lock, and left alone when it already matches).
 //
 // Protocols under protected/_protocols are copies on purpose: the protected
 // workflows must not read ~/.grimoire/workflows/_protocols, which the user can

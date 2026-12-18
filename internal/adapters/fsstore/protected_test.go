@@ -144,7 +144,9 @@ func tamperProtected(t *testing.T, h *Home) {
 	}
 }
 
-func TestProtectedCopyWriteFailureIsNotFatal(t *testing.T) { // R2.S6
+// SyncProtected only reports and keeps the failure; that start goes on is
+// cmd/grimoire's startUnderLock (see its test).
+func TestSyncProtectedReportsAndKeepsAWriteFailure(t *testing.T) { // R2.S6
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs POSIX permissions and a non-root user")
 	}
@@ -158,7 +160,7 @@ func TestProtectedCopyWriteFailureIsNotFatal(t *testing.T) { // R2.S6
 	if _, err := h.Init(); err != nil {
 		t.Fatalf("Init must not fail: %v", err)
 	}
-	// Start goes on: the caller logs the error and continues.
+	// The caller logs the error and goes on.
 	if err := h.SyncProtected(); err == nil || h.protectedErr == nil {
 		t.Fatalf("the write error was not reported and kept: %v / %v", err, h.protectedErr)
 	}

@@ -19,7 +19,7 @@ const protectedRoot = "protected"
 const protectedTmpPrefix = ".protected-"
 
 // ProtectedDir is ~/.grimoire/runtime/protected: the runtime copy of the
-// protected workflows (<id>/ and _protocols/), rewritten at every start.
+// protected workflows (<id>/ and _protocols/), synced at every start.
 func (h *Home) ProtectedDir() string { return filepath.Join(h.Root, "runtime", "protected") }
 
 // SyncProtected brings ProtectedDir in line with the embedded protected
@@ -27,9 +27,11 @@ func (h *Home) ProtectedDir() string { return filepath.Join(h.Root, "runtime", "
 // the single-instance lock is held: Init does not call it, so a second launch
 // that the lock is about to refuse cannot replace the folder a running
 // instance is reading. The error is also returned so the caller can log it;
-// it must not stop start (spec R2.S6).
+// it must not stop start (spec R2.S6). Call it once at start, before the Home
+// is shared with other goroutines: it is not safe for concurrent use.
 func (h *Home) SyncProtected() error {
 	h.protectedErr = h.syncProtected()
+	h.protectedSynced = true
 	return h.protectedErr
 }
 

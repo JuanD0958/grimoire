@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JuanD0958/grimoire/internal/domain/config"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 )
 
@@ -168,5 +169,35 @@ func TestShadowedProtected(t *testing.T) { // R4 (adapter part)
 	got, _ = h.ShadowedProtected("")
 	if len(got) != 1 || got[0].Repo || !got[0].Home {
 		t.Fatalf("home only: %+v", got)
+	}
+}
+
+// Review round 2, finding 2: a Home that never synced must not serve a copy
+// that merely happens to be on disk (it could be from an older release).
+func TestUnsyncedHomeDoesNotServeAnOnDiskCopy(t *testing.T) {
+	h := initHome(t) // the copy is on disk and valid
+	second, err := NewHome(h.Root, config.Defaults("rt", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.Init(); err != nil { // Init alone does not sync
+		t.Fatal(err)
+	}
+	literal := &Home{Root: h.Root} // the zero value means "not synced" too
+	for name, home := range map[string]*Home{"Init only": second, "literal": literal} {
+		l, err := home.LoadGlobalWorkflow(workflow.CreatorID)
+		if err == nil || l != nil || !strings.Contains(err.Error(), "not synced yet") {
+			t.Errorf("%s: %v %v", name, l, err)
+		}
+		ids, lerr := home.ListGlobalWorkflows() // still listed, so the row can show the error
+		if lerr != nil || countID(ids, workflow.CreatorID) != 1 {
+			t.Errorf("%s: listing: %v %v", name, ids, lerr)
+		}
+	}
+	if err := second.SyncProtected(); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := second.LoadGlobalWorkflow(workflow.CreatorID); err != nil || l.Source != workflow.Protected {
+		t.Fatalf("after SyncProtected: %v %v", l, err)
 	}
 }
