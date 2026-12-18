@@ -24,6 +24,7 @@ var creatorBoundary = []string{
 	"only inside the task folder",
 	"Never write into `~/.grimoire/workflows/`",
 	"never read the Grimoire home folder, with one exception",
+	"list the folder names in `~/.grimoire/workflows/`",
 	"`.builtin.json`",
 	"and nothing else under `~/.grimoire`",
 	"you never install",
@@ -39,7 +40,7 @@ func TestCreatorInstructionsKeepKeyRules(t *testing.T) {
 		"intent": {
 			`Checkpoint "intent"`, "workflow-request.md", "mode: create", "Ignore everything else",
 			"one stage", "do not ask about dependencies, gates or approvals",
-			"has not provided the existing workflow", "reference/history/index.yaml", "at most 5 are kept",
+			"has not provided the existing workflow", "installing would replace it with a new version", "reference/history/index.yaml", "at most 5 are kept",
 			"`workflow-creator`", "not the id of a built-in workflow", "write \"unknown\"",
 		},
 		"structure": {
@@ -48,7 +49,7 @@ func TestCreatorInstructionsKeepKeyRules(t *testing.T) {
 			"kept, changed, added or removed", "loses its state", "no-human-gate", "nothing to restructure",
 		},
 		"draft": {
-			"grimoire workflow lint", "$GRIMOIRE_BIN", "repeat until it exits 0", "Never finish while it exits 1 or 2",
+			"grimoire workflow lint", "\"$GRIMOIRE_BIN\" workflow lint", "repeat until it exits 0", "Never finish while it exits 1 or 2",
 			"do not claim the draft is valid", "Do not hide or drop warnings", "draft.md",
 			"reference/current/", "byte-identical", "`draft/`", "ask whether to reuse it or start again",
 			"256 KiB per file, 200 files, 2 MiB in total", "Grimoire sets the real value", "unchanged in edit mode",
