@@ -222,3 +222,23 @@ func TestProtocols(t *testing.T) {
 }
 
 func base2(b *Loaded) *Loaded { c := *b; return &c }
+
+// A protected base keeps its source; a base without one is global (the hash
+// ignores the source, so protected and global content hash alike).
+func TestResolveKeepsBaseSource(t *testing.T) {
+	b := base()
+	b.Source = Protected
+	e, err := Resolve(b, nil)
+	if err != nil || e.Source != Protected {
+		t.Fatalf("source = %q, err = %v", e.Source, err)
+	}
+	g := base()
+	g.Source = ""
+	eg, err := Resolve(g, nil)
+	if err != nil || eg.Source != Global {
+		t.Fatalf("source = %q, err = %v", eg.Source, err)
+	}
+	if e.Hash != eg.Hash {
+		t.Error("source must not change the hash")
+	}
+}

@@ -61,7 +61,10 @@ type Summary struct {
 	// BuiltinClash is set for a custom workflow whose id is also a built-in
 	// of this release; the custom one takes precedence.
 	BuiltinClash bool
-	Err          error
+	// Notice is a line the UI shows under the row; today it says that a home
+	// or repo folder with a protected id is being ignored.
+	Notice string
+	Err    error
 }
 
 // List returns the environment's effective workflows: global ones, shadowed
@@ -85,17 +88,28 @@ func (s *Service) List(ctx context.Context, env environment.Environment) ([]Summ
 			custom[c.ID] = c
 		}
 	}
+	// A repo folder with a protected id is ignored (reported via Notice).
+	locals = slices.DeleteFunc(slices.Clone(locals), workflow.IsProtected)
+	shadow := map[string]string{}
+	if sh, err := s.src.ShadowedProtected(env.Path); err == nil { // best effort: never fails the list
+		for _, w := range sh {
+			shadow[w.ID] = shadowNotice(w)
+		}
+	}
 	ids := append(append([]string{}, globals...), locals...)
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
 	var out []Summary
 	for _, id := range ids {
 		e, err := s.Resolve(ctx, env, id)
-		sum := Summary{ID: id, Name: e.Name, Source: e.Source, Extends: e.Extends, Default: id == def, Err: err,
+		sum := Summary{ID: id, Name: e.Name, Source: e.Source, Extends: e.Extends, Default: id == def, Err: err, Notice: shadow[id],
 			Overridden: slices.Contains(locals, id) && slices.Contains(globals, id)}
 		// The marker only exists on global folders; a repo-only workflow is never custom.
-		if c, ok := custom[id]; ok && slices.Contains(globals, id) {
+		if c, ok := custom[id]; ok && slices.Contains(globals, id) && !workflow.IsProtected(id) {
 			sum.Custom, sum.BuiltinClash = true, c.BuiltinClash
+		}
+		if sum.Source == "" && workflow.IsProtected(id) {
+			sum.Source = workflow.Protected // its load failed; it is still the protected row
 		}
 		if sum.Source == "" {
 			sum.Source = workflow.Global
@@ -108,8 +122,29 @@ func (s *Service) List(ctx context.Context, env environment.Environment) ([]Summ
 	return out, nil
 }
 
+// shadowNotice says which folders with a protected id are being ignored.
+func shadowNotice(w ports.ShadowedWorkflow) string {
+	var where []string
+	if w.Home {
+		where = append(where, "your home workflows")
+	}
+	if w.Repo {
+		where = append(where, "this repository's workflows")
+	}
+	return "protected workflow: ignoring the folder with this id in " + strings.Join(where, " and ")
+}
+
 // Resolve returns the effective workflow id for env (merged, validated, hashed).
+// A protected id resolves to the protected workflow before any repo or home
+// folder is consulted, and nothing may extend it (ADR-0016).
 func (s *Service) Resolve(ctx context.Context, env environment.Environment, id string) (workflow.Effective, error) {
+	if workflow.IsProtected(id) {
+		base, err := s.src.LoadGlobalWorkflow(id)
+		if err != nil {
+			return workflow.Effective{}, fmt.Errorf("protected workflow %s: %w", id, err)
+		}
+		return workflow.Resolve(base, nil)
+	}
 	locals, err := s.src.ListLocalWorkflows(env.Path)
 	if err != nil {
 		return workflow.Effective{}, err
@@ -123,6 +158,9 @@ func (s *Service) Resolve(ctx context.Context, env environment.Environment, id s
 	baseID := id
 	if local != nil && local.Def.Extends != "" {
 		baseID = strings.TrimPrefix(local.Def.Extends, "global:")
+		if workflow.IsProtected(baseID) {
+			return workflow.Effective{}, fmt.Errorf("local workflow %s: extends %s: %w", id, baseID, workflow.ProtectedError(baseID))
+		}
 	}
 	var base *workflow.Loaded
 	if local == nil || local.Def.Extends != "" {
@@ -148,6 +186,9 @@ func (s *Service) Default(ctx context.Context, env environment.Environment) (wor
 
 // ScaffoldOverride creates a repository override of a global workflow.
 func (s *Service) ScaffoldOverride(ctx context.Context, env environment.Environment, id string) (string, error) {
+	if workflow.IsProtected(id) {
+		return "", workflow.ProtectedError(id)
+	}
 	return s.src.ScaffoldOverride(env.Path, id)
 }
 

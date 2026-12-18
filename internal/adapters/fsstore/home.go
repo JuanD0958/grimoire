@@ -21,6 +21,15 @@ type Home struct {
 	// faultAt is a test seam: Commit calls it before each step and aborts
 	// the step with its error.
 	faultAt func(step string) error
+	// protectedErr is why the runtime copy of the protected workflows could
+	// not be written at start (nil when it was). It never stops start: the
+	// protected workflows report it when loaded (spec R2.S6). It is set by
+	// SyncProtected, which runs under the single-instance lock, not by Init.
+	protectedErr error
+	// protectedSynced is false until SyncProtected has run (its zero value
+	// is "not synced", so a Home built as a literal is safe too): a Home that
+	// never synced must not serve whatever copy happens to be on disk.
+	protectedSynced bool
 }
 
 // NewHome returns a Home rooted at root (must be absolute). defaults are the

@@ -143,7 +143,7 @@ func TestCommitEditMovesPreviousIntoHistory(t *testing.T) {
 		t.Errorf("index: %+v", got)
 	}
 	ids, _ := h.ListGlobalWorkflows()
-	if len(ids) != 1+countBuiltins(t, ids) {
+	if len(ids) != 1+countBuiltins(t, ids)+len(workflow.ProtectedIDs()) { // the custom "hot" + built-ins + protected
 		t.Errorf(".history must not list as a workflow: %v", ids)
 	}
 }

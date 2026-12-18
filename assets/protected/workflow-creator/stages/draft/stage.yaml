@@ -1,0 +1,10 @@
+version: 1
+id: draft
+name: Draft a workflow
+skill: workflow-creator
+description: "Placeholder stage of the protected workflow creator."
+depends_on: []
+inputs: [ticket.md]
+outputs: [workflow-draft-notes.md]
+approval: none
+optional: false

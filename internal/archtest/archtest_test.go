@@ -145,3 +145,33 @@ func TestOnlyClaudeAdapterMentionsClaude(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The protected workflows are embedded assets, not Go code, so rule 6 above
+// doesn't scan them. Their text must stay runtime-neutral too (ADR-0016): the
+// runtime-specific wording belongs to the adapter.
+func TestProtectedAssetsAreRuntimeNeutral(t *testing.T) {
+	root := filepath.Join(repoRoot(t), "assets", "protected")
+	re := regexp.MustCompile(`(?i)claude`)
+	files := 0
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		files++
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if loc := re.FindIndex(data); loc != nil {
+			rel, _ := filepath.Rel(repoRoot(t), p)
+			t.Errorf("%s:%d mentions the runtime vendor", rel, strings.Count(string(data[:loc[0]]), "\n")+1)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files == 0 {
+		t.Fatal("no protected assets found")
+	}
+}

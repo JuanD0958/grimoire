@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/JuanD0958/grimoire/assets"
+	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
@@ -165,6 +166,9 @@ func (h *Home) BuiltinStatus() ([]ports.BuiltinStatus, error) {
 
 // UpdateBuiltin implements ports.WorkflowSource.
 func (h *Home) UpdateBuiltin(id string) (string, error) {
+	if workflow.IsProtected(id) {
+		return "", workflow.ProtectedError(id)
+	}
 	ids, err := builtinIDs()
 	if err != nil {
 		return "", err

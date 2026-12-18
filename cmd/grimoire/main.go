@@ -96,7 +96,7 @@ func runTUI() error {
 		return fmt.Errorf("initialize %s: %w", root, err)
 	}
 
-	lock, err := fsstore.AcquireLock(home.LockPath())
+	lock, syncErr, err := startUnderLock(home)
 	if err != nil {
 		return err
 	}
@@ -110,6 +110,9 @@ func runTUI() error {
 	log := logfile.NewLogger(lw, slog.LevelInfo)
 	slog.SetDefault(log)
 	log.Info("start", "version", buildinfo.String(), "home", root)
+	if syncErr != nil { // never fatal: the protected workflow reports it when loaded
+		log.Warn("protected workflows unavailable", "err", syncErr)
+	}
 
 	settings, err := home.LoadSettings()
 	if err != nil {

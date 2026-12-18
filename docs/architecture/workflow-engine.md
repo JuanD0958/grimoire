@@ -55,6 +55,14 @@ Seeding writes `.builtin.json` (file hashes) into each built-in folder; `assets/
 
 Custom workflows (installed by Grimoire, marked `custom`) are never touched by these updates, and the `workflow-creator` built-in is loaded from embedded assets, not seeded: see [ADR-0016](../decisions/0016-custom-workflows-and-protected-creator.md).
 
+### Protected workflows
+
+`workflow-creator` is a **protected** built-in (ADR-0016). Its files live in a separate embed root, `assets/protected/` (`<id>/` and a `_protocols/` folder of its own), so seeding, the status check and `U` never see them. At every start, once the single-instance lock is held, `Home.SyncProtected` brings `~/.grimoire/runtime/protected/` in line with the embed: a matching copy is left alone, anything else (edits, deletions, extra files, a symlink) is rebuilt in a scratch folder and renamed into place. `LoadGlobalWorkflow` loads it from there with `Source: protected`. If the copy can't be written, start continues and loading the creator returns that error.
+
+- **Resolution order is protected, then repo, then global.** `Resolve` loads a protected id before consulting any folder. A repo or home folder with that id is ignored, and the Workflows tab shows a notice on the row.
+- **Nothing can override or copy it.** `ScaffoldOverride`, `LoadLocalWorkflow`, `UpdateBuiltin` and a repo workflow with `extends: global:workflow-creator` all fail with `workflow.ErrProtected`. `BuiltinStatus` never lists it, and a home folder with its id is never "custom".
+- It is listed in the Workflows tab as "built-in · protected" (the `o` key is disabled) and can be chosen for a task like any workflow. Its skills plugin is generated from the resolved content like any other (ADR-0014). The protected ids are `workflow.ProtectedIDs()`.
+
 ## Definition format
 
 ```text
