@@ -1,6 +1,10 @@
 package workflow
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 func TestCheckNewID(t *testing.T) {
 	builtin := []string{"bug-fix", "ticket-triage"}
@@ -29,5 +33,19 @@ func TestCheckNewID(t *testing.T) {
 	}
 	if CheckNewID(CreatorID, nil) == nil {
 		t.Error("creator id must be refused even without a built-in set")
+	}
+}
+
+func TestProtectedIDs(t *testing.T) {
+	if !IsProtected(CreatorID) || IsProtected("software-development") || IsProtected("") {
+		t.Error("IsProtected")
+	}
+	if err := ProtectedError(CreatorID); !errors.Is(err, ErrProtected) || !strings.Contains(err.Error(), CreatorID) {
+		t.Errorf("ProtectedError = %v", err)
+	}
+	// ProtectedIDs hands out a fresh slice: callers can't change the list.
+	ProtectedIDs()[0] = "x"
+	if !IsProtected(CreatorID) {
+		t.Error("ProtectedIDs result is shared")
 	}
 }

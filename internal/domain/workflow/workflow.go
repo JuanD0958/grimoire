@@ -113,6 +113,9 @@ type Source string
 const (
 	Global Source = "global"
 	Local  Source = "local"
+	// Protected is a built-in loaded from embedded assets that no override,
+	// copy or home/repo folder can replace (ADR-0016).
+	Protected Source = "protected"
 )
 
 // Loaded is a workflow definition plus its stages, as read from disk.
@@ -191,7 +194,11 @@ func Resolve(base *Loaded, local *Loaded) (Effective, error) {
 	case local == nil && base == nil:
 		return e, errors.New("no workflow")
 	case local == nil:
-		e = fromLoaded(*base, Global)
+		src := base.Source
+		if src == "" {
+			src = Global
+		}
+		e = fromLoaded(*base, src)
 	case local.Def.Extends == "":
 		e = fromLoaded(*local, Local)
 	default:
