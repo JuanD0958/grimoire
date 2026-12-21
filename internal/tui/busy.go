@@ -136,7 +136,7 @@ func (m *Model) busyLabel() string {
 	label := m.busy
 	switch {
 	case m.bz.cancelled:
-		return "Cancelling " + label + " · " + m.quitHint()
+		return "Cancelling " + label + " · " + m.quitHint() + " quit"
 	case m.bz.refused:
 		return label + " can't be cancelled safely · " + m.quitHint() + " to quit"
 	}

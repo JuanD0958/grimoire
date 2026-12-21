@@ -1,6 +1,7 @@
 package tui_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -214,4 +215,81 @@ func TestFormatElapsed(t *testing.T) {
 			t.Errorf("FormatElapsed(%v) = %q, want %q", d, got, want)
 		}
 	}
+}
+
+// R1.S4b: ctrl+c opens the quit confirm over a busy form; n returns to the form; q types into the field.
+func TestQuitConfirmOverBusyForm(t *testing.T) {
+	fs := newFakeSessions()
+	in := &fakeIntegrations{ghHold: make(chan struct{}), ghHonorCtx: true}
+	tm := teatest.NewTestModel(t, busyModel(fs, in, 20*time.Millisecond), teatest.WithInitialTermSize(120, 40))
+	openGitHubForm(t, tm)
+	tm.Send(key(tea.KeyEnter))
+	waitAll(t, tm, "Checking the gh login", "esc cancel")
+	tm.Send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	waitFor(t, tm, "Quit Grimoire?")
+	tm.Type("n")
+	tm.Type("q") // R6.S3: typing is still accepted while busy
+	tm.Send(key(tea.KeyEscape))
+	waitFor(t, tm, "Cancelled Checking the gh login")
+	frame := finalFrame(t, tm)
+	if !strings.Contains(frame, "Add GitHub Issues") {
+		t.Errorf("declining the quit did not return to the form:\n%s", frame)
+	}
+	if !strings.Contains(frame, "githubq") {
+		t.Errorf("q was not typed into the field:\n%s", frame)
+	}
+}
+
+// R2.S4: another error after Esc is shown as that error.
+func TestOtherErrorAfterEsc(t *testing.T) {
+	fs := newFakeSessions()
+	in := &fakeIntegrations{ghHold: make(chan struct{}), ghErr: fmt.Errorf("gh exploded")}
+	tm := teatest.NewTestModel(t, busyModel(fs, in, 20*time.Millisecond), teatest.WithInitialTermSize(120, 40))
+	openGitHubForm(t, tm)
+	tm.Send(key(tea.KeyEnter))
+	waitAll(t, tm, "Checking the gh login", "esc cancel")
+	tm.Send(key(tea.KeyEscape))
+	waitFor(t, tm, "ancelling")
+	close(in.ghHold)
+	waitFor(t, tm, "gh exploded")
+	if frame := finalFrame(t, tm); strings.Contains(frame, "Cancelled") {
+		t.Error("a real error was reported as cancelled")
+	}
+}
+
+// R3.S2: cancelling one action does not affect the next.
+func TestCancelDoesNotAffectNextAction(t *testing.T) {
+	tm, fs := startBusyPreflight(t)
+	tm.Send(key(tea.KeyEscape))
+	waitFor(t, tm, "Cancelled Checking ESM-123")
+	close(fs.preflightHold) // later checks return at once
+	tm.Send(key(tea.KeyEnter))
+	waitFor(t, tm, "Start ESM-123")
+	_ = finalFrame(t, tm)
+}
+
+// R1.S5: while the sessions are stopping, q opens nothing and the quit completes.
+func TestQuitIgnoredWhileShuttingDown(t *testing.T) {
+	fs := newFakeSessions()
+	fs.shutdownHold = make(chan struct{})
+	tm := teatest.NewTestModel(t, busyModel(fs, &fakeIntegrations{}, 20*time.Millisecond), teatest.WithInitialTermSize(120, 40))
+	waitFor(t, tm, "ESM-123")
+	tm.Type("q") // no live session: quits without a confirm
+	waitFor(t, tm, "Stopping sessions")
+	tm.Type("q")
+	tm.Send(key(tea.KeyEscape))
+	time.Sleep(50 * time.Millisecond)
+	close(fs.shutdownHold)
+	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+}
+
+// R4.S6: the busy label fits a narrow terminal.
+func TestBusyLabelNarrow(t *testing.T) {
+	fs := newFakeSessions()
+	fs.preflightHold = make(chan struct{})
+	tm := teatest.NewTestModel(t, busyModel(fs, &fakeIntegrations{}, 20*time.Millisecond), teatest.WithInitialTermSize(60, 20))
+	waitFor(t, tm, "ESM-123")
+	tm.Send(key(tea.KeyEnter))
+	waitAll(t, tm, "Checking ESM-123", "esc cancel")
+	assertFrame(t, finalFrame(t, tm), 60, 20)
 }

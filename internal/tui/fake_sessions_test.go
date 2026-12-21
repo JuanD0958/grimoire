@@ -46,6 +46,7 @@ type fakeSessions struct {
 	preflightHold chan struct{}
 	preflightCtx  context.Context // context the blocked Preflight saw
 	startHold     chan struct{}
+	shutdownHold  chan struct{} // blocks Shutdown until closed
 }
 
 func newFakeSessions() *fakeSessions {
@@ -147,6 +148,9 @@ func (f *fakeSessions) LastLaunch(context.Context, environment.Environment, task
 	return sessions.LaunchInfo{Argv: []string{"/usr/local/bin/agent", "--session-id", "abc", "--add-dir", "/code/esm-api/.grimoire/tasks/X"}, Dir: "/wt/X", Env: []string{"GRIMOIRE_SESSION_ID=abc"}}, true, nil
 }
 func (f *fakeSessions) Shutdown() {
+	if h := f.shutdownHold; h != nil {
+		<-h
+	}
 	f.mu.Lock()
 	f.shutdown = true
 	f.mu.Unlock()
