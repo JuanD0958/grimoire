@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,9 +31,9 @@ func (m *Model) onGitHubFormKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter":
 		id := strings.TrimSpace(m.set.gh.Value())
-		integ, ctx := m.opts.Integrations, m.ctx
+		integ := m.opts.Integrations
 		m.set.err = ""
-		return m, m.integrationCmd("Checking the gh login…", func() (string, error) {
+		return m, m.integrationCmd("Checking the gh login…", true, func(ctx context.Context) (string, error) {
 			acct, err := integ.AddGitHub(ctx, id)
 			return "Connected to GitHub as " + acct, err
 		}, integration.TicketSource("github", id))
@@ -53,6 +54,6 @@ func (m *Model) githubFormView() string {
 	if m.set.err != "" {
 		b.WriteString("\n" + theme.Bad.Render(m.set.err) + "\n")
 	}
-	b.WriteString("\n" + theme.Dim.Render("⏎ check & save · esc cancel"))
+	b.WriteString("\n" + m.formHint("⏎ check & save · esc cancel"))
 	return theme.Modal().Width(min(72, m.w-4)).Render(b.String())
 }

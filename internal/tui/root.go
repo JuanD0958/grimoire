@@ -95,6 +95,9 @@ type Options struct {
 	SelectModifier string
 	PrefixKey      string // e.g. "ctrl+]"
 	FPS            int
+	// BusyDelay is how long an action runs before the status bar shows its
+	// elapsed time (default 2s); BusyTick is the refresh interval (default 1s).
+	BusyDelay, BusyTick time.Duration
 }
 
 type screen int
@@ -212,7 +215,10 @@ type Model struct {
 	newErr      string
 	newWfOpts   []wfOption // workflows offered by the new-task modal, captured on open
 	newWfIdx    int
-	busy        string // e.g. "Stopping sessions…"
+	busy        string // e.g. "Stopping sessions…"; see busy.go
+	bz          busyInfo
+	lastBusy    string // label of the action endBusy closed last
+	quitBack    modal  // the form the quit confirm was opened over, if any
 	attention   map[string]bool
 	lastFrameAt time.Time
 
@@ -257,6 +263,12 @@ func New(opts Options) *Model {
 	}
 	if opts.FPS <= 0 {
 		opts.FPS = 30
+	}
+	if opts.BusyDelay <= 0 {
+		opts.BusyDelay = defaultBusyDelay
+	}
+	if opts.BusyTick <= 0 {
+		opts.BusyTick = defaultBusyTick
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	m := &Model{opts: opts, ctx: ctx, stop: stop, attention: map[string]bool{}}
@@ -368,10 +380,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.waitingCmd(keys)
 
+	case busyTickMsg:
+		return m, m.onBusyTick(msg)
+
 	case openedMsg:
-		m.busy = ""
+		cancelled := m.endBusy(msg.err)
 		if msg.err != nil {
-			m.setNotice(msg.err.Error(), true)
+			if cancelled {
+				m.setCancelled()
+			} else {
+				m.setNotice(msg.err.Error(), true)
+			}
 			return m, m.tasksCmd()
 		}
 		m.modal = modalNone
@@ -464,7 +483,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case terminatedMsg:
-		m.busy = ""
+		m.endBusy(nil)
 		m.refreshLive()
 		m.renderFrame(true)
 		return m, m.tasksCmd()

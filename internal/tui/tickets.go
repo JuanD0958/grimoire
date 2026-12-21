@@ -133,6 +133,7 @@ type preflightMsg struct {
 	pf     tasks.Preflight
 	ticket ticket.Ticket
 	choice workflows.Choice
+	err    error // set when the check was cancelled
 }
 
 // ---------------------------------------------------------------- commands
@@ -171,21 +172,23 @@ func (m *Model) detailCmd(key string) tea.Cmd {
 }
 
 func (m *Model) preflightCmd(t ticket.Ticket) tea.Cmd {
-	svc, wf, ctx, env := m.opts.Tasks, m.opts.Workflows, m.ctx, m.env
-	m.busy = "Checking " + t.Key + "…"
-	return func() tea.Msg {
+	svc, wf, env := m.opts.Tasks, m.opts.Workflows, m.env
+	return m.runBusy("Checking "+t.Key+"…", true, func(ctx context.Context) tea.Msg {
 		msg := preflightMsg{pf: svc.Preflight(ctx, env, tasks.PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title}), ticket: t}
 		if wf != nil {
 			msg.choice = wf.Suggest(ctx, env, t.Key, t.Type)
 		}
+		// Preflight reports problems as failed checks, so a cancelled one
+		// would look like a real result: surface the cancellation instead.
+		msg.err = ctx.Err()
 		return msg
-	}
+	})
 }
 
 // startCmd creates/reuses the task, then resumes its latest session
 // (resume=true) or starts a fresh one.
 func (m *Model) startCmd(t ticket.Ticket, resume bool) tea.Cmd {
-	tasksSvc, sess, wf, ctx, env := m.opts.Tasks, m.opts.Sessions, m.opts.Workflows, m.ctx, m.env
+	tasksSvc, sess, wf, env := m.opts.Tasks, m.opts.Sessions, m.opts.Workflows, m.env
 	if d, ok := m.details[t.Key]; ok {
 		t = d // snapshot with the description
 	}
@@ -197,8 +200,7 @@ func (m *Model) startCmd(t ticket.Ticket, resume bool) tea.Cmd {
 	if m.pfTicket.Key == t.Key && m.pf.Existing == nil {
 		branch = m.pf.Branch // the service ignores it when it equals the default
 	}
-	m.busy = "Starting " + t.Key + "…"
-	return func() tea.Msg {
+	return m.runBusy("Starting "+t.Key+"…", false, func(ctx context.Context) tea.Msg {
 		tk, err := tasksSvc.StartFromTicket(ctx, env, t, tasks.StartOptions{Branch: branch})
 		if err != nil {
 			return openedMsg{err: err}
@@ -216,7 +218,7 @@ func (m *Model) startCmd(t ticket.Ticket, resume bool) tea.Cmd {
 			id, err = sess.StartNew(ctx, env, tk)
 		}
 		return openedMsg{id: id, err: err}
-	}
+	})
 }
 
 // branchCheckCmd validates name for the ticket in the dialog (I/O in a Cmd).
@@ -232,9 +234,8 @@ func (m *Model) branchCheckCmd(name string) tea.Cmd {
 // wfID (a non-default choice) is applied with Select before the session starts; if that fails the
 // session is not started and the task is kept.
 func (m *Model) createManualCmd(title, desc, wfID string) tea.Cmd {
-	tasksSvc, sess, wf, ctx, env := m.opts.Tasks, m.opts.Sessions, m.opts.Workflows, m.ctx, m.env
-	m.busy = "Creating task…"
-	return func() tea.Msg {
+	tasksSvc, sess, wf, env := m.opts.Tasks, m.opts.Sessions, m.opts.Workflows, m.env
+	return m.runBusy("Creating task…", false, func(ctx context.Context) tea.Msg {
 		tk, err := tasksSvc.CreateManual(ctx, env, title, desc)
 		if err != nil {
 			return openedMsg{err: err}
@@ -246,7 +247,7 @@ func (m *Model) createManualCmd(title, desc, wfID string) tea.Cmd {
 		}
 		id, err := sess.StartNew(ctx, env, tk)
 		return openedMsg{id: id, err: err}
-	}
+	})
 }
 
 // ---------------------------------------------------------------- update
@@ -278,7 +279,10 @@ func (m *Model) onDetailMsg(msg detailMsg) {
 }
 
 func (m *Model) onPreflightMsg(msg preflightMsg) tea.Cmd {
-	m.busy = ""
+	if m.endBusy(msg.err) {
+		m.setCancelled()
+		return nil
+	}
 	m.pf, m.pfTicket, m.pfChoice = msg.pf, msg.ticket, msg.choice
 	m.pfSeq++
 	m.pfEditing, m.pfChecking = false, false

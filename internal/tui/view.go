@@ -145,7 +145,7 @@ func (m *Model) statusBar() string {
 	right := ""
 	switch {
 	case m.busy != "":
-		right = theme.Info.Render(m.busy) + " "
+		right = theme.Info.Render(m.busyLabel()) + " "
 	case m.notice != "":
 		st := theme.Info
 		if m.noticeErr {
@@ -531,8 +531,13 @@ func (m *Model) modalView() string {
 		n := len(m.runningLive())
 		var b strings.Builder
 		b.WriteString(theme.Title.Render("Quit Grimoire?") + "\n\n")
-		b.WriteString(theme.Text.Render(fmt.Sprintf("%d running session(s) will be terminated.", n)) + "\n")
-		b.WriteString(theme.Dim.Render("Their conversations can be resumed next time.") + "\n\n")
+		if n > 0 || m.busy == "" {
+			b.WriteString(theme.Text.Render(fmt.Sprintf("%d running session(s) will be terminated.", n)) + "\n")
+			b.WriteString(theme.Dim.Render("Their conversations can be resumed next time.") + "\n\n")
+		}
+		if m.busy != "" && !m.bz.cancellable {
+			b.WriteString(theme.Warning.Render(strings.TrimSuffix(m.busy, "…")+" is still running and can't be cancelled; quitting may leave it unfinished.") + "\n\n")
+		}
 		b.WriteString(theme.KeyHint.Render("y") + theme.Dim.Render(" quit · ") + theme.KeyHint.Render("n") + theme.Dim.Render(" cancel"))
 		return theme.Modal().Render(b.String())
 	case modalTerminate:
