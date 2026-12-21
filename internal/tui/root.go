@@ -389,11 +389,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.notCreated && m.newTaskOpen() {
 				// Nothing was created: keep the modal and its fields, show
 				// the error inside it, and let the user fix and retry.
-				m.newErr = msg.err.Error()
+				m.newErr = firstLine(msg.err.Error())
 				if m.modal == modalQuit {
 					m.modal, m.quitBack = modalNewTask, modalNone // back to the form the confirm covered
 				}
-				return m, nil
+				// A create that failed part-way may have left a task behind.
+				return m, m.tasksCmd()
 			}
 			if m.newTaskOpen() {
 				m.modal, m.quitBack = modalNone, modalNone // the task exists: a retry would create a second one

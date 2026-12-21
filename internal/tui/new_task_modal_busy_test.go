@@ -56,6 +56,12 @@ func setCreateErr(fs *fakeSessions, err error) {
 	fs.mu.Unlock()
 }
 
+func listsCount(fs *fakeSessions) int {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	return fs.lists
+}
+
 func startsCount(fs *fakeSessions) int {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
@@ -95,18 +101,23 @@ func TestNewTaskKeepsFieldsWhileCreating(t *testing.T) {
 	}
 }
 
-// R1.S3: Esc does not cancel the creation and the modal stays open.
+// R1.S3: Esc does not cancel the creation and the modal stays open with its
+// fields and the refusal in its busy line.
 func TestNewTaskEscRefusedWhileCreating(t *testing.T) {
 	fs := newFakeSessions()
 	tm := newTaskBusy(t, fs, true)
+	defer close(fs.startHold)
 	fillNewTask(tm)
 	press(tm, tea.KeyEnter)
 	waitAll(t, tm, "Creating task…")
 	press(tm, tea.KeyEscape)
 	waitFor(t, tm, "can't be cancelled safely")
-	close(fs.startHold)
-	waitFor(t, tm, "TERM") // the task was still created and its session opened
-	_ = finalFrame(t, tm)
+	frame := finalFrame(t, tm)
+	for _, want := range []string{modalMarker, "Try things", "can't be cancelled safely"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("frame lacks %q:\n%s", want, frame)
+		}
+	}
 }
 
 // R1.S4: ctrl+c opens the quit confirm over the form; declining returns to it.
@@ -133,8 +144,16 @@ func TestNewTaskCreateFailsKeepsModal(t *testing.T) {
 	setCreateErr(fs, errors.New("boom"))
 	tm := newTaskBusy(t, fs, false)
 	fillNewTask(tm)
+	lists := listsCount(fs)
 	press(tm, tea.KeyEnter)
 	waitAll(t, tm, "boom")
+	deadline := time.Now().Add(3 * time.Second)
+	for listsCount(fs) <= lists && time.Now().Before(deadline) { // the list reloads: a failed create may leave a task behind
+		time.Sleep(10 * time.Millisecond)
+	}
+	if listsCount(fs) <= lists {
+		t.Error("task list was not reloaded after the failed create")
+	}
 	frame := finalFrame(t, tm)
 	for _, want := range []string{modalMarker, "Try things", "some detail", "Bug fix", "boom"} {
 		if !strings.Contains(frame, want) {
@@ -254,5 +273,22 @@ func TestNewTaskLongErrorFitsNarrow(t *testing.T) {
 		if !strings.Contains(frame, want) {
 			t.Errorf("frame lacks %q:\n%s", want, frame)
 		}
+	}
+}
+
+// A multi-line error (git stderr) shows its first line only, so it cannot
+// overflow the modal height.
+func TestNewTaskMultiLineErrorShowsFirstLine(t *testing.T) {
+	fs := newFakeSessions()
+	setCreateErr(fs, errors.New("git worktree add failed\nfatal: first detail\nhint: second detail\nhint: third detail"))
+	tm := newTaskBusy(t, fs, false)
+	tm.Send(tea.WindowSizeMsg{Width: 60, Height: 20})
+	tm.Type("Try things")
+	press(tm, tea.KeyEnter)
+	waitAll(t, tm, "git worktree add failed")
+	frame := finalFrame(t, tm)
+	assertFrame(t, frame, 60, 20)
+	if strings.Contains(frame, "first detail") || strings.Contains(frame, "third detail") {
+		t.Errorf("error lines after the first are shown:\n%s", frame)
 	}
 }

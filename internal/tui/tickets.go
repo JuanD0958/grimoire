@@ -490,6 +490,13 @@ func (m *Model) ticketTabHeader(w int) []string {
 	return out
 }
 
+// firstLine is s up to its first line break: tool errors (git) often carry
+// several lines, which would overflow a modal.
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(line)
+}
+
 func shortErr(err error) string {
 	switch {
 	case errors.Is(err, ports.ErrUnauthorized):

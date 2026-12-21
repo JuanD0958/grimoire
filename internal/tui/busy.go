@@ -166,9 +166,10 @@ func formatElapsed(d time.Duration) string {
 	return fmt.Sprintf("%dm%02ds", s/60, s%60)
 }
 
-// formHint is the key hint at the bottom of a Settings form. The forms are
-// full-screen modals that cover the status bar, so while the form's action
-// runs the busy label (with elapsed time and cancel hint) replaces the hint.
+// formHint is the key hint at the bottom of a form (a Settings form or the
+// new-task modal). The forms are modals that cover the status bar, so while
+// the form's action runs the busy label (with elapsed time and cancel hint)
+// replaces the hint.
 func (m *Model) formHint(hint string) string {
 	if m.busy != "" {
 		return theme.Info.Render(m.busyLabel())

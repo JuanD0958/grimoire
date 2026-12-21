@@ -52,6 +52,7 @@ type fakeSessions struct {
 	// after the task exists.
 	createErr   error
 	startNewErr error
+	lists       int // calls to fakeTasks.List
 }
 
 func newFakeSessions() *fakeSessions {
@@ -211,6 +212,7 @@ type fakeTasks struct{ s *fakeSessions }
 func (f fakeTasks) List(context.Context, environment.Environment) ([]task.Task, error) {
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
+	f.s.lists++
 	return append([]task.Task(nil), f.s.tasks...), nil
 }
 func (f fakeTasks) Preflight(ctx context.Context, _ environment.Environment, req tasks.PreflightRequest) tasks.Preflight {
