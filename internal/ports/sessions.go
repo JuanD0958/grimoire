@@ -163,6 +163,30 @@ type FileChange struct {
 	Path string
 }
 
+// FileKind tells what a changed path is.
+type FileKind string
+
+// The kinds of changed path.
+const (
+	KindFile      FileKind = "file"
+	KindSymlink   FileKind = "symlink"
+	KindSubmodule FileKind = "submodule"
+)
+
+// ChangedFile is one file changed on a branch against its base.
+type ChangedFile struct {
+	Path    string
+	OldPath string // set for renames and copies
+	// Status is one letter: A added, M modified, D deleted, R renamed,
+	// C copied, T type changed, or ? untracked.
+	Status   string
+	Added    int // added lines (0 for binary files and submodules)
+	Removed  int
+	Binary   bool
+	Kind     FileKind
+	ModeOnly bool // only the file mode changed
+}
+
 // BranchState describes a branch relative to its upstream and base.
 type BranchState struct {
 	Exists   bool
@@ -186,6 +210,11 @@ type Changes interface {
 	// ref actually used ("" when base didn't resolve and only uncommitted
 	// changes are shown).
 	DiffFromBase(ctx context.Context, dir, base string) (diff, resolved string, err error)
+	// ChangedFiles lists every file changed against the merge-base with base
+	// (committed, uncommitted and untracked), sorted by path, without reading
+	// their content. resolved is the ref actually used ("" when base didn't
+	// resolve and only uncommitted and untracked files are listed).
+	ChangedFiles(ctx context.Context, dir, base string) (files []ChangedFile, resolved string, err error)
 	// BranchState reports upstream/base information for branch in repo.
 	BranchState(ctx context.Context, repo, branch, base string) (BranchState, error)
 }
