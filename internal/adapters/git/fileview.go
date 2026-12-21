@@ -48,7 +48,7 @@ func (g *CLI) FileView(ctx context.Context, dir, base string, f ports.ChangedFil
 			v.Note = "path is outside the worktree"
 			return v, nil
 		}
-		if !(f.Status == "D" && errors.Is(err, fs.ErrNotExist)) {
+		if f.Status != "D" || !errors.Is(err, fs.ErrNotExist) {
 			return v, err
 		}
 	} else if info, err := os.Lstat(full); err == nil {

@@ -299,8 +299,8 @@ func (f fakeTasks) Context(_ context.Context, _ environment.Environment, key str
 }
 func (f fakeTasks) Changes(_ context.Context, _ environment.Environment, key string) (tasks.Changes, error) {
 	return tasks.Changes{Task: f.get(key), Base: "origin/main",
-		Files:  []ports.FileChange{{Code: " M", Path: "api/retry.go"}, {Code: "??", Path: "notes.txt"}},
-		Diff:   "diff --git a/api/retry.go b/api/retry.go\n@@ -1,2 +1,3 @@\n package api\n+// Retry retries.\n-old line\n",
+		Files:  []ports.ChangedFile{{Path: "api/retry.go", Status: "M", Added: 1, Removed: 1, Kind: ports.KindFile}, {Path: "notes.txt", Status: "?", Added: 3, Kind: ports.KindFile}},
+		Totals: tasks.ChangeTotals{Files: 2, Added: 4, Removed: 1},
 		Branch: ports.BranchState{Exists: true, Unmerged: 2}}, nil
 }
 func (f fakeTasks) PullRequest(context.Context, environment.Environment, string) (*ports.PullRequest, error) {

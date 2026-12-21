@@ -32,7 +32,7 @@ func TestContextChangesActivityTabs(t *testing.T) {
 	waitAll(t, tm, "Launch command", "--session-id", "conventions.md")
 
 	tm.Type("D") // NAV: D → Changes
-	waitAll(t, tm, "Uncommitted (2)", "+// Retry retries.", "never pushed")
+	waitAll(t, tm, "Changed files (2)", "api/retry.go", "never pushed")
 
 	tm.Type("A")
 	waitAll(t, tm, "(by juan)", "/grimoire:plan for ESM-123")
@@ -123,7 +123,7 @@ func TestNarrowTabsHelpFinish(t *testing.T) {
 	tm.Type("j")
 	tm.Type("j") // LOCAL-1 (has a task)
 	tm.Type("D")
-	waitAll(t, tm, "Uncommitted")
+	waitAll(t, tm, "Changed files")
 	tm.Type("?")
 	waitAll(t, tm, "j/k scroll")
 	tm.Type("j")

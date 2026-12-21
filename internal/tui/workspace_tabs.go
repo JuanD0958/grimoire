@@ -335,33 +335,13 @@ func (m *Model) changesBody(w int) []string {
 		return append(out, "", theme.Dim.Render("The worktree was removed (task finished?). Nothing to show."))
 	}
 	out = append(out, "")
+	// Temporary list until the explorer replaces it (LOCAL-12 T5).
 	if len(c.Files) == 0 {
-		out = append(out, theme.Dim.Render("No uncommitted changes."))
-	} else {
-		out = append(out, theme.Text.Bold(true).Render(fmt.Sprintf("Uncommitted (%d)", len(c.Files))))
-		untracked := false
-		for _, f := range c.Files {
-			out = append(out, "  "+statusStyle(f.Code).Render(f.Code)+" "+truncLeft(f.Path, w-6))
-			untracked = untracked || f.Code == "??"
-		}
-		if untracked {
-			out = append(out, theme.Dim.Render("  ?? = untracked: listed here, not in the diff below"))
-		}
+		return append(out, theme.Dim.Render("No changes against "+c.Base+"."))
 	}
-	out = append(out, "")
-	if c.Base == "" {
-		out = append(out, theme.Warning.Render("Base "+c.Task.Worktree.Base+" not found; showing uncommitted changes only."))
-	} else {
-		out = append(out, theme.Text.Bold(true).Render("Diff vs "+c.Base)+theme.Dim.Render(" (merge-base, committed + uncommitted)"))
-	}
-	if strings.TrimSpace(c.Diff) == "" {
-		return append(out, theme.Dim.Render("No differences."))
-	}
-	for _, l := range strings.Split(strings.TrimRight(c.Diff, "\n"), "\n") {
-		out = append(out, diffStyle(l).Render(truncRight(expandTabs(l), w)))
-	}
-	if c.Truncated > 0 {
-		out = append(out, theme.Warning.Render(fmt.Sprintf("… %d more lines (diff truncated)", c.Truncated)))
+	out = append(out, theme.Text.Bold(true).Render(fmt.Sprintf("Changed files (%d)", len(c.Files))))
+	for _, f := range c.Files {
+		out = append(out, "  "+statusStyle(f.Status).Render(f.Status)+" "+truncLeft(f.Path, w-6))
 	}
 	return out
 }
@@ -399,7 +379,7 @@ func branchState(b ports.BranchState, base, resolved string) string {
 
 func statusStyle(code string) lipgloss.Style {
 	switch {
-	case code == "??":
+	case code == "?" || code == "??":
 		return theme.Dim
 	case strings.ContainsAny(code, "D"):
 		return theme.Bad
@@ -408,24 +388,6 @@ func statusStyle(code string) lipgloss.Style {
 	}
 	return theme.Warning
 }
-
-func diffStyle(l string) lipgloss.Style {
-	switch {
-	case strings.HasPrefix(l, "diff --git"):
-		return theme.Text.Bold(true)
-	case strings.HasPrefix(l, "+++"), strings.HasPrefix(l, "---"), strings.HasPrefix(l, "index "):
-		return theme.Dim
-	case strings.HasPrefix(l, "@@"):
-		return theme.Info
-	case strings.HasPrefix(l, "+"):
-		return theme.Good
-	case strings.HasPrefix(l, "-"):
-		return theme.Bad
-	}
-	return theme.Text
-}
-
-func expandTabs(s string) string { return strings.ReplaceAll(s, "\t", "    ") }
 
 func truncRight(s string, w int) string {
 	r := []rune(s)

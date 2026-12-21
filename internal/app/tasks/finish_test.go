@@ -62,7 +62,7 @@ func TestChangesContextFinish(t *testing.T) {
 	}
 
 	ch, err := svc.Changes(ctx, env, tk.Key)
-	if err != nil || ch.Base != "main" || len(ch.Files) != 1 || ch.Files[0].Path != "scratch.txt" || !strings.Contains(ch.Diff, "+package hello") {
+	if err != nil || ch.Base != "main" || len(ch.Files) != 2 || ch.Files[0].Path != "hello.go" || ch.Files[0].Added != 1 || ch.Files[1].Path != "scratch.txt" || ch.Files[1].Status != "?" || ch.Totals != (tasks.ChangeTotals{Files: 2, Added: 2}) {
 		t.Fatalf("changes: %+v %v", ch, err)
 	}
 	if ch.Branch.Unmerged != 1 || ch.Branch.Upstream != "" {

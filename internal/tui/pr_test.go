@@ -16,7 +16,7 @@ func changesFrame(t *testing.T, fs *fakeSessions) string {
 	waitFor(t, tm, "LOCAL-1")
 	tm.Type("jj") // LOCAL-1 task row
 	tm.Type("D")
-	waitAll(t, tm, "Uncommitted (2)")
+	waitAll(t, tm, "Changed files (2)")
 	return finalFrame(t, tm)
 }
 
