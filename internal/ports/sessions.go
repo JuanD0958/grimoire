@@ -187,6 +187,35 @@ type ChangedFile struct {
 	ModeOnly bool // only the file mode changed
 }
 
+// Line marks in a FileView.
+const (
+	MarkSame    = " "
+	MarkAdded   = "+"
+	MarkRemoved = "-"
+)
+
+// FileLine is one line of a whole-file view.
+type FileLine struct {
+	Mark string // MarkSame, MarkAdded or MarkRemoved
+	Old  int    // line number in the base version (0 for an added line)
+	New  int    // line number in the current version (0 for a removed line)
+	Text string // without the line ending (CRLF included)
+}
+
+// FileView is one changed file shown in full, with its changes marked and
+// removed lines in place. When the file can't be shown as text, Lines is
+// empty and one of the other fields says why.
+type FileView struct {
+	Path       string
+	Lines      []FileLine
+	Binary     bool
+	Deleted    bool
+	TooLarge   bool
+	Size       int64  // bytes, when known
+	TotalLines int    // lines of a too-large file (0 = unknown)
+	Note       string // a one-line description in place of content
+}
+
 // BranchState describes a branch relative to its upstream and base.
 type BranchState struct {
 	Exists   bool
@@ -215,6 +244,10 @@ type Changes interface {
 	// their content. resolved is the ref actually used ("" when base didn't
 	// resolve and only uncommitted and untracked files are listed).
 	ChangedFiles(ctx context.Context, dir, base string) (files []ChangedFile, resolved string, err error)
+	// FileView returns f whole, with its changes against the merge-base
+	// marked. It never reads outside dir, never follows a symlink, and does
+	// not return the content of a file over the view limits.
+	FileView(ctx context.Context, dir, base string, f ChangedFile) (FileView, error)
 	// BranchState reports upstream/base information for branch in repo.
 	BranchState(ctx context.Context, repo, branch, base string) (BranchState, error)
 }
