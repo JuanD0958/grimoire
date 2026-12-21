@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -36,6 +37,9 @@ type Integrations interface {
 	RemoveGitHub(ctx context.Context, id string) error
 	CheckGitHub(ctx context.Context, id string) (string, error)
 }
+
+// tabSettings is the Settings sidebar index.
+const tabSettings = 4
 
 type setRowKind int
 
@@ -74,6 +78,7 @@ func (r setRow) source() string {
 type jiraStatus struct {
 	account string
 	err     string
+	checked time.Time // when the check finished
 }
 
 type settingsState struct {
@@ -222,7 +227,7 @@ func (m *Model) settingsCmd() tea.Cmd {
 			msg.binding, _ = tick.Binding(env)
 		}
 		status := func(source, acct string, err error) {
-			st := jiraStatus{account: acct}
+			st := jiraStatus{account: acct, checked: time.Now()}
 			if err != nil {
 				st.err = shortErr(err)
 			}
@@ -659,7 +664,6 @@ func (m *Model) settingsList(w int) []string {
 			out = append(out, selectRow(sel, "Tickets: "+label))
 		}
 	}
-	out = append(out, "", theme.Dim.Render("⏎ open/test · r rotate · d remove"))
 	return out
 }
 

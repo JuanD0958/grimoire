@@ -398,6 +398,9 @@ type fakeIntegrations struct {
 	cfg      integration.Config
 	imported bool
 	ghErr    error // returned by AddGitHub/CheckGitHub when set
+	jiraErr  error // returned by CheckJira when set
+	linErr   error // returned by CheckLinear when set
+	jiraN    int   // CheckJira calls
 	removed  []string
 	// ghHold blocks AddGitHub until it closes; with ghHonorCtx it also returns
 	// ctx.Err() when the context is cancelled first (like a real network call).
@@ -420,8 +423,21 @@ func (f *fakeIntegrations) AddJira(_ context.Context, id, site, email, token str
 func (f *fakeIntegrations) RotateJira(context.Context, string, string) (string, error) {
 	return "Ana", nil
 }
-func (f *fakeIntegrations) RemoveJira(context.Context, string) error          { return nil }
-func (f *fakeIntegrations) CheckJira(context.Context, string) (string, error) { return "Ana", nil }
+func (f *fakeIntegrations) RemoveJira(context.Context, string) error { return nil }
+func (f *fakeIntegrations) jiraChecks() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.jiraN
+}
+func (f *fakeIntegrations) CheckJira(context.Context, string) (string, error) {
+	f.mu.Lock()
+	f.jiraN++
+	f.mu.Unlock()
+	if f.jiraErr != nil {
+		return "", f.jiraErr
+	}
+	return "Ana", nil
+}
 func (f *fakeIntegrations) Legacy() (ports.LegacyJira, bool) {
 	return ports.LegacyJira{Site: "https://acme.atlassian.net", Email: "ana@acme.com", HasToken: true}, true
 }
@@ -441,9 +457,14 @@ func (f *fakeIntegrations) AddLinear(_ context.Context, id, _ string) (string, e
 func (f *fakeIntegrations) RotateLinear(context.Context, string, string) (string, error) {
 	return "Ana", nil
 }
-func (f *fakeIntegrations) RemoveLinear(context.Context, string) error          { return nil }
-func (f *fakeIntegrations) CheckLinear(context.Context, string) (string, error) { return "Ana", nil }
-func (f *fakeIntegrations) LegacyLinear() bool                                  { return true }
+func (f *fakeIntegrations) RemoveLinear(context.Context, string) error { return nil }
+func (f *fakeIntegrations) CheckLinear(context.Context, string) (string, error) {
+	if f.linErr != nil {
+		return "", f.linErr
+	}
+	return "Ana", nil
+}
+func (f *fakeIntegrations) LegacyLinear() bool { return true }
 func (f *fakeIntegrations) ImportLegacyLinear(ctx context.Context, id string) (string, error) {
 	return f.AddLinear(ctx, id, "")
 }

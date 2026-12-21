@@ -336,6 +336,8 @@ func (m *Model) workspace(w, h int) string {
 		lines = append(lines, m.workflowExplain(iw, rest)...)
 	case m.sidebarTab == tabPlugins && m.mode == modeNAV && m.opts.Plugins != nil:
 		lines = append(lines, m.pluginDetail(iw, rest)...)
+	case m.sidebarTab == tabSettings && m.mode == modeNAV:
+		lines = append(lines, m.settingsDetail(iw, rest)...)
 	case !hasSession && m.sidebarTab == 0 && m.opts.Tickets != nil:
 		lines = append(lines, m.ticketDetail(iw, rest)...)
 	case !hasSession:
