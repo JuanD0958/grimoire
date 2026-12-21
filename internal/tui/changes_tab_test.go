@@ -215,3 +215,164 @@ func TestChangesRenameRow(t *testing.T) {
 		t.Errorf("rename row:\n%s", out)
 	}
 }
+
+func press(m *Model, keys ...string) {
+	for _, k := range keys {
+		m.onChangesKey(k)
+	}
+}
+
+func selected(m *Model) string { return m.ws.chg.sel }
+
+// R2.S2: down and up move over the visible rows.
+func TestChangesMoveOverRows(t *testing.T) {
+	m := changesModel(cfile("a/x.go", "M", 1, 0), cfile("a/y.go", "M", 1, 0), cfile("b.go", "A", 1, 0))
+	// Rows: a/, a/x.go, a/y.go, b.go. The first file is selected on entry.
+	if selected(m) != "a/x.go" {
+		t.Fatalf("start: %q", selected(m))
+	}
+	press(m, "down")
+	if selected(m) != "a/y.go" {
+		t.Errorf("down: %q", selected(m))
+	}
+	press(m, "j", "j", "j") // stops at the last row
+	if selected(m) != "b.go" {
+		t.Errorf("past the end: %q", selected(m))
+	}
+	press(m, "k", "up", "up", "up", "up")
+	if selected(m) != "a" {
+		t.Errorf("up to the directory: %q", selected(m))
+	}
+}
+
+// R2.S3: left collapses and right expands a directory; enter toggles it.
+func TestChangesCollapseExpand(t *testing.T) {
+	m := changesModel(cfile("a/x.go", "M", 1, 0), cfile("a/y.go", "M", 1, 0), cfile("b.go", "A", 1, 0))
+	press(m, "k") // the directory row "a"
+	press(m, "left")
+	if got := plain(m.changesLines(100, 30)); strings.Contains(got, "x.go") || !strings.Contains(got, "▸ a/") {
+		t.Errorf("collapsed:\n%s", got)
+	}
+	press(m, "right")
+	if got := plain(m.changesLines(100, 30)); !strings.Contains(got, "x.go") || !strings.Contains(got, "▾ a/") {
+		t.Errorf("expanded:\n%s", got)
+	}
+	press(m, "enter")
+	if len(m.ws.chg.rows) != 2 {
+		t.Errorf("enter did not collapse: %d rows", len(m.ws.chg.rows))
+	}
+	press(m, "h", "l") // left on a collapsed directory and right again
+	if len(m.ws.chg.rows) != 4 {
+		t.Errorf("%d rows after h, l", len(m.ws.chg.rows))
+	}
+	// On a file, the fold keys change nothing.
+	press(m, "j", "left")
+	if selected(m) != "a/x.go" || len(m.ws.chg.rows) != 4 {
+		t.Errorf("fold on a file: %q, %d rows", selected(m), len(m.ws.chg.rows))
+	}
+}
+
+// R2.S5: g and G select the first and last row.
+func TestChangesFirstLast(t *testing.T) {
+	m := changesModel(cfile("a/x.go", "M", 1, 0), cfile("b.go", "A", 1, 0), cfile("c.go", "A", 1, 0))
+	press(m, "G")
+	if selected(m) != "c.go" {
+		t.Errorf("G: %q", selected(m))
+	}
+	press(m, "g")
+	if selected(m) != "a" {
+		t.Errorf("g: %q", selected(m))
+	}
+}
+
+// R2.S7: a directory row names the directory and its file count in the separator.
+func TestChangesDirectoryRowSeparator(t *testing.T) {
+	m := changesModel(cfile("a/x.go", "M", 3, 1), cfile("a/y.go", "M", 2, 0))
+	press(m, "k")
+	out := plain(m.changesLines(100, 30))
+	if !strings.Contains(out, "─ a · 2 files +5 −1") {
+		t.Errorf("separator:\n%s", out)
+	}
+	if _, ok := m.selectedChange(); ok {
+		t.Error("a file is selected on a directory row")
+	}
+}
+
+// R6.S1: v marks and unmarks.
+func TestChangesViewedToggle(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0), cfile("b.go", "M", 1, 0))
+	press(m, "v")
+	if !strings.Contains(plain(m.changesLines(100, 30)), "M a.go ✓") || m.viewedCount() != 1 {
+		t.Errorf("not marked:\n%s", plain(m.changesLines(100, 30)))
+	}
+	press(m, "v")
+	if m.viewedCount() != 0 {
+		t.Error("v again did not unmark")
+	}
+	press(m, "k", "v") // on a directory: nothing
+}
+
+// R6.S2: u goes to the next unviewed file in tree order, wraps, and opens directories.
+func TestChangesNextUnviewed(t *testing.T) {
+	m := changesModel(cfile("a/x.go", "M", 1, 0), cfile("b.go", "M", 1, 0), cfile("c.go", "M", 1, 0))
+	press(m, "v") // a/x.go viewed
+	press(m, "u")
+	if selected(m) != "b.go" {
+		t.Errorf("first u: %q", selected(m))
+	}
+	press(m, "v", "u") // b.go viewed, next is c.go
+	if selected(m) != "c.go" {
+		t.Errorf("second u: %q", selected(m))
+	}
+	press(m, "G", "g") // collapse nothing; now collapse a/ and go on
+	press(m, "left")
+	press(m, "j", "j", "j") // a, b.go, c.go ...
+	press(m, "v")           // c.go viewed
+	press(m, "u")           // only a/x.go is viewed, b.go is viewed, c.go viewed: all viewed
+	if m.notice != "all files viewed" {
+		t.Errorf("notice %q, selected %q", m.notice, selected(m))
+	}
+	// Wrap and reveal: unmark a/x.go, collapse its directory, and u from c.go finds it.
+	delete(m.viewedMarks(), "a/x.go")
+	m.ws.chg.collapsed["a"] = true
+	m.syncChanges()
+	press(m, "G")
+	press(m, "u")
+	if selected(m) != "a/x.go" || m.ws.chg.collapsed["a"] {
+		t.Errorf("wrap and reveal: selected %q, collapsed %v", selected(m), m.ws.chg.collapsed)
+	}
+}
+
+// R6.S3: with every file viewed, u keeps the selection and says so.
+func TestChangesAllViewed(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0), cfile("b.go", "M", 1, 0))
+	press(m, "v", "j", "v")
+	m.notice = ""
+	press(m, "u")
+	if selected(m) != "b.go" || m.notice != "all files viewed" {
+		t.Errorf("selected %q notice %q", selected(m), m.notice)
+	}
+}
+
+// R6.S6: marks are in memory; a new model starts with none.
+func TestChangesViewedNotPersisted(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0))
+	press(m, "v")
+	if fresh := changesModel(cfile("a.go", "M", 1, 0)); fresh.viewedCount() != 0 {
+		t.Error("a new model has marks")
+	}
+}
+
+// Marks belong to the task: switching tasks and back keeps them.
+func TestChangesViewedPerTask(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0))
+	press(m, "v")
+	m.ws = newWsState("T-2")
+	if got := m.viewedMarks(); len(got) != 0 {
+		t.Errorf("T-2 has T-1's marks: %v", got)
+	}
+	m.ws = newWsState("T-1")
+	if got := m.viewedMarks(); len(got) != 1 {
+		t.Errorf("T-1 lost its marks: %v", got)
+	}
+}

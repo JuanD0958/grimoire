@@ -69,7 +69,7 @@ func TestHelpReader(t *testing.T) {
 // LOCAL-12 R11.S7: the Changes tab has its own help section.
 func TestHelpChanges(t *testing.T) {
 	frame := openHelp(t, func(tm *teatest.TestModel) { tm.Type("D") })
-	for _, want := range []string{"Keys · Changes tab", "g/G", "refresh this tab"} {
+	for _, want := range []string{"Keys · Changes tab", "select a file or directory", "mark the file viewed", "refresh this tab"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("Changes help lacks %q:\n%s", want, frame)
 		}

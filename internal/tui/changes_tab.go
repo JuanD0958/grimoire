@@ -40,27 +40,139 @@ type changesState struct {
 // replaces the shared reader handler for this tab; keys.Changes lists what it
 // handles (the drift test checks both sides).
 func (m *Model) onChangesKey(k string) (tea.Model, tea.Cmd, bool) {
-	s := m.ws.scroll[tabChanges]
+	st := &m.ws.chg
 	switch k {
 	case "j", "down":
-		s++
+		return m, m.moveSelection(1), true
 	case "k", "up":
-		s--
-	case "pgdown", "space", "ctrl+d":
-		s += 10
-	case "pgup", "ctrl+u":
-		s -= 10
+		return m, m.moveSelection(-1), true
 	case "g", "home":
-		s = 0
+		return m, m.selectRow(0), true
 	case "G", "end":
-		s = 1 << 30
+		return m, m.selectRow(len(st.rows) - 1), true
+	case "left", "h":
+		m.setCollapsed(true)
+	case "right", "l":
+		m.setCollapsed(false)
+	case "enter":
+		if i := m.changeRowIndex(); i >= 0 && st.rows[i].Dir {
+			m.setCollapsed(!st.collapsed[st.rows[i].Path])
+		}
+	case "v":
+		m.toggleViewed()
+	case "u":
+		return m, m.selectNextUnviewed(), true
 	case "r":
 		return m, m.wsTabCmd(), true
 	default:
 		return m, nil, false
 	}
-	m.ws.scroll[tabChanges] = max(s, 0)
 	return m, nil, true
+}
+
+// moveSelection moves the selection by d rows, stopping at the ends.
+func (m *Model) moveSelection(d int) tea.Cmd {
+	i := m.changeRowIndex()
+	if i < 0 {
+		return nil
+	}
+	return m.selectRow(i + d)
+}
+
+// selectRow selects row i (clamped) and reacts to a new selection.
+func (m *Model) selectRow(i int) tea.Cmd {
+	st := &m.ws.chg
+	if len(st.rows) == 0 {
+		return nil
+	}
+	i = max(min(i, len(st.rows)-1), 0)
+	if st.rows[i].Path == st.sel {
+		return nil
+	}
+	st.sel = st.rows[i].Path
+	return m.onSelectionChanged()
+}
+
+// onSelectionChanged runs when the selected row changes.
+func (m *Model) onSelectionChanged() tea.Cmd { return nil }
+
+// setCollapsed collapses (or expands) the selected directory.
+func (m *Model) setCollapsed(collapse bool) {
+	st := &m.ws.chg
+	i := m.changeRowIndex()
+	if i < 0 || !st.rows[i].Dir {
+		return
+	}
+	if collapse {
+		st.collapsed[st.rows[i].Path] = true
+	} else {
+		delete(st.collapsed, st.rows[i].Path)
+	}
+	st.rows = tasks.BuildTree(m.ws.changes.Files, st.collapsed)
+}
+
+// toggleViewed marks the selected file viewed, or removes the mark.
+func (m *Model) toggleViewed() {
+	f, ok := m.selectedChange()
+	if !ok {
+		return
+	}
+	marks := m.viewedMarks()
+	if m.isViewed(f) {
+		delete(marks, f.Path)
+		return
+	}
+	marks[f.Path] = viewedMark{list: fileFP(f)}
+}
+
+// selectNextUnviewed moves to the next file not marked viewed, in tree order
+// and wrapping around, expanding the directories above it.
+func (m *Model) selectNextUnviewed() tea.Cmd {
+	files := m.ws.changes.Files
+	var order []int // file indexes in tree order, with every directory open
+	for _, r := range tasks.BuildTree(files, nil) {
+		if !r.Dir {
+			order = append(order, r.File)
+		}
+	}
+	cur := -1
+	if i := m.changeRowIndex(); i >= 0 && !m.ws.chg.rows[i].Dir {
+		cur = m.ws.chg.rows[i].File
+	}
+	start := 0 // a directory row starts the search at its first file
+	for n, fi := range order {
+		if fi == cur {
+			start = n + 1
+		}
+	}
+	for n := range order {
+		fi := order[(start+n)%len(order)]
+		if fi == cur || m.isViewed(files[fi]) {
+			continue
+		}
+		return m.revealAndSelect(files[fi].Path)
+	}
+	if cur < 0 || m.isViewed(files[cur]) {
+		m.notice = "all files viewed"
+	}
+	return nil
+}
+
+// revealAndSelect expands the directories above path and selects it.
+func (m *Model) revealAndSelect(p string) tea.Cmd {
+	st := &m.ws.chg
+	for dir := range st.collapsed {
+		if strings.HasPrefix(p, dir+"/") {
+			delete(st.collapsed, dir)
+		}
+	}
+	st.rows = tasks.BuildTree(m.ws.changes.Files, st.collapsed)
+	for i, r := range st.rows {
+		if r.Path == p {
+			return m.selectRow(i)
+		}
+	}
+	return nil
 }
 
 // ------------------------------------------------------------ explorer state
