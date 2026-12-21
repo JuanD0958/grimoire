@@ -109,6 +109,9 @@ func (m *Model) header(l layout.Layout) string {
 		}
 	}
 	right := envPart + theme.Dim.Render(" · "+m.opts.Version+" ") + m.healthDot()
+	if c := m.jumpCountLabel(); c != "" {
+		right = c + theme.Dim.Render(" · ") + right
+	}
 	return spread(" "+left, right+" ", m.w)
 }
 

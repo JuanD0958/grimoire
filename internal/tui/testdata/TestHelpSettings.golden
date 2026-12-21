@@ -15,6 +15,7 @@
 │  P C D A          Plan / Context / Changes / Activity tab                                                    │
 │  [ / ]            previous / next workspace tab                                                              │
 │  t                terminal focus (TERM mode) (overridden here)                                               │
+│  g                jump to the next session or task that needs you                                            │
 │  n                new manual task                                                                            │
 │  d                finish task (mark done, clean up) (overridden here)                                        │
 │  w                session switcher                                                                           │
@@ -46,4 +47,3 @@
 │  esc close                                                                                                   │
 │                                                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-

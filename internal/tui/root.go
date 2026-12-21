@@ -220,6 +220,7 @@ type Model struct {
 	lastBusy    string // label of the action endBusy closed last
 	quitBack    modal  // the form the quit confirm was opened over, if any
 	attention   map[string]bool
+	jumpLast    string // id of the last target the jump key opened (jump.go)
 	lastFrameAt time.Time
 
 	// tickets (M3)
@@ -344,7 +345,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.wft = wfTabState{}
 		m.plug = newPluginState()
-		m.waiting, m.waitingSeeded = nil, false
+		m.waiting, m.waitingSeeded, m.jumpLast = nil, false, ""
 		return m, tea.Batch(m.tasksCmd(), m.ticketsCmd(false), m.settingsCmd(), m.wfListCmd())
 
 	case toolsMsg:

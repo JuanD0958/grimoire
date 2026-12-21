@@ -39,7 +39,8 @@
 
 1. While ESM-123 is working, the user leaves Terminal mode (prefix key, then `Esc`) and starts ESM-130. A second worktree and session are created.
 2. The sidebar's Sessions list shows both, with activity indicators: ESM-123 `● working`, ESM-130 `○ idle`.
-3. When ESM-123 needs a permission, its indicator turns `◆ needs attention` and the status bar shows a notice.
+3. When ESM-123 needs a permission, its indicator turns `◆ needs attention`, the status bar shows a notice, and the header shows `◆ 1`. The count also covers tasks with open evidence requests.
+   In NAV mode, `g` jumps to the next session or task that needs the user: the terminal for a session, the Plan tab for a task with evidence requests. Repeated presses cycle through all of them.
 4. The user switches sessions using lowercase `w` in NAV mode or prefix + `n`/`p` in Terminal mode. The PTY in the background keeps running and its output keeps being emulated, so switching back shows the current screen.
 
 ## J4 — Quit and resume

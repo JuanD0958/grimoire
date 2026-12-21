@@ -48,6 +48,7 @@ var tables = [numContexts]Table{
 			{ID: "wstab", Keys: "P C D A", Help: "Plan / Context / Changes / Activity tab", Handles: []string{"P", "C", "D", "A"}},
 			{ID: "wscycle", Keys: "[ / ]", Help: "previous / next workspace tab", Handles: []string{"[", "]"}},
 			{ID: "term", Keys: "t", Help: "terminal focus (TERM mode)", Short: "t terminal", Handles: []string{"t"}},
+			{ID: "jump", Keys: "g", Help: "jump to the next session or task that needs you", Handles: []string{"g"}},
 			{ID: "new", Keys: "n", Help: "new manual task", Short: "n new task", Handles: []string{"n"}},
 			{ID: "finish", Keys: "d", Help: "finish task (mark done, clean up)", Short: "d finish", Handles: []string{"d"}},
 			{ID: "sessions", Keys: "w", Help: "session switcher", Short: "w sessions", Handles: []string{"w"}},
@@ -102,7 +103,7 @@ var tables = [numContexts]Table{
 		Hints: []Hint{
 			{ID: "scroll", Keys: "↑/↓ j/k", Help: "scroll", Short: "↑↓ scroll", Handles: []string{"j", "k", "up", "down"}, Shadows: []string{"j", "k", "up", "down"}},
 			{ID: "page", Keys: "pgup/pgdn space", Help: "scroll a page (ctrl+u / ctrl+d too)", Handles: []string{"pgup", "pgdown", "space", "ctrl+u", "ctrl+d"}},
-			{ID: "ends", Keys: "g/G", Help: "jump to the top / bottom (home / end too)", Short: "g/G ends", Handles: []string{"g", "G", "home", "end"}},
+			{ID: "ends", Keys: "g/G", Help: "jump to the top / bottom (home / end too)", Short: "g/G ends", Handles: []string{"g", "G", "home", "end"}, Shadows: []string{"g"}},
 			{ID: "refresh", Keys: "r", Help: "refresh this tab", Short: "r refresh", Handles: []string{"r"}},
 		},
 		Bar: []string{"scroll", "ends", "refresh", "focus"},
