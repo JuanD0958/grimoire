@@ -247,6 +247,7 @@ type Model struct {
 	wft            wfTabState
 	ws             wsState
 	changesViewed  map[string]map[string]viewedMark      // task key -> path -> mark; in memory only
+	hl             *hlCache                              // highlighted files of the Changes tab
 	waiting        map[string][]workflow.EvidenceRequest // open evidence requests by task
 	waitingSeeded  bool
 	plug           pluginState
@@ -294,6 +295,7 @@ func New(opts Options) *Model {
 	m.set = newSettingsState()
 	m.plan = newPlanState()
 	m.plug = newPluginState()
+	m.hl = newHLCache()
 	return m
 }
 

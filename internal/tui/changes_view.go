@@ -36,6 +36,7 @@ type changeViewMsg struct {
 	seq  int
 	path string
 	view ports.FileView
+	hl   hlLines // nil = plain text
 	err  error
 }
 
@@ -52,13 +53,17 @@ func (m *Model) onChangeLoadTick(msg changeLoadTickMsg) tea.Cmd {
 
 // loadFileCmd reads f's whole-file view off the UI loop.
 func (m *Model) loadFileCmd(f ports.ChangedFile, seq int) tea.Cmd {
-	svc, ctx, env, key := m.opts.Tasks, m.ctx, m.env, m.ws.key
+	svc, ctx, env, key, cache := m.opts.Tasks, m.ctx, m.env, m.ws.key, m.hl
 	if svc == nil || !m.hasEnv {
 		return nil
 	}
 	return func() tea.Msg {
 		v, err := svc.FileView(ctx, env, key, f)
-		return changeViewMsg{key: key, seq: seq, path: f.Path, view: v, err: err}
+		var hl hlLines
+		if err == nil {
+			hl = cache.highlight(f.Path, v.Lines)
+		}
+		return changeViewMsg{key: key, seq: seq, path: f.Path, view: v, hl: hl, err: err}
 	}
 }
 
@@ -77,7 +82,7 @@ func (m *Model) onChangeViewMsg(msg changeViewMsg) {
 	}
 	v := msg.view
 	newFile := st.viewPath != msg.path || st.view == nil
-	st.view, st.viewPath, st.viewErr = &v, msg.path, ""
+	st.view, st.viewPath, st.viewErr, st.hl = &v, msg.path, "", msg.hl
 	st.runs = tasks.ChangeRuns(v.Lines)
 	maxNo := 0
 	for _, l := range v.Lines {
@@ -167,7 +172,11 @@ func (m *Model) fileLines(w, h int) []string {
 	st.fileTop = max(min(st.fileTop, len(v.Lines)-h), 0)
 	out := make([]string, 0, h)
 	for i := st.fileTop; i < min(st.fileTop+h, len(v.Lines)); i++ {
-		out = append(out, fileRow(v.Lines[i], st.numW, w))
+		var segs []seg
+		if i < len(st.hl) {
+			segs = st.hl[i]
+		}
+		out = append(out, fileRow(v.Lines[i], segs, st.numW, w))
 	}
 	return fitRows(out, h)
 }
@@ -175,7 +184,7 @@ func (m *Model) fileLines(w, h int) []string {
 // fileRow renders one line: its number, a +/− gutter symbol, and the text, with
 // a background on added and removed lines. The gutter symbol alone tells them
 // apart when the terminal has no colors.
-func fileRow(l ports.FileLine, numW, w int) string {
+func fileRow(l ports.FileLine, segs []seg, numW, w int) string {
 	no, symbol := l.New, " "
 	var bg color.Color
 	symFG := theme.Muted
@@ -185,19 +194,36 @@ func fileRow(l ports.FileLine, numW, w int) string {
 	case ports.MarkRemoved:
 		no, symbol, bg, symFG = l.Old, "−", theme.RemovedBG, theme.Err
 	}
-	style := func(fg color.Color) lipgloss.Style {
-		s := lipgloss.NewStyle().Foreground(fg)
+	style := func(fg color.Color, bold bool) lipgloss.Style {
+		s := lipgloss.NewStyle().Foreground(fg).Bold(bold)
 		if bg != nil {
 			s = s.Background(bg)
 		}
 		return s
 	}
-	gutter := style(theme.Muted).Render(fmt.Sprintf("%*d ", numW, no)) + style(symFG).Render(symbol) + style(theme.FG).Render(" ")
-	avail := max(w-numW-3, 1)
-	text := ansi.Truncate(sanitize(l.Text), avail, "…")
-	row := gutter + style(theme.FG).Render(text)
+	gutter := style(theme.Muted, false).Render(fmt.Sprintf("%*d ", numW, no)) + style(symFG, false).Render(symbol) + style(theme.FG, false).Render(" ")
+	if len(segs) == 0 {
+		segs = []seg{{text: sanitize(l.Text)}}
+	}
+	row := gutter
+	left := max(w-numW-3, 1)
+	for _, sg := range segs {
+		if left <= 0 {
+			break
+		}
+		text := sg.text
+		if ansi.StringWidth(text) > left {
+			text = ansi.Truncate(text, left, "…")
+		}
+		fg := sg.fg
+		if fg == nil {
+			fg = theme.FG
+		}
+		row += style(fg, sg.bold).Render(text)
+		left -= ansi.StringWidth(text)
+	}
 	if bg != nil {
-		row += style(theme.FG).Render(strings.Repeat(" ", max(w-ansi.StringWidth(row), 0)))
+		row += style(theme.FG, false).Render(strings.Repeat(" ", max(w-ansi.StringWidth(row), 0)))
 	}
 	return row
 }

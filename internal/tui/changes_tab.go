@@ -39,6 +39,7 @@ type changesState struct {
 	// The file view of the selected file.
 	seq      int             // bumped on every selection or reload; answers for an older one are dropped
 	view     *ports.FileView // nil until the first load of this task
+	hl       hlLines         // colors for view's lines (nil = plain text)
 	viewPath string          // the file view belongs to
 	viewErr  string          // why the selected file could not be loaded
 	runs     []int           // first line of each change in view
