@@ -108,7 +108,43 @@ type planState struct {
 	// belongs to), shown above install.md and quoted when approving.
 	review    workflows.DraftReview
 	reviewKey string
+	// confirm is a pending confirm (a question and the answer keys) for a, s or
+	// A; the next key answers it.
+	confirm *planConfirm
 }
+
+type planConfirmKind int
+
+const (
+	confirmApprove planConfirmKind = iota + 1
+	confirmSkip
+	confirmAdopt
+)
+
+// planConfirm is what the next key in the Plan tab confirms (y) or cancels.
+type planConfirm struct {
+	kind  planConfirmKind
+	key   string // task
+	stage workflow.Stage
+	open  int // open evidence requests when asked (approve)
+	// opts are the approve options fixed when asked, so a draft that changes
+	// before y is refused by the service instead of installed unseen.
+	opts workflows.ApproveOptions
+}
+
+// text is the question; the answer keys are on a second line so a narrow
+// pane never cuts them off.
+func (c planConfirm) text() string {
+	switch c.kind {
+	case confirmApprove:
+		return fmt.Sprintf("Approve %s with %d evidence request(s) still open? They are skipped and it can't be undone.", c.stage.Name, c.open)
+	case confirmSkip:
+		return fmt.Sprintf("Skip %s? It can't be undone.", c.stage.Name)
+	}
+	return "Adopt the updated workflow? It regenerates the skills and can't be undone."
+}
+
+const confirmKeys = "y confirm · any other key cancels"
 
 func newPlanState() planState {
 	p := planState{artifact: map[string]string{}}
@@ -406,9 +442,15 @@ func (m *Model) onPlanKey(k string) (tea.Model, tea.Cmd, bool) {
 	if !ok || m.opts.Workflows == nil {
 		return m, nil, false
 	}
-	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
 	st, hasStage := m.planStage()
 	n := len(m.plan.view.Workflow.Stages)
+	if c := m.plan.confirm; c != nil {
+		m.plan.confirm = nil // the next key answers it, whatever it is
+		if k == "y" && c.key == key {
+			return m, m.runConfirm(*c), true
+		}
+		return m, nil, true
+	}
 	switch k {
 	case "j", "down":
 		if n > 0 {
@@ -432,22 +474,19 @@ func (m *Model) onPlanKey(k string) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 	case "a":
 		if hasStage {
-			opts := workflows.ApproveOptions{}
-			if m.isCreatorInstall(st) {
-				if m.plan.reviewKey != key || m.plan.review.Hash == "" {
-					m.setNotice("The draft can't be installed yet: "+m.reviewBlockers(), true)
-					return m, m.reviewCmd(key), true
-				}
-				opts.DraftHash = m.plan.review.Hash
+			if !m.canApprove(st) {
+				m.setNotice(st.Name+" isn't awaiting approval · "+string(m.plan.view.State.State(st.ID).State), true)
+				return m, nil, true
 			}
-			return m, m.wfAction("Approving…", func() (string, string, error) {
-				res, err := wf.ApproveStage(ctx, env, key, st.ID, opts)
-				notice := st.Name + " approved"
-				if res.Notice != "" {
-					notice += " · " + res.Notice
-				}
-				return notice, "", err
-			}), true
+			opts, cmd, ok := m.approveGate(key, st)
+			if !ok {
+				return m, cmd, true
+			}
+			if open := len(m.openEvidence()); open > 0 {
+				m.plan.confirm = &planConfirm{kind: confirmApprove, key: key, stage: st, open: open, opts: opts}
+				return m, nil, true
+			}
+			return m, m.approveCmd(key, st, opts), true
 		}
 	case "r":
 		if hasStage {
@@ -457,18 +496,94 @@ func (m *Model) onPlanKey(k string) (tea.Model, tea.Cmd, bool) {
 		}
 	case "s":
 		if hasStage {
-			return m, m.wfAction("Skipping…", func() (string, string, error) {
-				return st.Name + " skipped", "", wf.Skip(ctx, env, key, st.ID)
-			}), true
+			if !st.Optional {
+				m.setNotice(st.Name+" can't be skipped", true)
+				return m, nil, true
+			}
+			m.plan.confirm = &planConfirm{kind: confirmSkip, key: key, stage: st}
+			return m, nil, true
 		}
 	case "A":
 		if m.plan.view.Changed {
-			return m, m.wfAction("Adopting workflow…", func() (string, string, error) {
-				return "Adopted the updated workflow · resume the session to load new skills", "", wf.Adopt(ctx, env, key)
-			}), true
+			m.plan.confirm = &planConfirm{kind: confirmAdopt, key: key}
+			return m, nil, true
 		}
 	}
 	return m, nil, false
+}
+
+// canApprove says a is valid for st: it awaits approval or is approved and stale.
+func (m *Model) canApprove(st workflow.Stage) bool {
+	if st.Approval != workflow.ApprovalAfter {
+		return false
+	}
+	s := m.plan.view.State.State(st.ID)
+	return s.State == workflow.AwaitingApproval || (s.State == workflow.Approved && s.Stale)
+}
+
+func (m *Model) openEvidence() []workflow.EvidenceRequest {
+	return workflow.OpenEvidence(m.plan.view.Evidence)
+}
+
+// approveGate checks what approving st needs before anything is asked or run:
+// the creator's install stage needs a reviewed draft, whose hash it quotes.
+func (m *Model) approveGate(key string, st workflow.Stage) (workflows.ApproveOptions, tea.Cmd, bool) {
+	opts := workflows.ApproveOptions{}
+	if m.isCreatorInstall(st) {
+		if m.plan.reviewKey != key || m.plan.review.Hash == "" {
+			m.setNotice("The draft can't be installed yet: "+m.reviewBlockers(), true)
+			return opts, m.reviewCmd(key), false
+		}
+		opts.DraftHash = m.plan.review.Hash
+	}
+	return opts, nil, true
+}
+
+func (m *Model) approveCmd(key string, st workflow.Stage, opts workflows.ApproveOptions) tea.Cmd {
+	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
+	return m.wfAction("Approving…", func() (string, string, error) {
+		res, err := wf.ApproveStage(ctx, env, key, st.ID, opts)
+		notice := st.Name + " approved"
+		if res.Notice != "" {
+			notice += " · " + res.Notice
+		}
+		return notice, "", err
+	})
+}
+
+// runConfirm runs a confirmed action after checking it is still valid.
+func (m *Model) runConfirm(c planConfirm) tea.Cmd {
+	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
+	key := c.key
+	switch c.kind {
+	case confirmApprove:
+		st, ok := m.stageByID(c.stage.ID)
+		if !ok || !m.canApprove(st) {
+			m.setNotice(c.stage.Name+" isn't awaiting approval any more", true)
+			return nil
+		}
+		return m.approveCmd(key, st, c.opts)
+	case confirmSkip:
+		st, ok := m.stageByID(c.stage.ID)
+		if !ok || !st.Optional {
+			m.setNotice(c.stage.Name+" can't be skipped", true)
+			return nil
+		}
+		return m.wfAction("Skipping…", func() (string, string, error) {
+			return st.Name + " skipped", "", wf.Skip(ctx, env, key, st.ID)
+		})
+	}
+	if !m.plan.view.Changed {
+		m.setNotice("The workflow hasn't changed", true)
+		return nil
+	}
+	return m.wfAction("Adopting workflow…", func() (string, string, error) {
+		return "Adopted the updated workflow · resume the session to load new skills", "", wf.Adopt(ctx, env, key)
+	})
+}
+
+func (m *Model) stageByID(id string) (workflow.Stage, bool) {
+	return m.plan.view.Workflow.Stage(id)
 }
 
 func (m *Model) onRejectKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -555,15 +670,19 @@ func (m *Model) planLines(w, h int) []string {
 		st := v.State.State(s.ID)
 		label := fmt.Sprintf("%s %-15s %s", stateGlyph(st), s.Name, theme.Dim.Render("/grimoire:"+s.Skill))
 		state := theme.Dim.Render(string(st.State))
-		if st.Stale {
+		switch {
+		case st.Stale:
 			state = theme.Warning.Render("approved · stale")
-		} else if st.State == workflow.AwaitingApproval {
+		case st.State == workflow.AwaitingApproval:
 			state = theme.Warning.Render("awaiting approval")
+		case st.State == workflow.Approved && st.Approval != nil:
+			state = theme.Dim.Render("approved · " + st.Approval.At.Local().Format("15:04"))
 		}
 		lines = append(lines, selectRow(i == m.plan.idx, spread(label, state, w-1)))
 	}
 	lines = append(lines, theme.Dim.Render(strings.Repeat("─", w)))
-	rest := h - len(lines) - 1
+	footer := m.planFooter(w)
+	rest := h - len(lines) - len(footer)
 	art := strings.Split(m.plan.artifact[m.stageKey()], "\n")
 	if st, ok := m.planStage(); ok && m.isCreatorInstall(st) {
 		art = append(m.reviewLines(w), art...)
@@ -572,13 +691,35 @@ func (m *Model) planLines(w, h int) []string {
 		art = art[m.plan.scroll:]
 	}
 	lines = append(lines, fitRows(art, max(rest, 0))...)
-	hints := "j/k stage · a approve · r reject · s skip · f run next · pgdn scroll"
-	if open := workflow.OpenEvidence(v.Evidence); len(open) > 0 {
-		if st, ok := m.planStage(); ok && v.State.State(st.ID).State == workflow.AwaitingApproval {
-			hints = fmt.Sprintf("%d evidence request(s) still open · approving now skips them · a approve · r reject · f run next", len(open))
+	return append(lines, footer...)
+}
+
+// planFooter is the pending confirm, or the hints for what the selected
+// stage allows.
+func (m *Model) planFooter(w int) []string {
+	key, _ := m.planTask()
+	if c := m.plan.confirm; c != nil && c.key == key {
+		var out []string
+		for _, l := range wrap(c.text(), w) {
+			out = append(out, theme.Warning.Render(l))
+		}
+		return append(out, theme.KeyHint.Render(confirmKeys))
+	}
+	st, ok := m.planStage()
+	parts := []string{"j/k stage"}
+	if ok && m.canApprove(st) {
+		if open := m.openEvidence(); len(open) > 0 {
+			parts = []string{fmt.Sprintf("%d evidence request(s) still open · approving asks to confirm", len(open)), "a approve"}
+		} else {
+			parts = append(parts, "a approve")
 		}
 	}
-	return append(lines, theme.Info.Render(hints))
+	parts = append(parts, "r reject")
+	if ok && st.Optional {
+		parts = append(parts, "s skip")
+	}
+	parts = append(parts, "f run next", "pgdn scroll")
+	return []string{theme.Info.Render(strings.Join(parts, " · "))}
 }
 
 func (m *Model) stageKey() string {

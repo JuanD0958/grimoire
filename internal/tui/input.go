@@ -40,6 +40,9 @@ func (m *Model) onPlan(msg planMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.plan.confirm != nil && (m.mode != modeNAV || m.modal != modalNone) {
+		m.plan.confirm = nil // a Plan-tab confirm doesn't outlive TERM mode or a modal
+	}
 	if m.busy != "" && m.modal == modalNone && m.mode == modeNAV {
 		return m.onBusyKey(msg.String()) // a blocking action is in progress
 	}
@@ -159,6 +162,9 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.onFilterKey(msg)
 	}
 	k := msg.String()
+	if m.plan.confirm != nil && (m.workspaceTab != tabPlan || m.focus != focusWorkspace) {
+		m.plan.confirm = nil // a pending Plan-tab confirm doesn't outlive the tab
+	}
 	if m.workspaceTab == tabPlan && m.focus == focusWorkspace {
 		if mm, cmd, handled := m.onPlanKey(k); handled {
 			return mm, cmd
