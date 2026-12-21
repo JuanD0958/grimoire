@@ -105,6 +105,7 @@ The TUI hosts a live interactive program, so keys have to be routed without ambi
 | `d` | Finish the selected/attached task (J5): mark done, optionally remove the clean worktree, then optionally delete the branch, each with its own confirmation |
 | `?` | Help overlay with all bindings (scrolls with `j/k` when the terminal is short; shows the log file path) |
 | `Esc` | Close modal or panel, go back |
+| `/` then `Enter`, then `Esc` (Tickets tab) | `/` opens the filter and `Enter` applies it (the list shows `/ <text>  esc clears`). `Esc` in NAV mode clears an applied filter and returns to the full list. A filter with no matches shows `No tickets match '<text>' · esc clears`; with no filter and no tickets it shows `No assigned tickets.` |
 | `q` | Quit (confirm if sessions are live) |
 | `q` / `Esc` while an action runs | While a blocking action runs (checking a ticket, resuming, testing an integration, …) `q` opens the quit confirm and `Esc` cancels the action if it is safe to cancel: checks, loads, resume and connection tests are; starting or creating a task, approvals, imports, removals and updates are not (`Esc` says so, `q` still quits). After 2 s the status bar shows elapsed time and the key, e.g. `Resuming ESM-123… 4s · esc cancel`. In a Settings form `Enter` is ignored while the action runs, `Esc` cancels it and `ctrl+c` opens the quit confirm (`q` types into the field) |
 

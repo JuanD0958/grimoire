@@ -419,14 +419,19 @@ func (m *Model) onBranchEditKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m.updateInputs(msg)
 }
 
+// clearFilter leaves filter mode, drops any applied filter and resets the cursor.
+func (m *Model) clearFilter() {
+	m.filtering = false
+	m.filterApplied = ""
+	m.filter.SetValue("")
+	m.filter.Blur()
+	m.taskIdx = 0
+}
+
 func (m *Model) onFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
-		m.filtering = false
-		m.filterApplied = ""
-		m.filter.SetValue("")
-		m.filter.Blur()
-		m.taskIdx = 0
+		m.clearFilter()
 		return m, nil
 	case "enter":
 		m.filtering = false
@@ -512,7 +517,13 @@ func (m *Model) ticketList(w int) []string {
 	out := m.ticketTabHeader(w)
 	rows := m.ticketRows()
 	if len(rows) == 1 && !m.tickLoading && m.tick.Err == nil && m.tickLoaded {
-		out = append(out, theme.Dim.Render("No assigned tickets."))
+		if m.filterApplied != "" {
+			// Quote only as much of the filter as fits the pane.
+			q := truncRight(m.filterApplied, max(w-len("No tickets match '' · esc clears"), 4))
+			out = append(out, theme.Dim.Render("No tickets match '"+q+"' · esc clears"))
+		} else {
+			out = append(out, theme.Dim.Render("No assigned tickets."))
+		}
 	}
 	for i, r := range rows {
 		sel := i == m.taskIdx
