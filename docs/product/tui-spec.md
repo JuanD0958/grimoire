@@ -27,7 +27,7 @@ This spec merges the navigation from the original spec with the command-center l
 - **Header** (1–2 rows): logo glyph `✦` (or `✧`/`⌖`, decided in M1), name, subtitle (hidden when narrow), environment, branch of the focused session (otherwise the main repo branch), version, and a health dot (runtime and integration status).
 - **Sidebar** (~40%, minimum 32 cols): tabs, the active tab's list, and a **Sessions** mini-list that is always visible.
 - **Workspace** (~60%): context header and tabs `Terminal | Plan | Context | Changes | Activity`.
-- **Status bar** (1 row): current mode (`NAV` / `TERM`), context-sensitive shortcuts, and transient notices.
+- **Status bar** (1 row): current mode (`NAV` / `TERM`), context-sensitive shortcuts, and transient notices. In NAV mode the shortcuts come from the key table of the active context (see [Context-sensitive keys](#context-sensitive-keys)) and always end with `? help · q quit`.
 
 ### Sidebar tabs
 
@@ -141,3 +141,20 @@ Rules:
 
 - The PTY is resized (`TIOCSWINSZ`) whenever the terminal pane's inner size changes, including zoom and drawer toggles.
 - There is never horizontal overflow: text truncates with `…`.
+
+## Context-sensitive keys
+
+The key tables live in `internal/tui/keys/contexts.go`, one per context. The status bar shows three to five bindings of the active context; `?` opens the help overlay with the context's full table first, then the global keys (a global key that the context overrides is marked "overridden here"), then TERM and scrolling. A test (`keys_drift_test.go`) fails when a handler handles a key that no table lists, or a table lists a key its handler doesn't handle.
+
+| Context | Where | Bar |
+|---|---|---|
+| Tickets | Tickets sidebar tab | `↑↓ move · ⏎ open · / filter · n new task · R refresh` |
+| Sessions | Sessions sidebar tab | `↑↓ move · ⏎ open · t terminal · x end · w sessions` |
+| Plan | Plan tab, workspace focus | `↑↓ stage · a approve · r reject · f next stage` |
+| Context / Changes / Activity | those tabs, workspace focus | `↑↓ scroll · g/G ends · r refresh · tab focus` |
+| Workflows | Workflows sidebar tab | `↑↓ move · ⏎ preview · tab focus` |
+| Workflows preview | Workflows tab, workspace focus | `↑↓ stage · pgup/pgdn scroll · tab focus` |
+| Plugins | Plugins sidebar tab | `↑↓ move · a analyze · i install` |
+| Settings | Settings sidebar tab | `↑↓ move · t test · r rotate · d remove` |
+
+Keys that the view already hides when they would not work (`s` skip on a stage that isn't optional, `n`/`e`/`o`/`U` on Workflows) stay off the bar; the view's own hint line shows them when they work, and the help always lists them. Hints depend on the tab and focus only, so the help marks a global key "(overridden here)" when the context normally takes it, even in the rare case where the context's handler lets it through (for example `n` on Workflows without the workflow creator).
