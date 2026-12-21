@@ -372,12 +372,7 @@ func treeHeight(rows, body int) int {
 
 func (m *Model) changesHeader(w int) string {
 	c := m.ws.changes
-	sep := theme.Dim.Render(" · ")
-	left := theme.Info.Render(c.Task.Worktree.Branch) + sep
-	if c.Base != "" {
-		left += theme.Dim.Render("vs "+c.Base) + sep // R1.S2: the header names the base the changes are against
-	}
-	left += branchState(c.Branch, c.Task.Worktree.Base, c.Base)
+	left := theme.Info.Render(c.Task.Worktree.Branch) + theme.Dim.Render(" · ") + branchState(c.Branch, c.Task.Worktree.Base, c.Base)
 	if len(c.Files) == 0 {
 		return ansi.Truncate(left, w, "…")
 	}
@@ -387,13 +382,18 @@ func (m *Model) changesHeader(w int) string {
 	return spread(left, right, w)
 }
 
-// prSummary is the pull request status on one line.
+// prSummary is the pull request status on one line, with the base the changes
+// are against at its right end (the pull request text gives way first).
 func (m *Model) prSummary(w int) string {
+	var right string
+	if base := m.ws.changes.Base; base != "" {
+		right = theme.Dim.Render("vs " + base)
+	}
 	lines := m.prLines(w)
 	if len(lines) == 0 {
-		return ""
+		return right
 	}
-	return ansi.Truncate(lines[0], w, "…")
+	return spread(lines[0], right, w)
 }
 
 // countsText renders "+12 −3" (or "bin"); plain drops the colors.
