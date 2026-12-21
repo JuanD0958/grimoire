@@ -484,6 +484,9 @@ type fakeWorkflows struct {
 	approveNotice string
 	list          []workflows.Summary // overrides the default List result
 	selectErr     error               // Select fails with it
+	skipped       []string            // stage ids passed to Skip
+	adopted       int                 // Adopt calls
+	changed       bool                // ForTask reports the workflow changed
 }
 
 func newFakeWorkflows() *fakeWorkflows {
@@ -536,7 +539,7 @@ func (f *fakeWorkflows) ForTask(_ context.Context, _ environment.Environment, ke
 		c := *s
 		cp.Stages[id] = &c
 	}
-	return workflows.TaskView{Workflow: f.eff, State: cp, Evidence: f.evidence[key]}, nil
+	return workflows.TaskView{Workflow: f.eff, State: cp, Evidence: f.evidence[key], Changed: f.changed}, nil
 }
 func (f *fakeWorkflows) Waiting(_ context.Context, _ environment.Environment, keys []string) map[string][]workflow.EvidenceRequest {
 	f.mu.Lock()
@@ -549,7 +552,12 @@ func (f *fakeWorkflows) Waiting(_ context.Context, _ environment.Environment, ke
 	}
 	return out
 }
-func (f *fakeWorkflows) Adopt(context.Context, environment.Environment, string) error { return nil }
+func (f *fakeWorkflows) Adopt(context.Context, environment.Environment, string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.adopted++
+	return nil
+}
 func (f *fakeWorkflows) OnPrompt(context.Context, environment.Environment, string, string) (bool, error) {
 	return false, nil
 }
@@ -580,7 +588,10 @@ func (f *fakeWorkflows) ApproveStage(_ context.Context, _ environment.Environmen
 func (f *fakeWorkflows) Reject(context.Context, environment.Environment, string, string, string) error {
 	return nil
 }
-func (f *fakeWorkflows) Skip(context.Context, environment.Environment, string, string) error {
+func (f *fakeWorkflows) Skip(_ context.Context, _ environment.Environment, _, stage string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.skipped = append(f.skipped, stage)
 	return nil
 }
 func (f *fakeWorkflows) Next(_ context.Context, _ environment.Environment, key string) (workflow.Stage, bool, string, error) {

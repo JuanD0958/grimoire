@@ -29,7 +29,7 @@ func TestWaitingForYou(t *testing.T) {
 	wf.mu.Unlock()
 	tm.Type("P") // reload the Plan tab
 	tm.Type("j") // select Planning (awaiting approval)
-	waitAll(t, tm, "approving now skips them")
+	waitAll(t, tm, "approving asks to confirm")
 	frame := finalFrame(t, tm)
 	assertFrame(t, frame, 140, 44)
 }
