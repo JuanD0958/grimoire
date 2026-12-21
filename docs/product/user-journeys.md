@@ -31,7 +31,7 @@
 7. Claude Code starts in an embedded PTY in the main workspace. Its cwd is the worktree, and focus goes to the terminal (**Terminal mode**).
 8. The user types `/grimoire:research`. Claude follows the stage instructions and writes `research.md` into the task folder. The **Activity** tab streams hook events, and the **Plan** tab shows the stage list with live state.
 9. `/grimoire:plan` writes `plan.md`. The stage moves to `awaiting-approval`.
-10. The user presses the prefix key, then `p` to open the Plan tab. They read the plan and press `a` to approve. Grimoire records the approval in `task.yaml`.
+10. The user presses the prefix key, then uppercase `P` to open the Plan tab. They read the plan and press `a` to approve. Grimoire records the approval in `task.yaml`.
 11. `/grimoire:implement-plan` runs. If the user calls it before approving, Grimoire blocks the prompt and explains why ([claude-adapter.md § Approval gating](../architecture/claude-adapter.md#approval-gating)).
 12. `/grimoire:review` writes `review.md`. The **Changes** tab shows the worktree diff against the base branch.
 
@@ -40,7 +40,7 @@
 1. While ESM-123 is working, the user leaves Terminal mode (prefix key, then `Esc`) and starts ESM-130. A second worktree and session are created.
 2. The sidebar's Sessions list shows both, with activity indicators: ESM-123 `● working`, ESM-130 `○ idle`.
 3. When ESM-123 needs a permission, its indicator turns `◆ needs attention` and the status bar shows a notice.
-4. The user switches sessions (`W`, or prefix + `n`/`p`). The PTY in the background keeps running and its output keeps being emulated, so switching back shows the current screen.
+4. The user switches sessions using lowercase `w` in NAV mode or prefix + `n`/`p` in Terminal mode. The PTY in the background keeps running and its output keeps being emulated, so switching back shows the current screen.
 
 ## J4 — Quit and resume
 
