@@ -12,7 +12,8 @@ const (
 	Tickets
 	Sessions
 	Plan
-	Reader // Context, Changes and Activity tabs with workspace focus
+	Reader  // Context and Activity tabs with workspace focus
+	Changes // Changes tab with workspace focus
 	Workflows
 	WorkflowPreview // Workflows tab with workspace focus
 	Plugins
@@ -99,7 +100,17 @@ var tables = [numContexts]Table{
 		Bar: []string{"stage", "approve", "reject", "next"},
 	},
 	Reader: {
-		Name: "Context / Changes / Activity",
+		Name: "Context / Activity",
+		Hints: []Hint{
+			{ID: "scroll", Keys: "↑/↓ j/k", Help: "scroll", Short: "↑↓ scroll", Handles: []string{"j", "k", "up", "down"}, Shadows: []string{"j", "k", "up", "down"}},
+			{ID: "page", Keys: "pgup/pgdn space", Help: "scroll a page (ctrl+u / ctrl+d too)", Handles: []string{"pgup", "pgdown", "space", "ctrl+u", "ctrl+d"}},
+			{ID: "ends", Keys: "g/G", Help: "jump to the top / bottom (home / end too)", Short: "g/G ends", Handles: []string{"g", "G", "home", "end"}, Shadows: []string{"g"}},
+			{ID: "refresh", Keys: "r", Help: "refresh this tab", Short: "r refresh", Handles: []string{"r"}},
+		},
+		Bar: []string{"scroll", "ends", "refresh", "focus"},
+	},
+	Changes: {
+		Name: "Changes tab",
 		Hints: []Hint{
 			{ID: "scroll", Keys: "↑/↓ j/k", Help: "scroll", Short: "↑↓ scroll", Handles: []string{"j", "k", "up", "down"}, Shadows: []string{"j", "k", "up", "down"}},
 			{ID: "page", Keys: "pgup/pgdn space", Help: "scroll a page (ctrl+u / ctrl+d too)", Handles: []string{"pgup", "pgdown", "space", "ctrl+u", "ctrl+d"}},

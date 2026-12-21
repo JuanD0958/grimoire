@@ -59,9 +59,19 @@ func TestHelpPlan(t *testing.T) {
 // R4.S5: the scroll tabs list g/G and r.
 func TestHelpReader(t *testing.T) {
 	frame := openHelp(t, func(tm *teatest.TestModel) { tm.Type("C") })
-	for _, want := range []string{"Keys · Context / Changes / Activity", "g/G", "refresh this tab"} {
+	for _, want := range []string{"Keys · Context / Activity", "g/G", "refresh this tab"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("Reader help lacks %q:\n%s", want, frame)
+		}
+	}
+}
+
+// LOCAL-12 R11.S7: the Changes tab has its own help section.
+func TestHelpChanges(t *testing.T) {
+	frame := openHelp(t, func(tm *teatest.TestModel) { tm.Type("D") })
+	for _, want := range []string{"Keys · Changes tab", "g/G", "refresh this tab"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("Changes help lacks %q:\n%s", want, frame)
 		}
 	}
 }
