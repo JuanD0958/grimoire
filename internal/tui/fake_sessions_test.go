@@ -47,6 +47,12 @@ type fakeSessions struct {
 	preflightCtx  context.Context // context the blocked Preflight saw
 	startHold     chan struct{}
 	shutdownHold  chan struct{} // blocks Shutdown until closed
+	// New-task failure hooks (new_task_modal_busy_test.go): createErr fails
+	// CreateManual before anything is created; startNewErr fails StartNew
+	// after the task exists.
+	createErr   error
+	startNewErr error
+	lists       int // calls to fakeTasks.List
 }
 
 func newFakeSessions() *fakeSessions {
@@ -191,6 +197,12 @@ func (f *fakeSessions) typed() string {
 }
 
 func (f *fakeSessions) StartNew(ctx context.Context, env environment.Environment, t task.Task) (string, error) {
+	f.mu.Lock()
+	err := f.startNewErr
+	f.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
 	return f.Open(ctx, env, t)
 }
 
@@ -200,6 +212,7 @@ type fakeTasks struct{ s *fakeSessions }
 func (f fakeTasks) List(context.Context, environment.Environment) ([]task.Task, error) {
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
+	f.s.lists++
 	return append([]task.Task(nil), f.s.tasks...), nil
 }
 func (f fakeTasks) Preflight(ctx context.Context, _ environment.Environment, req tasks.PreflightRequest) tasks.Preflight {
@@ -258,6 +271,15 @@ func (f fakeTasks) StartFromTicket(_ context.Context, _ environment.Environment,
 	return tk, nil
 }
 func (f fakeTasks) CreateManual(ctx context.Context, env environment.Environment, title, desc string) (task.Task, error) {
+	if h := f.s.startHold; h != nil {
+		<-h
+	}
+	f.s.mu.Lock()
+	err := f.s.createErr
+	f.s.mu.Unlock()
+	if err != nil {
+		return task.Task{}, err
+	}
 	return f.StartFromTicket(ctx, env, ticket.Ticket{Key: "LOCAL-9", Title: title}, tasks.StartOptions{})
 }
 func (f fakeTasks) get(key string) task.Task {

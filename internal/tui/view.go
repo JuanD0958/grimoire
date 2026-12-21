@@ -513,7 +513,7 @@ func (m *Model) modalView() string {
 		if m.newFocus == 2 {
 			hint = "tab next field · ←→ workflow · ⏎ create · esc cancel"
 		}
-		b.WriteString("\n" + theme.Dim.Render(hint))
+		b.WriteString("\n" + m.formHint(hint))
 		return theme.Modal().Width(min(64, m.w-4)).Render(b.String())
 	case modalSessions:
 		var b strings.Builder

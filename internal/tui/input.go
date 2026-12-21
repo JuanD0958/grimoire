@@ -458,7 +458,7 @@ func (m *Model) onNewTaskKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.newErr = "A title is required"
 			return m, nil
 		}
-		m.modal = modalNone
+		m.newErr = "" // the modal stays open while the task is created
 		return m, m.createManualCmd(title, strings.TrimSpace(m.newDesc.Value()), m.newWfID())
 	}
 	return m.updateInputs(msg)
@@ -639,4 +639,10 @@ func (m *Model) cycleSession(d int) tea.Cmd {
 func toPortsKey(msg tea.KeyPressMsg) ports.Key {
 	k := tea.Key(msg)
 	return ports.Key{Code: k.Code, Text: k.Text, Mod: int(k.Mod)}
+}
+
+// newTaskOpen reports whether the new-task modal is showing, or the quit
+// confirm opened over it while its action runs.
+func (m *Model) newTaskOpen() bool {
+	return m.modal == modalNewTask || (m.modal == modalQuit && m.quitBack == modalNewTask)
 }

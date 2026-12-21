@@ -230,15 +230,18 @@ func (m *Model) branchCheckCmd(name string) tea.Cmd {
 	}
 }
 
-// createManualCmd creates a manual task and starts its session. A non-empty
-// wfID (a non-default choice) is applied with Select before the session starts; if that fails the
-// session is not started and the task is kept.
+// createManualCmd creates a manual task and starts its session while the
+// new-task modal stays open. A failed CreateManual comes back notCreated, so
+// the modal keeps the fields and shows the error. A non-empty wfID (a
+// non-default choice) is applied with Select before the session starts; if
+// that or StartNew fails the session is not started, the task is kept and the
+// modal closes (a retry would create a second task).
 func (m *Model) createManualCmd(title, desc, wfID string) tea.Cmd {
 	tasksSvc, sess, wf, env := m.opts.Tasks, m.opts.Sessions, m.opts.Workflows, m.env
 	return m.runBusy("Creating task…", false, func(ctx context.Context) tea.Msg {
 		tk, err := tasksSvc.CreateManual(ctx, env, title, desc)
 		if err != nil {
-			return openedMsg{err: err}
+			return openedMsg{err: err, notCreated: true}
 		}
 		if wfID != "" && wf != nil {
 			if err := wf.Select(ctx, env, tk.Key, wfID); err != nil {
@@ -246,6 +249,9 @@ func (m *Model) createManualCmd(title, desc, wfID string) tea.Cmd {
 			}
 		}
 		id, err := sess.StartNew(ctx, env, tk)
+		if err != nil {
+			err = fmt.Errorf("%s created, but starting its session failed: %w", tk.Key, err)
+		}
 		return openedMsg{id: id, err: err}
 	})
 }
@@ -482,6 +488,13 @@ func (m *Model) ticketTabHeader(w int) []string {
 		out = append(out, theme.Info.Render("/ "+m.filterApplied)+theme.Dim.Render("  esc clears"))
 	}
 	return out
+}
+
+// firstLine is s up to its first line break: tool errors (git) often carry
+// several lines, which would overflow a modal.
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(line)
 }
 
 func shortErr(err error) string {
