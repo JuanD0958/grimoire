@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -24,8 +25,7 @@ const stripBelow = 14
 // viewedMark remembers that a file was marked viewed, and what its changes
 // looked like then.
 type viewedMark struct {
-	list    string // fingerprint of its entry in the changed-file list
-	content string // hash of the lines shown when marked ("" = not seen yet)
+	list string // fingerprint of its entry in the changed-file list
 }
 
 // changesState is the Changes tab's explorer state for one task.
@@ -167,7 +167,7 @@ func (m *Model) changesLines(w, body int) []string {
 		treeH = treeHeight(len(m.ws.chg.rows), body)
 		tree = m.treeLines(w, treeH)
 	}
-	out := append(head, tree...)
+	out := slices.Concat(head, tree)
 	out = append(out, m.changesSeparator(w, treeH))
 	viewH := max(body-len(out), 0)
 	return fitRows(append(out, m.fileLines(w, viewH)...), body)
