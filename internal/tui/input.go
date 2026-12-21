@@ -276,6 +276,10 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.zoom = !m.zoom
 		return m, m.relayout()
 	case "esc":
+		if m.sidebarTab == 0 && m.filterApplied != "" {
+			m.clearFilter()
+			return m, m.scheduleDetail()
+		}
 		m.notice = ""
 	}
 	return m, nil
