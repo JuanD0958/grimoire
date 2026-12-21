@@ -7,8 +7,11 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
+	"github.com/JuanD0958/grimoire/internal/app/sessions"
+	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/tui"
 )
@@ -50,6 +53,12 @@ func TestQuitDuringBusy(t *testing.T) {
 	}
 	if !fs.shutdown {
 		t.Error("sessions were not shut down")
+	}
+	// Review F4: the cancelled action must not surface as an error or a dialog.
+	fm := tm.FinalModel(t, teatest.WithFinalTimeout(3*time.Second))
+	frame := ansi.Strip(fm.View().Content)
+	if strings.Contains(frame, "context canceled") || strings.Contains(frame, "Start ESM-123") {
+		t.Errorf("quit during a check left output behind:\n%s", frame)
 	}
 }
 
@@ -277,10 +286,37 @@ func TestQuitIgnoredWhileShuttingDown(t *testing.T) {
 	tm.Type("q") // no live session: quits without a confirm
 	waitFor(t, tm, "Stopping sessions")
 	tm.Type("q")
-	tm.Send(key(tea.KeyEscape))
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond) // let the key be handled while Shutdown still blocks
 	close(fs.shutdownHold)
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+	// The final model still holds any modal the second q would have opened.
+	fm := tm.FinalModel(t, teatest.WithFinalTimeout(3*time.Second))
+	if frame := ansi.Strip(fm.View().Content); strings.Contains(frame, "Quit Grimoire?") {
+		t.Errorf("q during shutdown opened the quit confirm:\n%s", frame)
+	}
+}
+
+// Review F1: a quit confirm closed by the finished action must not leave the
+// form it covered to be restored by a later confirm.
+func TestStaleQuitBackDoesNotReopenForm(t *testing.T) {
+	fs := newFakeSessions()
+	fs.views = []sessions.View{{ID: "00000000-0000-4000-8000-000000000000", EnvID: "esm-api", TaskKey: "LOCAL-1", State: session.Running, Live: true}}
+	in := &fakeIntegrations{ghHold: make(chan struct{}), ghHonorCtx: true}
+	tm := teatest.NewTestModel(t, busyModel(fs, in, 20*time.Millisecond), teatest.WithInitialTermSize(120, 40))
+	openGitHubForm(t, tm)
+	tm.Send(key(tea.KeyEnter))
+	waitAll(t, tm, "Checking the gh login", "esc cancel")
+	tm.Send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	waitFor(t, tm, "Quit Grimoire?")
+	close(in.ghHold) // the action succeeds and closes the form and the confirm
+	waitFor(t, tm, "Tickets now come from github:github")
+	tm.Type("q")
+	waitFor(t, tm, "Quit Grimoire?")
+	tm.Type("n")
+	frame := finalFrame(t, tm)
+	if strings.Contains(frame, "Add GitHub Issues") || strings.Contains(frame, "Quit Grimoire?") {
+		t.Errorf("declining the quit reopened a form:\n%s", frame)
+	}
 }
 
 // R4.S6: the busy label fits a narrow terminal.

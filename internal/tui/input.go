@@ -188,7 +188,7 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch k {
 	case "q", "ctrl+c":
 		if m.opts.Sessions != nil && m.opts.Sessions.LiveCount() > 0 {
-			m.modal = modalQuit
+			m.modal, m.quitBack = modalQuit, modalNone
 			return m, nil
 		}
 		return m, m.shutdownCmd()

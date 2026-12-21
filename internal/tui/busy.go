@@ -42,6 +42,8 @@ func (m *Model) runBusy(label string, cancellable bool, fn func(ctx context.Cont
 	return tea.Batch(func() tea.Msg { return fn(ctx) }, m.busyTickCmd())
 }
 
+// beginBusy relies on one action being busy at a time (the key guard in onKey
+// enforces it), so it does not cancel the context of a previous action.
 func (m *Model) beginBusy(label string, cancellable bool) context.Context {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.bz = busyInfo{
@@ -62,7 +64,9 @@ func (m *Model) beginBusy(label string, cancellable bool) context.Context {
 // running a late result of the previous action is ignored.
 func (m *Model) endBusy(err error) (cancelled bool) {
 	if m.bz.shutdown {
-		return false
+		// Quitting cancelled the action: report that as a cancellation, not
+		// as a "context canceled" error, and keep the shutdown label.
+		return errors.Is(err, context.Canceled)
 	}
 	cancelled = m.bz.cancelled && errors.Is(err, context.Canceled)
 	if m.bz.cancel != nil {
@@ -76,6 +80,9 @@ func (m *Model) endBusy(err error) (cancelled bool) {
 
 // setCancelled shows the "Cancelled <label>" notice for the action endBusy just closed.
 func (m *Model) setCancelled() {
+	if m.bz.shutdown {
+		return // quitting: nothing worth saying
+	}
 	m.setNotice("Cancelled "+strings.TrimSuffix(m.lastBusy, "…"), false)
 }
 
@@ -94,8 +101,7 @@ func (m *Model) pressEsc() {
 	case m.bz.cancellable:
 		m.cancelBusyAction()
 	default:
-		m.bz.refused = true
-		m.setNotice(strings.TrimSuffix(m.bz.label, "…")+" can't be cancelled safely · q to quit", false)
+		m.bz.refused = true // busyLabel says so; a notice would outlive the action
 	}
 }
 
@@ -117,7 +123,7 @@ func (m *Model) onBusyKey(k string) (tea.Model, tea.Cmd) {
 	switch k {
 	case "q", "ctrl+c":
 		if !m.bz.shutdown {
-			m.modal = modalQuit
+			m.modal, m.quitBack = modalQuit, modalNone
 		}
 	case "esc":
 		m.pressEsc()
