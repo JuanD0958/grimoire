@@ -112,7 +112,7 @@ Notes from M4:
 
 Results (2026-12-04, real Claude Code, Haiku, scratch repo, manual tasks):
 - [x] Context tab: task paths, 3 memory files, launch argv/cwd/`GRIMOIRE_*` env, rendered `ticket.md`.
-- [x] Changes tab: the branch state ("never pushed · 1 commit(s) not on main"), untracked files, and a colored diff against the merge-base.
+- [x] Changes tab: the branch state ("never pushed · 1 commit(s) not on main"), untracked files, and a colored diff against the merge-base. *(Changed 2026-12-21, LOCAL-12: the tab is now a file explorer over a whole-file view of the selected file, highlighted, opening on its first change; see [tui-spec](../product/tui-spec.md).)*
 - [x] Activity tab: Grimoire actions (✦) merged with hook events, refreshed live.
 - [x] MVP flow: `/grimoire:research` → `/grimoire:plan` → `a` in the Plan tab → `/grimoire:implement-plan` → `/grimoire:review` wrote `research.md`, `plan.md`, `implementation.md` and `review.md`. The Plan tab showed done/approved/done/done.
 - [x] Switched to a second task (LOCAL-3 answered PONG) and back (`prefix p`): LOCAL-2's screen was intact.
@@ -124,7 +124,7 @@ Notes from M5:
 - **Emulator fix:** cvt ended OSC strings at the first non-ASCII byte. Claude Code's titles (`✳ …`) therefore leaked onto the screen, e.g. as "commit thise creation" in the input box. `adapters/vt` now filters OSC sequences before cvt: titles (OSC 0/1/2) are handled directly, and other OSCs with non-ASCII bytes are dropped. Worth reporting upstream.
 - The session's launch (`argv`, cwd, `GRIMOIRE_*` env only) is saved as `runtime/sessions/<id>/launch.json` for the Context tab. Grimoire actions go to `tasks/<KEY>/activity.jsonl`.
 - Memory files (`.grimoire/memory/*.md`) are now listed in the appended system prompt, as claude-adapter.md specifies.
-- The Changes diff is against the merge-base with the base, or with `<x>` when the base `origin/<x>` doesn't exist (a repo without a remote). Untracked files are listed but aren't in the diff.
+- The Changes diff is against the merge-base with the base, or with `<x>` when the base `origin/<x>` doesn't exist (a repo without a remote). Untracked files are listed but aren't in the diff. *(Changed 2026-12-21, LOCAL-12: untracked files now appear in the tree and show every line as added.)*
 - **Scrolling (user report):** Claude Code draws a full-screen UI on the alternate screen, so the emulator has no scrollback; Claude scrolls itself on PgUp/PgDn and wheel events. Grimoire passed keys through but not the mouse, and terminals turned the trackpad into ↑/↓, which stepped through Claude's prompt history. The wheel is now forwarded when the session enabled mouse reporting; for main-screen programs Grimoire shows its own scrollback (Q-03 revised). Verified with real Claude: wheel over the pane scrolled a 150-line answer back to line 114.
 - Deleting a branch uses `git branch -D` only after the user confirms losing unmerged and unpushed commits. Removing a worktree never forces.
 

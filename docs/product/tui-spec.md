@@ -48,11 +48,13 @@ The **environment switcher** (`e`) is a modal list of registered environments pl
 | Terminal | The live PTY. The primary view. |
 | Plan | Workflow stages with states, artifact status, approve/reject actions, and a rendered artifact viewer (`research.md`, `plan.md`, …) |
 | Context | Task (branch, base, worktree, task folder, workflow, files), memory files offered to Claude, the last launch command one flag per line (argv, cwd, `GRIMOIRE_*` env from `launch.json`), then the rendered `ticket.md` |
-| Changes | Push/merge state of the branch; the branch's pull request (GitHub via `gh`: state, review decision, CI checks with failing names, unresolved review threads, link; read-only); uncommitted files (`git status`, untracked included), and the diff against the merge-base with the base branch (committed + uncommitted; capped at 4000 lines). Read-only. Refreshes on `r` and when the agent stops |
+| Changes | Push/merge state of the branch; the branch's pull request (GitHub via `gh`: state, review decision, CI checks with failing names, unresolved review threads, link; read-only); a file explorer of every file changed against the merge-base with the base branch (committed, uncommitted and untracked; `+a −d` counts, compact directory chains, a `✓` on files you marked viewed) over the selected file shown whole: syntax highlighted, line numbers, `+`/`−` gutter, added and removed lines tinted, opening on its first change. The explorer has focus on entry; the file view follows the selection. Files over 5000 lines or 1 MB, binary files, symlinks and submodules show a one-line description. Read-only. Refreshes on `r` |
 | Plan (addition) | Open evidence requests from `evidence.md` ("◆ Waiting for you (n)" with E-ids and titles); the ticket list shows "waiting for you: E2 …" and a notice appears when a new one opens |
 | Activity | Timeline of hook events (prompts, tool uses, stops, notifications) merged with Grimoire actions from `activity.jsonl` (`✦`: task created, session started/resumed/ended, stage transitions, approvals, finish). Newest at the bottom; refreshes live |
 
-Context, Changes and Activity show the attached session's task, or the selected Tickets-tab row's task. With the workspace focused: `j/k` scroll, `pgdn/pgup`, `g/G` top/bottom, `r` refresh.
+Context, Changes and Activity show the attached session's task, or the selected Tickets-tab row's task. With the workspace focused, Context and Activity: `j/k` scroll, `pgdn/pgup`, `g/G` top/bottom, `r` refresh.
+
+Changes (workspace focus, the explorer): `↑↓`/`j k` select a file or directory, `←→`/`h l`/`enter` collapse or expand a directory, `g/G` first/last row, `pgup/pgdn`/`space` scroll the file a page (`ctrl+u`/`ctrl+d` half a page), `}`/`{` next/previous change, `v` mark the file viewed, `u` next unviewed file, `r` refresh, `d` finish the task. The prefix key (`ui.prefix_key`, default `Ctrl+]`) or `tab` returns to the sidebar; `esc` still clears a notice. Viewed marks live in memory only.
 
 If no session is selected, the workspace shows the selected ticket's details and a **Start work** action.
 
@@ -151,7 +153,8 @@ The key tables live in `internal/tui/keys/contexts.go`, one per context. The sta
 | Tickets | Tickets sidebar tab | `↑↓ move · ⏎ open · / filter · n new task · R refresh` |
 | Sessions | Sessions sidebar tab | `↑↓ move · ⏎ open · t terminal · x end · w sessions` |
 | Plan | Plan tab, workspace focus | `↑↓ stage · a approve · r reject · f next stage` |
-| Context / Changes / Activity | those tabs, workspace focus | `↑↓ scroll · g/G ends · r refresh · tab focus` |
+| Context / Activity | those tabs, workspace focus | `↑↓ scroll · g/G ends · r refresh · tab focus` |
+| Changes | Changes tab, workspace focus | `↑↓ file · pgup/pgdn scroll · }{ change · v viewed · tab focus` |
 | Workflows | Workflows sidebar tab | `↑↓ move · ⏎ preview · tab focus` |
 | Workflows preview | Workflows tab, workspace focus | `↑↓ stage · pgup/pgdn scroll · tab focus` |
 | Plugins | Plugins sidebar tab | `↑↓ move · a analyze · i install` |

@@ -519,10 +519,10 @@ func (m *Model) changesSeparator(w, treeH int) string {
 			right = theme.Dim.Render(fmt.Sprintf("↑%d ↓%d", above, max(below, 0)))
 		}
 	}
-	rule := theme.Dim.Render("─ ")
-	line := spread(rule+label, right, w)
-	if pad := w - ansi.StringWidth(line); pad > 0 {
-		line += theme.Dim.Render(strings.Repeat("─", pad))
+	left := theme.Dim.Render("─ ") + label + " "
+	if right != "" {
+		right = " " + right
 	}
-	return ansi.Truncate(line, w, "…")
+	fill := max(w-ansi.StringWidth(left)-ansi.StringWidth(right), 0)
+	return ansi.Truncate(left+theme.Dim.Render(strings.Repeat("─", fill))+right, w, "…")
 }

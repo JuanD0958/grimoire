@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/exp/golden"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/JuanD0958/grimoire/internal/domain/task"
@@ -147,4 +148,22 @@ func TestChangesExplorerEndToEnd(t *testing.T) {
 	waitAll(t, tm, "notes.txt")
 	tm.Type("d")
 	waitAll(t, tm, "Finish LOCAL-1")
+}
+
+// LOCAL-12 goldens: the explorer over the file view, in a wide and a narrow terminal.
+func TestChangesExplorerGolden(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"wide", 140, 44}, {"small", 80, 24}} {
+		t.Run(size.name, func(t *testing.T) {
+			tm := teatest.NewTestModel(t, newModelWith(registered(), newFakeSessions()), teatest.WithInitialTermSize(size.w, size.h))
+			waitFor(t, tm, "ESM-123")
+			tm.Type("j")
+			tm.Type("j") // LOCAL-1 (has a task)
+			tm.Type("D")
+			waitAll(t, tm, "2 files", "Retry retries", "change 1/1")
+			golden.RequireEqual(t, []byte(finalFrame(t, tm)))
+		})
+	}
 }

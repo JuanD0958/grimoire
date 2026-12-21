@@ -1,0 +1,24 @@
+ ✦ GRIMOIRE                                           esm-api ⎇ main · v0.1.0 ● 
+╭──────────────────────────────────────────────────────────────────────────────╮
+│No session selected                                              /code/esm-api│
+│Terminal  Plan  Context  Changes  Activity                                    │
+│──────────────────────────────────────────────────────────────────────────────│
+│task/local-1-first-task · never pushed · 2 commit(s…2 files +4 −1 · 0/2 viewed│
+│No pull request for this branch yet                                           │
+│ ▾ api/                                                          1 files +1 −1│
+│▌  M retry.go                                                            +1 −1│
+│ ? notes.txt                                                             +3 −0│
+│─ api/retry.go +1 −1 · change 1/1 ────────────────────────────────────────────│
+│1   package api                                                               │
+│2 + // Retry retries.                                                         │
+│2 − old line                                                                  │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│↑↓ file · pgup/pgdn scroll · }{ change · v viewed · tab back · ? keys         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ NAV  ↑↓ file · pgup/pgdn scroll · }{ change · v viewed · tab focus · ? help ·… 

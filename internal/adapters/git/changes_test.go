@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -50,14 +49,6 @@ func TestChangesAndCleanup(t *testing.T) {
 	}
 	if codes["a.go"] != " M" || codes["new file.txt"] != "??" {
 		t.Errorf("codes %v", codes)
-	}
-
-	diff, base, err := g.DiffFromBase(ctx, wt, "main")
-	if err != nil || base != "main" || !strings.Contains(diff, "+func A() {}") || !strings.Contains(diff, "+package a") {
-		t.Errorf("diff (%q, %v):\n%s", base, err, diff)
-	}
-	if _, base, _ := g.DiffFromBase(ctx, wt, "nope"); base != "" {
-		t.Errorf("unresolved base %q", base)
 	}
 
 	bs, err := g.BranchState(ctx, repo, "task/t-1", "main")

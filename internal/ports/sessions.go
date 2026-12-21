@@ -234,11 +234,6 @@ type BranchState struct {
 type Changes interface {
 	// Status lists uncommitted changes, including untracked files.
 	Status(ctx context.Context, dir string) ([]FileChange, error)
-	// DiffFromBase is the diff of the worktree (committed and uncommitted
-	// tracked changes) against its merge-base with base. resolved is the
-	// ref actually used ("" when base didn't resolve and only uncommitted
-	// changes are shown).
-	DiffFromBase(ctx context.Context, dir, base string) (diff, resolved string, err error)
 	// ChangedFiles lists every file changed against the merge-base with base
 	// (committed, uncommitted and untracked), sorted by path, without reading
 	// their content. resolved is the ref actually used ("" when base didn't
