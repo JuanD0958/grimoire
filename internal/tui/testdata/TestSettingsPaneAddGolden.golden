@@ -1,0 +1,30 @@
+ ✦ GRIMOIRE                                                               esm-api ⎇ main · v0.1.0 ● 
+╭────────────────────────────────╮╭────────────────────────────────────────────────────────────────╮
+│Tickets  Sessions  Workflows    ││No session selected                                /code/esm-api│
+│Plugins  Settings               ││Terminal  Plan  Context  Changes  Activity                      │
+│────────────────────────────────││────────────────────────────────────────────────────────────────│
+│INTEGRATIONS                    ││Add Jira                                                        │
+│▌+ Add Jira                     ││                                                                │
+│ ↓ Import Jira from old config  ││Needs an id for this connection, your site (for example         │
+│ + Add Linear                   ││acme.atlassian.net), your account email and an API token from   │
+│ ↓ Import Linear from old config││id.atlassian.com.                                               │
+│ + Add GitHub                   ││                                                                │
+│                                ││Keys                                                            │
+│THIS ENVIRONMENT                ││⏎       open the add form                                       │
+│ Tickets: not configured        ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│────────────────────────────────││                                                                │
+│SESSIONS                        ││                                                                │
+│No sessions yet                 ││                                                                │
+╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────╯
+ NAV  ↑↓ move · t test · r rotate · d remove · ? help · q quit                                      

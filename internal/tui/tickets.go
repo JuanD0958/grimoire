@@ -504,7 +504,7 @@ func shortErr(err error) string {
 		if fix, ok := strings.CutPrefix(err.Error(), ports.ErrUnauthorized.Error()+": "); ok {
 			return fix
 		}
-		return "Jira rejected the token · rotate in Settings"
+		return "The token was rejected · rotate it in Settings"
 	case errors.Is(err, ports.ErrUnavailable):
 		return "Tracker unreachable · R retry"
 	}

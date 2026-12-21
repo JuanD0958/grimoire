@@ -37,7 +37,7 @@ This spec merges the navigation from the original spec with the command-center l
 | Sessions | All sessions in the environment (live, suspended, exited), grouped by task |
 | Workflows | Effective workflows (global and local), override scaffolding, effective-view preview |
 | Plugins | Installed and enabled plugins, recommendations, marketplace browser |
-| Settings | Environment settings, global settings, integrations (Jira and Linear: add, test, rotate, remove, import; GitHub Issues: add, test, remove through the `gh` login), the environment's ticket source (projects, teams, or the origin repository for GitHub), memory files, environments list |
+| Settings | Environment settings, global settings, integrations (Jira and Linear: add, test, rotate, remove, import; GitHub Issues: add, test, remove through the `gh` login), the environment's ticket source (projects, teams, or the origin repository for GitHub), memory files, environments list. The workspace shows details for the selected row: status, last check, the full error with a remedy, and the keys that apply to that row type |
 
 The **environment switcher** (`e`) is a modal list of registered environments plus "Register new…".
 

@@ -1,0 +1,30 @@
+ ✦ GRIMOIRE                                                               esm-api ⎇ main · v0.1.0 ● 
+╭────────────────────────────────╮╭────────────────────────────────────────────────────────────────╮
+│Tickets  Sessions  Workflows    ││No session selected                                /code/esm-api│
+│Plugins  Settings               ││Terminal  Plan  Context  Changes  Activity                      │
+│────────────────────────────────││────────────────────────────────────────────────────────────────│
+│INTEGRATIONS                    ││jira:work                                                       │
+│▌jira:work acme.atlassian.net   ││                                                                │
+│    ✕ 401 from acme.atlassian.n…││Type        Jira                                                │
+│ + Add Jira                     ││Endpoint    acme.atlassian.net                                  │
+│ linear:personal api.linear.app ││Last check  just now                                            │
+│    ✓ Ana                       ││                                                                │
+│ + Add Linear                   ││Keys                                                            │
+│ github:gh gh CLI               ││⏎ / t   test the connection                                     │
+│    ✓ octocat                   ││r       rotate the token                                        │
+│ + Add GitHub                   ││d       remove the integration                                  │
+│                                ││                                                                │
+│THIS ENVIRONMENT                ││✕ Last check failed                                             │
+│ Tickets: not configured        ││401 from acme.atlassian.net: the API token was revoked by an    │
+│                                ││administrator and every request is refused until a new one is   │
+│                                ││created                                                         │
+│                                ││                                                                │
+│                                ││What to do                                                      │
+│                                ││Press r to rotate the token, or t to test again.                │
+│                                ││                                                                │
+│                                ││                                                                │
+│────────────────────────────────││                                                                │
+│SESSIONS                        ││                                                                │
+│No sessions yet                 ││                                                                │
+╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────╯
+ NAV  ↑↓ move · t test · r rotate · d remove · ? help · q quit                                      
