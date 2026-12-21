@@ -84,6 +84,7 @@ func (m *Model) onChangeViewMsg(msg changeViewMsg) {
 	newFile := st.viewPath != msg.path || st.view == nil
 	st.view, st.viewPath, st.viewErr, st.hl = &v, msg.path, "", msg.hl
 	st.runs = tasks.ChangeRuns(v.Lines)
+	m.checkMarkContent(msg.path, v.Lines)
 	maxNo := 0
 	for _, l := range v.Lines {
 		maxNo = max(maxNo, l.Old, l.New)
@@ -95,6 +96,24 @@ func (m *Model) onChangeViewMsg(msg changeViewMsg) {
 		if len(st.runs) > 0 {
 			st.fileTop = max(st.runs[0]-changeLead, 0)
 		}
+	}
+}
+
+// checkMarkContent compares a viewed file's content with what was seen when it
+// was marked: a different content removes the mark.
+func (m *Model) checkMarkContent(p string, lines []ports.FileLine) {
+	marks := m.viewedMarks()
+	mark, ok := marks[p]
+	if !ok {
+		return
+	}
+	h := contentHash(lines)
+	switch {
+	case mark.content == "":
+		mark.content = h
+		marks[p] = mark
+	case mark.content != h:
+		delete(marks, p)
 	}
 }
 

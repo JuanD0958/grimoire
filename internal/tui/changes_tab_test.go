@@ -698,3 +698,159 @@ func TestChangesDirectoryShowsNoFile(t *testing.T) {
 		t.Errorf("calls %v", *calls)
 	}
 }
+
+// ------------------------------------------------- leaving, refresh, finish
+
+func keyMsg(code rune, mod tea.KeyMod) tea.KeyPressMsg { return tea.KeyPressMsg{Code: code, Mod: mod} }
+
+// changesNav is a model on the main screen showing the Changes tab with workspace focus.
+func changesNav(files ...ports.ChangedFile) *Model {
+	m := changesModel(files...)
+	m.screen, m.mode = screenMain, modeNAV
+	m.w, m.h = 140, 44
+	return m
+}
+
+// R8.S1: the prefix key moves focus to the sidebar and the tab stays.
+func TestChangesPrefixKeyLeaves(t *testing.T) {
+	m := changesNav(cfile("a.go", "M", 1, 0))
+	m.Update(keyMsg(']', tea.ModCtrl))
+	if m.focus != focusSidebar || m.workspaceTab != tabChanges {
+		t.Errorf("focus %v, tab %d", m.focus, m.workspaceTab)
+	}
+}
+
+// R8.S2: with another prefix key configured, that key leaves and ctrl+] does not.
+func TestChangesCustomPrefixKey(t *testing.T) {
+	m := changesNav(cfile("a.go", "M", 1, 0))
+	m.opts.PrefixKey = "ctrl+\\"
+	m.Update(keyMsg(']', tea.ModCtrl))
+	if m.focus != focusWorkspace {
+		t.Error("ctrl+] left the explorer although the prefix key is ctrl+\\")
+	}
+	m.Update(keyMsg('\\', tea.ModCtrl))
+	if m.focus != focusSidebar {
+		t.Error("the configured prefix key did not leave the explorer")
+	}
+}
+
+// R8.S3: tab and shift+tab leave too.
+func TestChangesTabLeaves(t *testing.T) {
+	for _, msg := range []tea.KeyPressMsg{keyMsg(tea.KeyTab, 0), keyMsg(tea.KeyTab, tea.ModShift)} {
+		m := changesNav(cfile("a.go", "M", 1, 0))
+		m.Update(msg)
+		if m.focus != focusSidebar {
+			t.Errorf("%s did not leave the explorer", msg.String())
+		}
+	}
+}
+
+// R8.S4: in a narrow window the prefix key opens the sidebar drawer, as tab does.
+func TestChangesPrefixKeyOpensDrawerWhenNarrow(t *testing.T) {
+	m := changesNav(cfile("a.go", "M", 1, 0))
+	m.w, m.h = 70, 30
+	if !m.narrow() {
+		t.Skip("70 columns is not narrow in this layout")
+	}
+	m.Update(keyMsg(']', tea.ModCtrl))
+	if !m.drawerOpen || m.focus != focusSidebar {
+		t.Errorf("drawerOpen %v, focus %v", m.drawerOpen, m.focus)
+	}
+}
+
+// R8.S5: esc keeps clearing a notice and does not leave the explorer.
+func TestChangesEscClearsNoticeAndStays(t *testing.T) {
+	m := changesNav(cfile("a.go", "M", 1, 0))
+	m.notice = "all files viewed"
+	m.Update(keyMsg(tea.KeyEscape, 0))
+	if m.notice != "" || m.focus != focusWorkspace {
+		t.Errorf("notice %q, focus %v", m.notice, m.focus)
+	}
+}
+
+// reload feeds the model a refreshed list for the open task, as the load command would.
+func reload(t *testing.T, m *Model, files ...ports.ChangedFile) {
+	t.Helper()
+	c := m.ws.changes
+	c.Files, c.Totals = files, tasks.TotalsOf(files)
+	cmd := m.onWsMsg(wsMsg{key: m.ws.key, tab: tabChanges, changes: c})
+	if cmd != nil {
+		m.Update(cmd())
+	}
+}
+
+// R9.S3: a refresh keeps the selected file, the collapsed directories and the scroll position.
+func TestChangesRefreshKeepsPlace(t *testing.T) {
+	files := []ports.ChangedFile{cfile("a/x.go", "M", 1, 0), cfile("b/y.go", "M", 1, 0), cfile("b/z.go", "M", 1, 0)}
+	m := changesModel(files...)
+	withTasks(m, map[string]ports.FileView{"b/y.go": numbered(300, 20, 250), "b/z.go": numbered(10, 2), "a/x.go": numbered(10, 2)})
+	// Rows: a/, a/x.go, b/, b/y.go, b/z.go. Select b/y.go, collapse a/, scroll its view.
+	m.selectRow(3)
+	m.ws.chg.collapsed["a"] = true
+	m.syncChanges()
+	if selected(m) != "b/y.go" {
+		t.Fatalf("setup: selected %q (rows %+v)", selected(m), m.ws.chg.rows)
+	}
+	load(t, m, m.loadSelectedNow())
+	press(m, "}")
+	m.changesLines(100, 30)
+	top := m.ws.chg.fileTop
+	if top == 0 {
+		t.Fatal("setup: the view did not scroll")
+	}
+
+	reload(t, m, files...)
+	if selected(m) != "b/y.go" || !m.ws.chg.collapsed["a"] || m.ws.chg.fileTop != top {
+		t.Errorf("selected %q, collapsed %v, top %d (was %d)", selected(m), m.ws.chg.collapsed, m.ws.chg.fileTop, top)
+	}
+}
+
+// R9.S4: when the selected file is no longer changed, the selection moves to the nearest row.
+func TestChangesSelectedFileDisappears(t *testing.T) {
+	files := []ports.ChangedFile{cfile("a.go", "M", 1, 0), cfile("b.go", "M", 1, 0), cfile("c.go", "M", 1, 0)}
+	m := changesModel(files...)
+	withTasks(m, map[string]ports.FileView{"a.go": numbered(5, 2), "b.go": numbered(5, 2), "c.go": numbered(5, 2)})
+	press(m, "j")
+	reload(t, m, files[0], files[2])
+	if selected(m) != "c.go" {
+		t.Errorf("selected %q, want c.go (the row now at the same place)", selected(m))
+	}
+	press(m, "G")
+	reload(t, m, files[0])
+	if selected(m) != "a.go" {
+		t.Errorf("selected %q after the last row vanished, want a.go", selected(m))
+	}
+}
+
+// R6.S4: a viewed file whose changes differ after a refresh loses its mark.
+func TestChangesMarkDroppedWhenChangesDiffer(t *testing.T) {
+	files := []ports.ChangedFile{cfile("a.go", "M", 1, 0), cfile("b.go", "M", 1, 0)}
+	m := changesModel(files...)
+	withTasks(m, map[string]ports.FileView{"a.go": numbered(10, 5), "b.go": numbered(10, 5)})
+	press(m, "v", "j", "v")
+	if m.viewedCount() != 2 {
+		t.Fatal("setup")
+	}
+	// a.go gained a line; b.go is unchanged.
+	reload(t, m, cfile("a.go", "M", 2, 0), files[1])
+	if got := m.viewedMarks(); len(got) != 1 || got["b.go"].list == "" {
+		t.Errorf("marks after the list changed: %v", got)
+	}
+	// Same counts but different content, for the file on screen: dropped on load.
+	m.opts.Tasks.(stubTasks).views["b.go"] = numbered(10, 6)
+	load(t, m, m.loadSelectedNow())
+	if m.viewedCount() != 0 {
+		t.Errorf("mark kept although the content changed: %v", m.viewedMarks())
+	}
+}
+
+// A marked file that is no longer changed loses its mark.
+func TestChangesMarkDroppedWhenFileLeavesTheList(t *testing.T) {
+	files := []ports.ChangedFile{cfile("a.go", "M", 1, 0), cfile("b.go", "M", 1, 0)}
+	m := changesModel(files...)
+	press(m, "v")
+	reload(t, m, files[1])
+	if len(m.viewedMarks()) != 0 {
+		t.Errorf("marks: %v", m.viewedMarks())
+	}
+}

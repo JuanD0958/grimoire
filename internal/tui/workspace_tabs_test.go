@@ -133,3 +133,18 @@ func TestNarrowTabsHelpFinish(t *testing.T) {
 	frame := finalFrame(t, tm)
 	assertFrame(t, frame, 60, 20)
 }
+
+// LOCAL-12 R2.S2, R3.S1, R9.S5: the Changes tab opens on the explorer, shows the
+// selected file, and `d` still opens the finish modal.
+func TestChangesExplorerEndToEnd(t *testing.T) {
+	fs := newFakeSessions()
+	tm := teatest.NewTestModel(t, newModelWith(registered(), fs), teatest.WithInitialTermSize(140, 44))
+	waitFor(t, tm, "LOCAL-1")
+	tm.Type("jj") // LOCAL-1 task row
+	tm.Type("D")
+	waitAll(t, tm, "2 files", "▾ api/", "api/retry.go", "+ // Retry retries.", "change 1/1", "tab back")
+	tm.Type("j") // notes.txt
+	waitAll(t, tm, "notes.txt")
+	tm.Type("d")
+	waitAll(t, tm, "Finish LOCAL-1")
+}

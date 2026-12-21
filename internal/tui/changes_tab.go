@@ -26,7 +26,8 @@ const stripBelow = 14
 // viewedMark remembers that a file was marked viewed, and what its changes
 // looked like then.
 type viewedMark struct {
-	list string // fingerprint of its entry in the changed-file list
+	list    string // fingerprint of its entry in the changed-file list
+	content string // hash of the lines shown when it was marked ("" = none seen)
 }
 
 // changesState is the Changes tab's explorer state for one task.
@@ -54,6 +55,10 @@ type changesState struct {
 // handles (the drift test checks both sides).
 func (m *Model) onChangesKey(k string) (tea.Model, tea.Cmd, bool) {
 	st := &m.ws.chg
+	if k == m.opts.PrefixKey { // the configured key, like tab: back to the sidebar
+		m.toggleFocus()
+		return m, m.relayout(), true
+	}
 	switch k {
 	case "j", "down":
 		return m, m.moveSelection(1), true
@@ -170,7 +175,11 @@ func (m *Model) toggleViewed() {
 		delete(marks, f.Path)
 		return
 	}
-	marks[f.Path] = viewedMark{list: fileFP(f)}
+	mark := viewedMark{list: fileFP(f)}
+	if st := m.ws.chg; st.view != nil && st.viewPath == f.Path {
+		mark.content = contentHash(st.view.Lines)
+	}
+	marks[f.Path] = mark
 }
 
 // selectNextUnviewed moves to the next file not marked viewed, in tree order
@@ -257,13 +266,20 @@ func (m *Model) viewedCount() int {
 	return n
 }
 
-// syncChanges rebuilds the visible rows after the list or the collapsed
-// directories changed, and keeps the selection valid: the same path, or the
-// first file when there was none.
+// syncChanges rebuilds the visible rows after the list loaded or the
+// collapsed directories changed, and keeps the selection valid: the same
+// path, else the row now at the same position, else the first file. It also
+// drops the viewed marks of files whose changes differ now.
 func (m *Model) syncChanges() {
 	st := &m.ws.chg
+	oldIdx := m.changeRowIndex()
 	st.rows = tasks.BuildTree(m.ws.changes.Files, st.collapsed)
+	m.dropStaleMarks()
 	if m.changeRowIndex() >= 0 {
+		return
+	}
+	if oldIdx >= 0 && len(st.rows) > 0 {
+		st.sel = st.rows[min(oldIdx, len(st.rows)-1)].Path
 		return
 	}
 	st.sel = ""
@@ -275,6 +291,21 @@ func (m *Model) syncChanges() {
 	}
 	if len(st.rows) > 0 {
 		st.sel = st.rows[0].Path
+	}
+}
+
+// dropStaleMarks removes the marks of files that are no longer changed or
+// whose entry in the list differs from when they were marked.
+func (m *Model) dropStaleMarks() {
+	marks := m.viewedMarks()
+	current := map[string]string{}
+	for _, f := range m.ws.changes.Files {
+		current[f.Path] = fileFP(f)
+	}
+	for p, mark := range marks {
+		if fp, ok := current[p]; !ok || fp != mark.list {
+			delete(marks, p)
+		}
 	}
 }
 
