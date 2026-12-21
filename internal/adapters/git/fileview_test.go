@@ -240,3 +240,42 @@ func TestParseWholeFileNoNewlineMarker(t *testing.T) {
 		t.Errorf("%+v", lines)
 	}
 }
+
+// A file name that looks like a pathspec is read literally: its view holds its
+// own lines and nothing from other files.
+func TestFileViewReadsPathspecLikeNamesLiterally(t *testing.T) {
+	repo, wt := newRepo(t)
+	writeIn(t, repo, "keep.txt", "base\n")
+	commitAll(t, repo, "keep")
+	gitIn(t, wt, "merge", "-q", "main")
+	writeIn(t, wt, "keep.txt", "base\nchanged keep\n")
+	for _, name := range []string{":!zzz", ":(glob)*.txt", ":(top)keep.txt"} {
+		writeIn(t, wt, name, "own line\n")
+	}
+	gitIn(t, wt, "add", "-A")
+	for _, name := range []string{":!zzz", ":(glob)*.txt", ":(top)keep.txt"} {
+		v := viewOf(t, wt, name)
+		if len(v.Lines) != 1 || v.Lines[0].Text != "own line" || v.Lines[0].Mark != ports.MarkAdded {
+			t.Errorf("%s: view has %+v", name, v.Lines)
+		}
+	}
+}
+
+// A symlink target with control characters never reaches a note.
+func TestFileViewNotesHaveNoControlCharacters(t *testing.T) {
+	_, wt := newRepo(t)
+	evil := "x\x1b]52;c;aGk=\x07y"
+	if err := os.Symlink(evil, filepath.Join(wt, "untracked-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(evil, filepath.Join(wt, "tracked-link")); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "tracked-link")
+	for _, p := range []string{"untracked-link", "tracked-link"} {
+		v := viewOf(t, wt, p)
+		if !strings.HasPrefix(v.Note, "symlink → x") || strings.ContainsAny(v.Note, "\x1b\x07") {
+			t.Errorf("%s: note %q", p, v.Note)
+		}
+	}
+}

@@ -145,3 +145,20 @@ func TestChangeNavigation(t *testing.T) {
 		t.Errorf("no runs: %d", got)
 	}
 }
+
+// Files whose lines were not counted are reported, not added as zero.
+func TestUnknownCountsAreReported(t *testing.T) {
+	files := []ports.ChangedFile{cf("a/x.go", 3, 1), {Path: "a/big.txt", Status: "?", Kind: ports.KindFile, CountsUnknown: true}, cf("b.go", 1, 0)}
+	if got := TotalsOf(files); got != (ChangeTotals{Files: 3, Added: 4, Removed: 1, Unknown: 1}) {
+		t.Errorf("totals %+v", got)
+	}
+	rows := BuildTree(files, nil)
+	if !rows[0].Dir || rows[0].Name != "a" || !rows[0].Unknown || rows[0].Files != 2 || rows[0].Added != 3 {
+		t.Errorf("directory a: %+v", rows[0])
+	}
+	for _, r := range rows {
+		if r.Name == "b.go" && r.Unknown {
+			t.Errorf("a counted file is marked unknown: %+v", r)
+		}
+	}
+}

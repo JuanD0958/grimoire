@@ -15,6 +15,10 @@ import (
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
+// maxCountBytes is the largest file whose lines are counted for the "too
+// large" description. Variable so tests can lower it.
+var maxCountBytes int64 = 50 << 20
+
 // wholeFileContext is the unified-diff context that makes one hunk cover a
 // file of any size the view accepts.
 const wholeFileContext = "-U1000000"
@@ -66,7 +70,8 @@ func (g *CLI) FileView(ctx context.Context, dir, base string, f ports.ChangedFil
 		v.Binary = true
 		return v, nil
 	}
-	args := []string{"diff", "--no-color", "--no-ext-diff", wholeFileContext, "-M", from, "--", f.Path}
+	// Literal pathspecs: a file named ":!x" must not be read as a pathspec.
+	args := []string{"--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", wholeFileContext, "-M", from, "--", f.Path}
 	if f.OldPath != "" {
 		args = append(args, f.OldPath)
 	}
@@ -177,7 +182,7 @@ func (g *CLI) untrackedView(dir string, f ports.ChangedFile, v ports.FileView) (
 	switch {
 	case info.Mode()&os.ModeSymlink != 0:
 		target, _ := os.Readlink(full)
-		v.Note = "symlink → " + target
+		v.Note = "symlink → " + safeText(target)
 		return v, nil
 	case !info.Mode().IsRegular():
 		v.Note = "not a regular file"
@@ -212,7 +217,7 @@ func (g *CLI) untrackedView(dir string, f ports.ChangedFile, v ports.FileView) (
 func (g *CLI) symlinkView(ctx context.Context, dir, base string, f ports.ChangedFile, v ports.FileView) (ports.FileView, error) {
 	if full, err := resolveInside(dir, f.Path); err == nil {
 		if target, err := os.Readlink(full); err == nil {
-			v.Note = "symlink → " + target
+			v.Note = "symlink → " + safeText(target)
 			return v, nil
 		}
 	}
@@ -229,8 +234,19 @@ func (g *CLI) symlinkView(ctx context.Context, dir, base string, f ports.Changed
 		v.Note = "symlink"
 		return v, nil
 	}
-	v.Note = "symlink → " + target
+	v.Note = "symlink → " + safeText(target)
 	return v, nil
+}
+
+// safeText replaces control characters, which a file name or a symlink target
+// may contain, with a dot, so a note never carries a terminal escape sequence.
+func safeText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return '·'
+		}
+		return r
+	}, s)
 }
 
 // submoduleView shows the old and new commit of a submodule pointer.
@@ -239,7 +255,7 @@ func (g *CLI) submoduleView(ctx context.Context, dir, base string, f ports.Chang
 	if err != nil {
 		return v, err
 	}
-	out, err := g.runRaw(ctx, dir, "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", "-U0", from, "--", f.Path)
+	out, err := g.runRaw(ctx, dir, "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", "-U0", from, "--", f.Path)
 	if err != nil {
 		return v, err
 	}
@@ -266,6 +282,9 @@ func short(commit string) string {
 // countFileLines counts the lines of a file by streaming it, so a file over
 // the view limit is never held in memory. It returns 0 when unreadable.
 func countFileLines(path string) int {
+	if info, err := os.Stat(path); err != nil || info.Size() > maxCountBytes {
+		return 0 // too big to be worth reading; the size is shown instead
+	}
 	fh, err := os.Open(path)
 	if err != nil {
 		return 0

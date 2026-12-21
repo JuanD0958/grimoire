@@ -24,6 +24,14 @@ const (
 	maxViewLines = 5000
 )
 
+// Limits on counting the lines of untracked files for the list: a file over
+// maxCountFileBytes is not read, and once untrackedCountBudget bytes have been
+// read in one listing the rest are not either. Their counts are shown as
+// unknown until the file is opened. Variable so tests can shrink the budget.
+const maxCountFileBytes = 64 << 10
+
+var untrackedCountBudget int64 = 16 << 20
+
 // diffBase returns the ref to diff from: the merge-base of the resolved base
 // and HEAD, or HEAD when base doesn't resolve.
 func (g *CLI) diffBase(ctx context.Context, dir, base string) (from, resolved string, err error) {
@@ -65,11 +73,12 @@ func (g *CLI) ChangedFiles(ctx context.Context, dir, base string) ([]ports.Chang
 	if err != nil {
 		return nil, "", err
 	}
+	budget := untrackedCountBudget
 	for _, p := range strings.Split(string(untracked), "\x00") {
 		if p == "" || strings.HasSuffix(p, "/") { // a nested repository
 			continue
 		}
-		files = append(files, untrackedFile(dir, p))
+		files = append(files, untrackedFile(dir, p, &budget))
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, resolved, nil
@@ -151,9 +160,10 @@ func parseNumstat(out []byte) map[string]lineCount {
 	return res
 }
 
-// untrackedFile describes an untracked path, counting its lines (up to the
-// view limits) the way numstat would for an added file.
-func untrackedFile(dir, rel string) ports.ChangedFile {
+// untrackedFile describes an untracked path, counting its lines the way
+// numstat would for an added file, as far as the counting limits allow;
+// budget is how many bytes this listing may still read.
+func untrackedFile(dir, rel string, budget *int64) ports.ChangedFile {
 	f := ports.ChangedFile{Path: rel, Status: "?", Kind: ports.KindFile}
 	full, err := resolveInside(dir, rel)
 	if err != nil {
@@ -170,7 +180,12 @@ func untrackedFile(dir, rel string) ports.ChangedFile {
 	if !info.Mode().IsRegular() {
 		return f
 	}
-	data, err := readCapped(full, maxViewBytes+1)
+	if info.Size() > maxCountFileBytes || info.Size() > *budget {
+		f.CountsUnknown = true
+		return f
+	}
+	*budget -= info.Size()
+	data, err := readCapped(full, maxCountFileBytes+1)
 	if err != nil {
 		return f
 	}

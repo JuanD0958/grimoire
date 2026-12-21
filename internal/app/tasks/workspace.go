@@ -17,6 +17,7 @@ import (
 // ChangeTotals sums the changed files of a branch.
 type ChangeTotals struct {
 	Files, Added, Removed int
+	Unknown               int // files whose lines were not counted (not in Added or Removed)
 }
 
 // Changes is the Changes tab: the files changed on the task's branch against

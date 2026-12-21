@@ -14,6 +14,9 @@ func TotalsOf(files []ports.ChangedFile) ChangeTotals {
 	for _, f := range files {
 		t.Added += f.Added
 		t.Removed += f.Removed
+		if f.CountsUnknown {
+			t.Unknown++
+		}
 	}
 	return t
 }
@@ -32,6 +35,8 @@ type TreeRow struct {
 	File int
 	// Files, Added and Removed sum everything under a directory row.
 	Files, Added, Removed int
+	// Unknown is set when a file under a directory row has no line counts.
+	Unknown bool
 }
 
 type node struct {
@@ -99,6 +104,7 @@ func sum(n *node, files []ports.ChangedFile, row *TreeRow) {
 			row.Files++
 			row.Added += files[c.file].Added
 			row.Removed += files[c.file].Removed
+			row.Unknown = row.Unknown || files[c.file].CountsUnknown
 			continue
 		}
 		sum(c, files, row)

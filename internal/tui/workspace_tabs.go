@@ -133,6 +133,14 @@ func (m *Model) onWsMsg(msg wsMsg) tea.Cmd {
 	case tabContext:
 		m.ws.ctx, m.ws.launch, m.ws.hasLaunch, m.ws.ticket = msg.ctx, msg.launch, msg.hasLnch, msg.ticket
 	case tabChanges:
+		if msg.err != nil && m.ws.chg.loadedOK {
+			// A refresh failed (git busy, a transient error): keep the list, the
+			// selection and the viewed marks, and say so on the pull request line.
+			m.ws.chg.refreshErr = msg.err.Error()
+			m.ws.err[msg.tab] = ""
+			return nil
+		}
+		m.ws.chg.refreshErr, m.ws.chg.loadedOK = "", msg.err == nil
 		m.ws.changes, m.ws.pr, m.ws.prErr = msg.changes, msg.pr, msg.prErr
 		m.syncChanges()
 		return m.loadSelectedNow()
@@ -431,9 +439,9 @@ func (m *Model) prLines(w int) []string {
 	case errors.Is(err, tasks.ErrNoCodeHost), errors.Is(err, ports.ErrNoCodeHostRemote):
 		return []string{theme.Dim.Render("No GitHub remote · pull request status unavailable")}
 	case errors.Is(err, ports.ErrCodeHostCLI):
-		return wrap(theme.Warning.Render("Pull request status: "+err.Error()), w)
+		return wrap(theme.Warning.Render("Pull request status: "+sanitize(err.Error())), w)
 	case err != nil:
-		return wrap(theme.Bad.Render("Pull request status: "+err.Error()), w)
+		return wrap(theme.Bad.Render("Pull request status: "+sanitize(err.Error())), w)
 	case pr == nil:
 		return []string{theme.Dim.Render("No pull request for this branch yet")}
 	}
@@ -454,14 +462,14 @@ func (m *Model) prLines(w int) []string {
 		parts = append(parts, theme.Warning.Render(fmt.Sprintf("%d unresolved thread(s)", pr.UnresolvedThreads)))
 	}
 	sep := theme.Dim.Render(" · ")
-	out := []string{theme.Text.Bold(true).Render(fmt.Sprintf("PR #%d", pr.Number)) + " " + truncRight(pr.Title, max(w/2, 10)) + sep + strings.Join(parts, sep)}
+	out := []string{theme.Text.Bold(true).Render(fmt.Sprintf("PR #%d", pr.Number)) + " " + truncRight(sanitize(pr.Title), max(w/2, 10)) + sep + strings.Join(parts, sep)}
 	if len(pr.Checks) > 0 {
 		count := map[ports.CheckState]int{}
 		var failing []string
 		for _, ch := range pr.Checks {
 			count[ch.State]++
 			if ch.State == ports.CheckFail {
-				failing = append(failing, ch.Name)
+				failing = append(failing, sanitize(ch.Name))
 			}
 		}
 		line := theme.Dim.Render("  checks ") + theme.Good.Render(fmt.Sprintf("✓ %d", count[ports.CheckPass]))
@@ -479,7 +487,7 @@ func (m *Model) prLines(w int) []string {
 		}
 		out = append(out, line)
 	}
-	out = append(out, "  "+theme.Dim.Render(truncRight(pr.URL, w-2)))
+	out = append(out, "  "+theme.Dim.Render(truncRight(sanitize(pr.URL), w-2)))
 	if pr.UnresolvedThreads > 0 && pr.State == "OPEN" {
 		out = append(out, "  "+theme.Info.Render("Run /grimoire:address-feedback to work through the review threads"))
 	}

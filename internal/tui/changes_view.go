@@ -171,7 +171,7 @@ func (m *Model) fileLines(w, h int) []string {
 	}
 	switch {
 	case st.viewErr != "":
-		return fitRows(wrap(theme.Bad.Render(st.viewErr), w), h)
+		return fitRows(wrap(theme.Bad.Render(sanitize(st.viewErr)), w), h)
 	case st.view == nil:
 		return fitRows([]string{theme.Dim.Render("Loading…")}, h)
 	}
@@ -186,7 +186,7 @@ func (m *Model) fileLines(w, h int) []string {
 		}
 		return fitRows([]string{theme.Warning.Render("too large to show (" + detail + ")")}, h)
 	case v.Note != "":
-		return fitRows(wrap(theme.Dim.Render(v.Note), w), h)
+		return fitRows(wrap(theme.Dim.Render(sanitize(v.Note)), w), h)
 	}
 	st.fileTop = max(min(st.fileTop, len(v.Lines)-h), 0)
 	out := make([]string, 0, h)

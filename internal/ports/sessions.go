@@ -185,6 +185,10 @@ type ChangedFile struct {
 	Binary   bool
 	Kind     FileKind
 	ModeOnly bool // only the file mode changed
+	// CountsUnknown means Added and Removed were not counted (a large
+	// untracked file, or the budget for counting ran out); the counts of the
+	// whole-file view tell once the file is opened.
+	CountsUnknown bool
 }
 
 // Line marks in a FileView.

@@ -37,6 +37,11 @@ type changesState struct {
 	rows      []tasks.TreeRow // the visible rows
 	top       int             // first visible tree row
 
+	// loadedOK is set once the list loaded without error; from then on a failed
+	// refresh keeps the explorer as it is and only sets refreshErr.
+	loadedOK   bool
+	refreshErr string
+
 	// The file view of the selected file.
 	seq      int             // bumped on every selection or reload; answers for an older one are dropped
 	view     *ports.FileView // nil until the first load of this task
@@ -236,7 +241,7 @@ func (m *Model) revealAndSelect(p string) tea.Cmd {
 
 // fileFP fingerprints a changed-file entry, to notice that a viewed file changed.
 func fileFP(f ports.ChangedFile) string {
-	return fmt.Sprintf("%s|%s|%s|%d|%d|%t|%t", f.Status, f.Path, f.OldPath, f.Added, f.Removed, f.Binary, f.ModeOnly)
+	return fmt.Sprintf("%s|%s|%s|%d|%d|%t|%t|%t", f.Status, f.Path, f.OldPath, f.Added, f.Removed, f.Binary, f.ModeOnly, f.CountsUnknown)
 }
 
 // viewedMarks is the task's marks, never nil.
@@ -377,8 +382,11 @@ func (m *Model) changesHeader(w int) string {
 		return ansi.Truncate(left, w, "…")
 	}
 	right := fmt.Sprintf("%d files ", c.Totals.Files) + theme.Good.Render(fmt.Sprintf("+%d", c.Totals.Added)) + " " +
-		theme.Bad.Render(fmt.Sprintf("−%d", c.Totals.Removed)) +
-		theme.Dim.Render(fmt.Sprintf(" · %d/%d viewed", m.viewedCount(), c.Totals.Files))
+		theme.Bad.Render(fmt.Sprintf("−%d", c.Totals.Removed))
+	if c.Totals.Unknown > 0 {
+		right += theme.Dim.Render(" +?") // some files have no counts yet
+	}
+	right += theme.Dim.Render(fmt.Sprintf(" · %d/%d viewed", m.viewedCount(), c.Totals.Files))
 	return spread(left, right, w)
 }
 
@@ -389,6 +397,10 @@ func (m *Model) prSummary(w int) string {
 	if base := m.ws.changes.Base; base != "" {
 		right = theme.Dim.Render("vs " + base)
 	}
+	if err := m.ws.chg.refreshErr; err != "" {
+		// The explorer stays as it was; the failed refresh takes the pull request's place.
+		return spread(theme.Warning.Render(truncRight("refresh failed: "+sanitize(err), max(w-ansi.StringWidth(right)-1, 10))), right, w)
+	}
 	lines := m.prLines(w)
 	if len(lines) == 0 {
 		return right
@@ -396,22 +408,47 @@ func (m *Model) prSummary(w int) string {
 	return spread(lines[0], right, w)
 }
 
-// countsText renders "+12 −3" (or "bin"); plain drops the colors.
-func countsText(added, removed int, binary, plain bool) string {
+// countsText renders "+12 −3" (or "bin"); unknown adds "+?" for files that were
+// not counted. plain drops the colors.
+func countsText(added, removed int, binary, unknown, plain bool) string {
 	if binary {
 		if plain {
 			return "bin"
 		}
 		return theme.Dim.Render("bin")
 	}
-	if added == 0 && removed == 0 {
-		return ""
+	var out string
+	if added != 0 || removed != 0 {
+		a, r := fmt.Sprintf("+%d", added), fmt.Sprintf("−%d", removed)
+		out = a + " " + r
+		if !plain {
+			out = theme.Good.Render(a) + " " + theme.Bad.Render(r)
+		}
 	}
-	a, r := fmt.Sprintf("+%d", added), fmt.Sprintf("−%d", removed)
-	if plain {
-		return a + " " + r
+	if unknown {
+		q := "+?"
+		if !plain {
+			q = theme.Dim.Render(q)
+		}
+		if out != "" {
+			out += " "
+		}
+		out += q
 	}
-	return theme.Good.Render(a) + " " + theme.Bad.Render(r)
+	return out
+}
+
+// viewCounts counts the added and removed lines of a whole-file view.
+func viewCounts(lines []ports.FileLine) (added, removed int) {
+	for _, l := range lines {
+		switch l.Mark {
+		case ports.MarkAdded:
+			added++
+		case ports.MarkRemoved:
+			removed++
+		}
+	}
+	return added, removed
 }
 
 // treeLines renders the visible slice of the tree in exactly h rows, keeping
@@ -446,20 +483,20 @@ func (m *Model) treeRow(r tasks.TreeRow, selected bool, w int) string {
 		if m.ws.chg.collapsed[r.Path] {
 			glyph = "▸"
 		}
-		left = indent + glyph + " " + r.Name + "/"
+		left = indent + glyph + " " + sanitize(r.Name) + "/"
 		right = fmt.Sprintf("%d files", r.Files)
-		if c := countsText(r.Added, r.Removed, false, selected); c != "" {
+		if c := countsText(r.Added, r.Removed, false, r.Unknown, selected); c != "" {
 			right += " " + c
 		}
 	} else {
 		f := m.ws.changes.Files[r.File]
-		name := r.Name
+		name := sanitize(r.Name)
 		if f.OldPath != "" {
 			old := path.Base(f.OldPath)
 			if path.Dir(f.OldPath) != path.Dir(f.Path) {
 				old = f.OldPath
 			}
-			name = old + " → " + name
+			name = sanitize(old) + " → " + name
 		}
 		mark := ""
 		if m.isViewed(f) {
@@ -470,7 +507,7 @@ func (m *Model) treeRow(r tasks.TreeRow, selected bool, w int) string {
 		} else {
 			left = indent + statusStyle(f.Status).Render(f.Status) + " " + name + theme.Good.Render(mark)
 		}
-		right = countsText(f.Added, f.Removed, f.Binary, selected)
+		right = countsText(f.Added, f.Removed, f.Binary, f.CountsUnknown, selected)
 	}
 	line := bar + spread(left, right, w-1)
 	if selected {
@@ -495,9 +532,9 @@ func (m *Model) changesStrip(w int) string {
 	}
 	total := len(m.ws.changes.Files)
 	if n == 0 {
-		return theme.Dim.Render(truncLeft("directory "+st.sel, w))
+		return theme.Dim.Render(truncLeft("directory "+sanitize(st.sel), w))
 	}
-	return theme.Dim.Render(fmt.Sprintf("file %d/%d ", n, total)) + truncLeft(st.sel, w-len(fmt.Sprintf("file %d/%d ", n, total)))
+	return theme.Dim.Render(fmt.Sprintf("file %d/%d ", n, total)) + truncLeft(sanitize(st.sel), w-len(fmt.Sprintf("file %d/%d ", n, total)))
 }
 
 // changesSeparator is the one line between the tree and the file view: the
@@ -507,12 +544,17 @@ func (m *Model) changesSeparator(w, treeH int) string {
 	var label string
 	if i := m.changeRowIndex(); i >= 0 {
 		r := st.rows[i]
-		label = theme.Text.Bold(true).Render(r.Path)
+		label = theme.Text.Bold(true).Render(sanitize(r.Path))
 		if r.Dir {
-			label += theme.Dim.Render(fmt.Sprintf(" · %d files ", r.Files)) + countsText(r.Added, r.Removed, false, false)
+			label += theme.Dim.Render(fmt.Sprintf(" · %d files ", r.Files)) + countsText(r.Added, r.Removed, false, r.Unknown, false)
 		} else {
 			f := m.ws.changes.Files[r.File]
-			if c := countsText(f.Added, f.Removed, f.Binary, false); c != "" {
+			added, removed, unknown := f.Added, f.Removed, f.CountsUnknown
+			if unknown && st.view != nil && st.viewPath == f.Path {
+				added, removed = viewCounts(st.view.Lines) // the opened file tells its counts
+				unknown = false
+			}
+			if c := countsText(added, removed, f.Binary, unknown, false); c != "" {
 				label += " " + c
 			}
 			label += m.fileBadges()

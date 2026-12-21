@@ -267,3 +267,75 @@ func TestResolveInside(t *testing.T) {
 		}
 	}
 }
+
+// Counting untracked files is bounded per file and per listing; the rest are
+// listed with unknown counts.
+func TestChangedFilesUntrackedCountingIsBounded(t *testing.T) {
+	ctx := context.Background()
+	g := New()
+	_, wt := newRepo(t)
+	writeIn(t, wt, "a-small.txt", "1\n2\n3\n")
+	writeIn(t, wt, "b-big.txt", strings.Repeat("line\n", maxCountFileBytes/5+10)) // over the per-file limit
+	writeIn(t, wt, "c-small.txt", "x\n")
+
+	files, _, err := g.ChangedFiles(ctx, wt, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := byPath(files)
+	if f := m["a-small.txt"]; f.Added != 3 || f.CountsUnknown {
+		t.Errorf("a-small: %+v", f)
+	}
+	if f := m["b-big.txt"]; !f.CountsUnknown || f.Added != 0 || f.Binary {
+		t.Errorf("b-big (over the per-file limit): %+v", f)
+	}
+	if f := m["c-small.txt"]; f.Added != 1 || f.CountsUnknown {
+		t.Errorf("c-small: %+v", f)
+	}
+
+	// With a budget of 7 bytes only the first small file fits (6 bytes).
+	old := untrackedCountBudget
+	untrackedCountBudget = 7
+	t.Cleanup(func() { untrackedCountBudget = old })
+	files, _, err = g.ChangedFiles(ctx, wt, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = byPath(files)
+	if f := m["a-small.txt"]; f.Added != 3 || f.CountsUnknown {
+		t.Errorf("budget: a-small %+v", f)
+	}
+	if f := m["c-small.txt"]; !f.CountsUnknown {
+		t.Errorf("budget: c-small should be unknown once the budget is spent: %+v", f)
+	}
+}
+
+// A file the list could not count shows its real counts and content when opened.
+func TestFileViewOfUncountedFileStillWorks(t *testing.T) {
+	_, wt := newRepo(t)
+	// Over the 64 KB counting limit, but under the 5000-line and 1 MB view limits.
+	writeIn(t, wt, "big.txt", strings.Repeat(strings.Repeat("x", 700)+"\n", 100))
+	files, _, err := New().ChangedFiles(context.Background(), wt, "main")
+	if err != nil || !byPath(files)["big.txt"].CountsUnknown {
+		t.Fatalf("setup: %+v %v", files, err)
+	}
+	v := viewOf(t, wt, "big.txt")
+	if len(v.Lines) != 100 || v.TooLarge {
+		t.Errorf("%d lines, tooLarge %v", len(v.Lines), v.TooLarge)
+	}
+}
+
+func TestCountFileLinesIsBounded(t *testing.T) {
+	dir := t.TempDir()
+	writeIn(t, dir, "f.txt", "a\nb\nc\n")
+	p := filepath.Join(dir, "f.txt")
+	if got := countFileLines(p); got != 3 {
+		t.Errorf("count = %d, want 3", got)
+	}
+	old := maxCountBytes
+	maxCountBytes = 4
+	t.Cleanup(func() { maxCountBytes = old })
+	if got := countFileLines(p); got != 0 {
+		t.Errorf("a file over the limit was counted: %d", got)
+	}
+}

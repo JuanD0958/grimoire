@@ -33,6 +33,7 @@ func changesModel(files ...ports.ChangedFile) *Model {
 		Branch: ports.BranchState{Exists: true, Unmerged: 2},
 	}
 	m.ws.loaded[tabChanges] = true
+	m.ws.chg.loadedOK = true
 	m.syncChanges()
 	return m
 }
@@ -852,5 +853,133 @@ func TestChangesMarkDroppedWhenFileLeavesTheList(t *testing.T) {
 	reload(t, m, files[1])
 	if len(m.viewedMarks()) != 0 {
 		t.Errorf("marks: %v", m.viewedMarks())
+	}
+}
+
+// ------------------------------------------------------- review feedback
+
+// hostile holds control sequences a repository could put in a name: an OSC
+// title, a clipboard write, a screen clear and a newline.
+const hostile = "x\x1b]0;pwned\x07\x1b]52;c;aGk=\x07\x1b[2J\nz"
+
+func assertNoControl(t *testing.T, where, out string) {
+	t.Helper()
+	for _, bad := range []string{"\x1b]", "\x07", "\x1b[2J", "\x1b[H"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("%s: control sequence %q reached the output", where, bad)
+		}
+	}
+}
+
+// Review 1: names, rename sources, notes, errors and pull request text from the
+// repository are cleaned before they are drawn.
+func TestChangesHostileNamesAreSanitized(t *testing.T) {
+	rename := cfile("dir"+hostile+"/new"+hostile+".go", "R", 0, 0)
+	rename.OldPath = "old" + hostile + "/old" + hostile + ".go"
+	m := changesModel(rename, cfile("b.go", "M", 1, 0))
+	m.ws.pr = &ports.PullRequest{Number: 1, Title: "t" + hostile, State: "OPEN", URL: "https://x/" + hostile,
+		Checks: []ports.Check{{Name: "c" + hostile, State: ports.CheckFail}}}
+	withTasks(m, map[string]ports.FileView{rename.Path: {Note: "symlink → " + hostile}})
+	load(t, m, m.loadSelectedNow())
+
+	wide := m.changesLines(120, 30)
+	if len(wide) != 30 {
+		t.Fatalf("%d rows: a newline in a name broke the layout", len(wide))
+	}
+	assertNoControl(t, "tree, separator and note", strings.Join(wide, "\n"))
+	assertNoControl(t, "pull request lines", strings.Join(m.prLines(120), "\n"))
+	short := m.changesLines(120, 12) // the strip stands in for the tree
+	assertNoControl(t, "strip", strings.Join(short, "\n"))
+	press(m, "g") // the directory row
+	assertNoControl(t, "directory row", strings.Join(m.changesLines(120, 30), "\n"))
+	if got := plain(m.changesLines(120, 30)); !strings.Contains(got, "x·]0;pwned·") {
+		t.Errorf("the name is not shown with dots in place of control characters:\n%s", got)
+	}
+
+	// A load error carries the file name too.
+	m2 := changesModel(cfile("a"+hostile, "M", 1, 0))
+	withTasks(m2, nil)
+	m2.opts.Tasks.(stubTasks).errs["a"+hostile] = errors.New("git diff a" + hostile + ": boom")
+	load(t, m2, m2.loadSelectedNow())
+	out := strings.Join(m2.changesLines(120, 30), "\n")
+	assertNoControl(t, "load error", out)
+	if !strings.Contains(plain(strings.Split(out, "\n")), "boom") {
+		t.Errorf("the error is missing:\n%s", plain(strings.Split(out, "\n")))
+	}
+}
+
+// Review 2: a failed refresh keeps the list, the selection and the viewed
+// marks, and says so on the pull request line; the next good load clears it.
+func TestChangesFailedRefreshKeepsState(t *testing.T) {
+	files := []ports.ChangedFile{cfile("a.go", "M", 1, 0), cfile("b.go", "M", 1, 0), cfile("c.go", "M", 1, 0)}
+	m := changesModel(files...)
+	withTasks(m, map[string]ports.FileView{"a.go": numbered(5, 2), "b.go": numbered(5, 2), "c.go": numbered(5, 2)})
+	press(m, "v", "j", "v", "j")
+	if selected(m) != "c.go" || m.viewedCount() != 2 {
+		t.Fatalf("setup: %q, %d marks", selected(m), m.viewedCount())
+	}
+
+	cmd := m.onWsMsg(wsMsg{key: m.ws.key, tab: tabChanges, err: errors.New("git status: index.lock exists" + hostile)})
+	if cmd != nil {
+		t.Error("a failed refresh loads a file")
+	}
+	if selected(m) != "c.go" || m.viewedCount() != 2 || len(m.ws.changes.Files) != 3 {
+		t.Errorf("state lost: selected %q, %d marks, %d files", selected(m), m.viewedCount(), len(m.ws.changes.Files))
+	}
+	if m.ws.err[tabChanges] != "" {
+		t.Error("the tab shows an error screen instead of the explorer")
+	}
+	lines := m.changesLines(120, 30)
+	out := plain(lines)
+	if !strings.Contains(out, "refresh failed: git status: index.lock exists") || !strings.Contains(out, "c.go") {
+		t.Errorf("banner or explorer missing:\n%s", out)
+	}
+	assertNoControl(t, "refresh banner", strings.Join(lines, "\n"))
+
+	reload(t, m, files...) // the next refresh works
+	if strings.Contains(plain(m.changesLines(120, 30)), "refresh failed") || m.viewedCount() != 2 || selected(m) != "c.go" {
+		t.Errorf("after a good refresh: %q, %d marks\n%s", selected(m), m.viewedCount(), plain(m.changesLines(120, 30)))
+	}
+}
+
+// The first load failing still shows the error, as before: there is nothing to keep.
+func TestChangesFirstLoadErrorShowsError(t *testing.T) {
+	m := New(Options{})
+	m.workspaceTab, m.ws = tabChanges, newWsState("T-1")
+	m.onWsMsg(wsMsg{key: "T-1", tab: tabChanges, err: errors.New("not a git repository")})
+	if m.ws.err[tabChanges] != "not a git repository" {
+		t.Errorf("err = %q", m.ws.err[tabChanges])
+	}
+	// Once a load has worked, errors no longer replace the tab.
+	m.onWsMsg(wsMsg{key: "T-1", tab: tabChanges, changes: tasks.Changes{Files: []ports.ChangedFile{cfile("a.go", "M", 1, 0)}}})
+	m.onWsMsg(wsMsg{key: "T-1", tab: tabChanges, err: errors.New("boom")})
+	if m.ws.err[tabChanges] != "" || m.ws.chg.refreshErr != "boom" {
+		t.Errorf("err %q, refreshErr %q", m.ws.err[tabChanges], m.ws.chg.refreshErr)
+	}
+}
+
+// Review 3 (display): files whose lines were not counted show +?, the header
+// says some are missing, and opening the file shows its real counts.
+func TestChangesUnknownCounts(t *testing.T) {
+	big := cfile("big.txt", "?", 0, 0)
+	big.CountsUnknown = true
+	m := changesModel(cfile("a/x.go", "M", 3, 1), cfile("a/y.txt", "?", 0, 0), big)
+	m.ws.changes.Files[1].CountsUnknown = true
+	m.ws.changes.Totals = tasks.TotalsOf(m.ws.changes.Files)
+	m.syncChanges()
+	withTasks(m, map[string]ports.FileView{"big.txt": {Lines: []ports.FileLine{
+		{Mark: "+", New: 1, Text: "a"}, {Mark: "+", New: 2, Text: "b"}, {Mark: "+", New: 3, Text: "c"}}}})
+
+	out := plain(m.changesLines(120, 30))
+	if !strings.Contains(out, "3 files +3 −1 +?") {
+		t.Errorf("header does not mark the missing counts:\n%s", out)
+	}
+	if !strings.Contains(out, "big.txt") || !strings.Contains(out, "+?") || !strings.Contains(out, "2 files +3 −1 +?") {
+		t.Errorf("rows:\n%s", out)
+	}
+	press(m, "G")
+	load(t, m, m.loadSelectedNow())
+	if sep := plain(m.changesLines(120, 30)); !strings.Contains(sep, "─ big.txt +3 −0") {
+		t.Errorf("the opened file does not show its counts:\n%s", sep)
 	}
 }
