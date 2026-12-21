@@ -244,21 +244,23 @@ func (m *Model) settingsCmd() tea.Cmd {
 	}
 }
 
-func (m *Model) integrationCmd(busy string, fn func() (string, error), bindTo string) tea.Cmd {
-	m.busy = busy
-	return func() tea.Msg {
-		notice, err := fn()
+// integrationCmd runs an integration action. cancellable is true only for the
+// connection tests, which check before they write anything (the service saves
+// after a successful test); imports and removals are not cancellable. fn gets
+// the action's own context.
+func (m *Model) integrationCmd(busy string, cancellable bool, fn func(ctx context.Context) (string, error), bindTo string) tea.Cmd {
+	return m.runBusy(busy, cancellable, func(ctx context.Context) tea.Msg {
+		notice, err := fn(ctx)
 		return integrationDoneMsg{notice: notice, err: err, bindTo: bindTo}
-	}
+	})
 }
 
 func (m *Model) projectsCmd(source string) tea.Cmd {
-	tick, ctx, env := m.opts.Tickets, m.ctx, m.env
-	m.busy = "Loading projects…"
-	return func() tea.Msg {
+	tick, env := m.opts.Tickets, m.env
+	return m.runBusy("Loading projects…", true, func(ctx context.Context) tea.Msg {
 		ps, err := tick.AvailableProjects(ctx, env, source)
 		return projectsMsg{source: source, projects: ps, err: err}
-	}
+	})
 }
 
 // autoBindCmd binds the environment when the source's choice is fixed, or
@@ -303,13 +305,24 @@ func (m *Model) onSettingsMsg(msg settingsMsg) {
 }
 
 func (m *Model) onIntegrationDone(msg integrationDoneMsg) tea.Cmd {
-	m.busy = ""
+	cancelled := m.endBusy(msg.err)
 	if msg.err != nil {
-		if m.modal == modalJiraForm || m.modal == modalLinearForm || m.modal == modalGitHubForm {
+		inForm := m.modal == modalJiraForm || m.modal == modalLinearForm || m.modal == modalGitHubForm
+		switch {
+		case cancelled:
+			m.setCancelled() // nothing was saved; a form stays open to resubmit
+			if inForm {
+				m.set.err = m.notice // the form covers the status bar
+			}
+		case inForm:
 			m.set.err = shortErr(msg.err)
 			return nil
+		default:
+			m.setNotice(shortErr(msg.err), true)
 		}
-		m.setNotice(shortErr(msg.err), true)
+		if inForm {
+			return nil
+		}
 		return m.settingsCmd()
 	}
 	m.modal = modalNone
@@ -322,9 +335,13 @@ func (m *Model) onIntegrationDone(msg integrationDoneMsg) tea.Cmd {
 }
 
 func (m *Model) onProjectsMsg(msg projectsMsg) {
-	m.busy = ""
+	cancelled := m.endBusy(msg.err)
 	if msg.err != nil {
-		m.setNotice(shortErr(msg.err), true)
+		if cancelled {
+			m.setCancelled()
+		} else {
+			m.setNotice(shortErr(msg.err), true)
+		}
 		return
 	}
 	sort.Slice(msg.projects, func(i, j int) bool { return msg.projects[i].Key < msg.projects[j].Key })
@@ -376,18 +393,18 @@ func (m *Model) activateSettingsRow() tea.Cmd {
 		}
 		m.modal = modalSource
 	case setJira:
-		return m.integrationCmd("Testing "+row.jira.ID+"…", func() (string, error) {
-			acct, err := m.opts.Integrations.CheckJira(m.ctx, row.jira.ID)
+		return m.integrationCmd("Testing "+row.jira.ID+"…", true, func(ctx context.Context) (string, error) {
+			acct, err := m.opts.Integrations.CheckJira(ctx, row.jira.ID)
 			return "jira:" + row.jira.ID + " OK · " + acct, err
 		}, "")
 	case setLinear:
-		return m.integrationCmd("Testing "+row.linear.ID+"…", func() (string, error) {
-			acct, err := m.opts.Integrations.CheckLinear(m.ctx, row.linear.ID)
+		return m.integrationCmd("Testing "+row.linear.ID+"…", true, func(ctx context.Context) (string, error) {
+			acct, err := m.opts.Integrations.CheckLinear(ctx, row.linear.ID)
 			return "linear:" + row.linear.ID + " OK · " + acct, err
 		}, "")
 	case setGitHub:
-		return m.integrationCmd("Testing "+row.github.ID+"…", func() (string, error) {
-			acct, err := m.opts.Integrations.CheckGitHub(m.ctx, row.github.ID)
+		return m.integrationCmd("Testing "+row.github.ID+"…", true, func(ctx context.Context) (string, error) {
+			acct, err := m.opts.Integrations.CheckGitHub(ctx, row.github.ID)
 			return "github:" + row.github.ID + " OK · " + acct, err
 		}, "")
 	}
@@ -472,17 +489,17 @@ func (m *Model) onJiraFormKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.set.inputs[m.set.focus].Focus()
 		}
 		v := func(i int) string { return strings.TrimSpace(m.set.inputs[i].Value()) }
-		integ, ctx := m.opts.Integrations, m.ctx
+		integ := m.opts.Integrations
 		m.set.err = ""
 		if m.set.rotate != "" {
 			id, token := m.set.rotate, v(3)
-			return m, m.integrationCmd("Testing token…", func() (string, error) {
+			return m, m.integrationCmd("Testing token…", true, func(ctx context.Context) (string, error) {
 				acct, err := integ.RotateJira(ctx, id, token)
 				return "Token rotated · " + acct, err
 			}, "")
 		}
 		id, site, email, token := v(0), v(1), v(2), v(3)
-		return m, m.integrationCmd("Testing connection…", func() (string, error) {
+		return m, m.integrationCmd("Testing connection…", true, func(ctx context.Context) (string, error) {
 			acct, err := integ.AddJira(ctx, id, site, email, token)
 			return "Connected to Jira as " + acct, err
 		}, integration.TicketSource("jira", id))
@@ -495,13 +512,13 @@ func (m *Model) onJiraFormKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *Model) onImportKey(k string) (tea.Model, tea.Cmd) {
 	switch k {
 	case "y", "enter":
-		integ, ctx := m.opts.Integrations, m.ctx
+		integ := m.opts.Integrations
 		id := "work"
 		if _, taken := m.set.cfg.FindJira(id); taken {
 			id = "imported"
 		}
 		m.modal = modalNone
-		return m, m.integrationCmd("Importing and testing…", func() (string, error) {
+		return m, m.integrationCmd("Importing and testing…", false, func(ctx context.Context) (string, error) {
 			acct, err := integ.ImportLegacy(ctx, id)
 			return "Imported Jira as jira:" + id + " · " + acct, err
 		}, integration.TicketSource("jira", id))
@@ -519,24 +536,24 @@ func (m *Model) onRemoveKey(k string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		row := rows[m.set.idx]
-		integ, ctx := m.opts.Integrations, m.ctx
+		integ := m.opts.Integrations
 		switch row.kind {
 		case setJira:
 			id := row.jira.ID
 			m.modal = modalNone
-			return m, m.integrationCmd("Removing…", func() (string, error) {
+			return m, m.integrationCmd("Removing…", false, func(ctx context.Context) (string, error) {
 				return "Removed jira:" + id + " and its token", integ.RemoveJira(ctx, id)
 			}, "")
 		case setLinear:
 			id := row.linear.ID
 			m.modal = modalNone
-			return m, m.integrationCmd("Removing…", func() (string, error) {
+			return m, m.integrationCmd("Removing…", false, func(ctx context.Context) (string, error) {
 				return "Removed linear:" + id + " and its key", integ.RemoveLinear(ctx, id)
 			}, "")
 		case setGitHub:
 			id := row.github.ID
 			m.modal = modalNone
-			return m, m.integrationCmd("Removing…", func() (string, error) {
+			return m, m.integrationCmd("Removing…", false, func(ctx context.Context) (string, error) {
 				return "Removed github:" + id, integ.RemoveGitHub(ctx, id)
 			}, "")
 		}
@@ -662,7 +679,7 @@ func (m *Model) jiraFormView() string {
 	if m.set.err != "" {
 		b.WriteString("\n" + theme.Bad.Render(m.set.err) + "\n")
 	}
-	b.WriteString("\n" + theme.Dim.Render("tab next · ⏎ next/test & save · esc cancel"))
+	b.WriteString("\n" + m.formHint("tab next · ⏎ next/test & save · esc cancel"))
 	return theme.Modal().Width(min(72, m.w-4)).Render(b.String())
 }
 

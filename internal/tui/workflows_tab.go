@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -277,12 +278,11 @@ func (m *Model) onBuiltinUpdateKey(k string) (tea.Model, tea.Cmd) {
 	case "y":
 		id := m.wft.updID
 		m.modal = modalNone
-		wf, ctx := m.opts.Workflows, m.ctx
-		m.busy = "Updating " + id + "…"
-		return m, func() tea.Msg {
+		wf := m.opts.Workflows
+		return m, m.runBusy("Updating "+id+"…", false, func(ctx context.Context) tea.Msg {
 			b, err := wf.UpdateBuiltin(ctx, id)
 			return builtinUpdatedMsg{id: id, backup: b, err: err}
-		}
+		})
 	case "n", "esc":
 		m.modal = modalNone
 	}
@@ -290,7 +290,7 @@ func (m *Model) onBuiltinUpdateKey(k string) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) onBuiltinUpdated(msg builtinUpdatedMsg) tea.Cmd {
-	m.busy = ""
+	m.endBusy(nil)
 	if msg.err != nil {
 		m.setNotice(msg.err.Error(), true)
 		return nil

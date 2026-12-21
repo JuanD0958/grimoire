@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -52,16 +53,16 @@ func (m *Model) onLinearFormKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.set.lin[1].Focus()
 		}
 		id, key := strings.TrimSpace(m.set.lin[0].Value()), strings.TrimSpace(m.set.lin[1].Value())
-		integ, ctx := m.opts.Integrations, m.ctx
+		integ := m.opts.Integrations
 		m.set.err = ""
 		if m.set.rotate != "" {
 			id := m.set.rotate
-			return m, m.integrationCmd("Testing key…", func() (string, error) {
+			return m, m.integrationCmd("Testing key…", true, func(ctx context.Context) (string, error) {
 				acct, err := integ.RotateLinear(ctx, id, key)
 				return "Key rotated · " + acct, err
 			}, "")
 		}
-		return m, m.integrationCmd("Testing connection…", func() (string, error) {
+		return m, m.integrationCmd("Testing connection…", true, func(ctx context.Context) (string, error) {
 			acct, err := integ.AddLinear(ctx, id, key)
 			return "Connected to Linear as " + acct, err
 		}, integration.TicketSource("linear", id))
@@ -74,10 +75,10 @@ func (m *Model) onLinearFormKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *Model) onImportLinearKey(k string) (tea.Model, tea.Cmd) {
 	switch k {
 	case "y", "enter":
-		integ, ctx := m.opts.Integrations, m.ctx
+		integ := m.opts.Integrations
 		id := "personal"
 		m.modal = modalNone
-		return m, m.integrationCmd("Importing and testing…", func() (string, error) {
+		return m, m.integrationCmd("Importing and testing…", false, func(ctx context.Context) (string, error) {
 			acct, err := integ.ImportLegacyLinear(ctx, id)
 			return "Imported Linear as linear:" + id + " · " + acct, err
 		}, integration.TicketSource("linear", id))
@@ -119,7 +120,7 @@ func (m *Model) linearFormView() string {
 	if m.set.err != "" {
 		b.WriteString("\n" + theme.Bad.Render(m.set.err) + "\n")
 	}
-	b.WriteString("\n" + theme.Dim.Render("tab next · ⏎ next/test & save · esc cancel"))
+	b.WriteString("\n" + m.formHint("tab next · ⏎ next/test & save · esc cancel"))
 	return theme.Modal().Width(min(72, m.w-4)).Render(b.String())
 }
 

@@ -41,7 +41,23 @@ func (m *Model) onPlan(msg planMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.busy != "" && m.modal == modalNone && m.mode == modeNAV {
-		return m, nil // a blocking action is in progress
+		return m.onBusyKey(msg.String()) // a blocking action is in progress
+	}
+	if m.busy != "" && m.isFormModal() {
+		// The form stays open while its action runs: no second submit, and
+		// Esc cancels the action instead of closing the form.
+		switch msg.String() {
+		case "enter":
+			return m, nil
+		case "esc":
+			m.pressEsc()
+			return m, nil
+		case "ctrl+c": // q types into the form, so ctrl+c is the way out
+			if !m.bz.shutdown {
+				m.quitBack, m.modal = m.modal, modalQuit
+			}
+			return m, nil
+		}
 	}
 	if m.mode == modeTERM && m.modal == modalNone && m.screen == screenMain {
 		return m.onTermKey(msg)
@@ -77,10 +93,11 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case modalQuit:
 		switch k {
 		case "y", "enter":
-			m.modal = modalNone
+			m.modal, m.quitBack = modalNone, modalNone
+			m.cancelBusyAction() // before the sessions stop
 			return m, m.shutdownCmd()
 		case "n", "esc", "q":
-			m.modal = modalNone
+			m.modal, m.quitBack = m.quitBack, modalNone // back to the form it covered
 		}
 		return m, nil
 	case modalPreflight:
@@ -171,7 +188,7 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch k {
 	case "q", "ctrl+c":
 		if m.opts.Sessions != nil && m.opts.Sessions.LiveCount() > 0 {
-			m.modal = modalQuit
+			m.modal, m.quitBack = modalQuit, modalNone
 			return m, nil
 		}
 		return m, m.shutdownCmd()

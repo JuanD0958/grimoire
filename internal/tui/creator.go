@@ -18,14 +18,13 @@ type Creator interface {
 
 // startCreatorCmd creates the creator task and opens its session (I/O in a Cmd).
 func (m *Model) startCreatorCmd(req workflow.CreatorRequest) tea.Cmd {
-	cr, sess, ctx, env := m.opts.Creator, m.opts.Sessions, m.ctx, m.env
-	m.busy = "Starting the workflow creator…"
-	return func() tea.Msg {
+	cr, sess, env := m.opts.Creator, m.opts.Sessions, m.env
+	return m.runBusy("Starting the workflow creator…", false, func(ctx context.Context) tea.Msg {
 		tk, err := cr.Start(ctx, env, req)
 		if err != nil {
 			return openedMsg{err: err}
 		}
 		id, err := sess.StartNew(ctx, env, tk)
 		return openedMsg{id: id, err: err}
-	}
+	})
 }

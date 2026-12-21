@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -164,29 +165,31 @@ func (m *Model) ensurePolling() tea.Cmd {
 }
 
 func (m *Model) resumeCmd(key, id string) tea.Cmd {
-	s, ctx, env := m.opts.Sessions, m.ctx, m.env
-	m.busy = "Resuming " + key + "…"
-	return func() tea.Msg {
+	s, env := m.opts.Sessions, m.env
+	return m.runBusy("Resuming "+key+"…", true, func(ctx context.Context) tea.Msg {
 		t, sess, err := s.Lookup(ctx, env, key, id)
 		if err != nil {
 			return openedMsg{err: err}
 		}
 		rid, err := s.Resume(ctx, env, t, sess)
 		return openedMsg{id: rid, err: err}
-	}
+	})
 }
 
 func (m *Model) terminateCmd(id string) tea.Cmd {
 	s := m.opts.Sessions
-	m.busy = "Stopping session…"
-	return func() tea.Msg {
+	return m.runBusy("Stopping session…", false, func(context.Context) tea.Msg {
 		_ = s.Terminate(id)
 		return terminatedMsg{}
-	}
+	})
 }
 
 func (m *Model) shutdownCmd() tea.Cmd {
-	m.busy = "Stopping sessions…"
+	if m.bz.shutdown {
+		return nil
+	}
+	m.beginBusy("Stopping sessions…", false)
+	m.bz.shutdown = true
 	if m.opts.Sessions == nil {
 		return tea.Quit
 	}

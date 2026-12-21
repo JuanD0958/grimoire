@@ -223,13 +223,19 @@ func (m *Model) artifactCmd1(key string, st workflow.Stage) tea.Cmd {
 	}
 }
 
+// wfAction runs a state-changing plan action; it is not cancellable.
 func (m *Model) wfAction(busy string, fn func() (string, string, error)) tea.Cmd {
+	return m.wfActionCtx(busy, false, func(context.Context) (string, string, error) { return fn() })
+}
+
+// wfActionCtx is wfAction for a read-only action that Esc may cancel: fn gets
+// the action's own context.
+func (m *Model) wfActionCtx(busy string, cancellable bool, fn func(context.Context) (string, string, error)) tea.Cmd {
 	key, _ := m.planTask()
-	m.busy = busy
-	return func() tea.Msg {
-		notice, send, err := fn()
+	return m.runBusy(busy, cancellable, func(ctx context.Context) tea.Msg {
+		notice, send, err := fn(ctx)
 		return wfActionMsg{notice: notice, err: err, key: key, send: send}
-	}
+	})
 }
 
 // runNextStage is `f`: check readiness, then type /grimoire:<skill> into the
@@ -244,8 +250,8 @@ func (m *Model) runNextStage() tea.Cmd {
 		m.setNotice("Open "+key+"'s session first (⏎), then press f", true)
 		return nil
 	}
-	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
-	return m.wfAction("Checking next stage…", func() (string, string, error) {
+	wf, env := m.opts.Workflows, m.env
+	return m.wfActionCtx("Checking next stage…", true, func(ctx context.Context) (string, string, error) {
 		st, ready, why, err := wf.Next(ctx, env, key)
 		switch {
 		case err != nil:
@@ -374,10 +380,13 @@ func (m *Model) planStage() (workflow.Stage, bool) {
 }
 
 func (m *Model) onWfAction(msg wfActionMsg) tea.Cmd {
-	m.busy = ""
-	if msg.err != nil {
+	cancelled := m.endBusy(msg.err)
+	switch {
+	case cancelled:
+		m.setCancelled()
+	case msg.err != nil:
 		m.setNotice(msg.err.Error(), true)
-	} else if msg.notice != "" {
+	case msg.notice != "":
 		m.setNotice(msg.notice, false)
 	}
 	if msg.send != "" {

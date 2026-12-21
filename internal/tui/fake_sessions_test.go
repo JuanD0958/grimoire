@@ -40,6 +40,13 @@ type fakeSessions struct {
 	prErr           error
 	starts          []string      // "KEY=branch override" per StartFromTicket
 	gate            chan struct{} // when set, CheckBranch blocks until it is closed
+	// Busy-action hooks (busy_test.go): preflightHold blocks Preflight until
+	// the context is cancelled or the channel closes; startHold blocks
+	// StartFromTicket until it closes, ignoring the context.
+	preflightHold chan struct{}
+	preflightCtx  context.Context // context the blocked Preflight saw
+	startHold     chan struct{}
+	shutdownHold  chan struct{} // blocks Shutdown until closed
 }
 
 func newFakeSessions() *fakeSessions {
@@ -141,6 +148,9 @@ func (f *fakeSessions) LastLaunch(context.Context, environment.Environment, task
 	return sessions.LaunchInfo{Argv: []string{"/usr/local/bin/agent", "--session-id", "abc", "--add-dir", "/code/esm-api/.grimoire/tasks/X"}, Dir: "/wt/X", Env: []string{"GRIMOIRE_SESSION_ID=abc"}}, true, nil
 }
 func (f *fakeSessions) Shutdown() {
+	if h := f.shutdownHold; h != nil {
+		<-h
+	}
 	f.mu.Lock()
 	f.shutdown = true
 	f.mu.Unlock()
@@ -192,7 +202,16 @@ func (f fakeTasks) List(context.Context, environment.Environment) ([]task.Task, 
 	defer f.s.mu.Unlock()
 	return append([]task.Task(nil), f.s.tasks...), nil
 }
-func (f fakeTasks) Preflight(_ context.Context, _ environment.Environment, req tasks.PreflightRequest) tasks.Preflight {
+func (f fakeTasks) Preflight(ctx context.Context, _ environment.Environment, req tasks.PreflightRequest) tasks.Preflight {
+	if h := f.s.preflightHold; h != nil {
+		f.s.mu.Lock()
+		f.s.preflightCtx = ctx
+		f.s.mu.Unlock()
+		select {
+		case <-h:
+		case <-ctx.Done():
+		}
+	}
 	pf := tasks.Preflight{Key: req.Key, Checks: []tasks.Check{{Name: "Repository", OK: true, Detail: "/code/esm-api"}}}
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
@@ -219,6 +238,9 @@ func (f fakeTasks) CheckBranch(_ context.Context, _ environment.Environment, req
 	return tasks.Check{Name: "Branch", OK: true, Detail: "new branch " + req.Branch}
 }
 func (f fakeTasks) StartFromTicket(_ context.Context, _ environment.Environment, t ticket.Ticket, opts tasks.StartOptions) (task.Task, error) {
+	if h := f.s.startHold; h != nil {
+		<-h
+	}
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
 	f.s.starts = append(f.s.starts, t.Key+"="+opts.Branch)
@@ -355,6 +377,11 @@ type fakeIntegrations struct {
 	imported bool
 	ghErr    error // returned by AddGitHub/CheckGitHub when set
 	removed  []string
+	// ghHold blocks AddGitHub until it closes; with ghHonorCtx it also returns
+	// ctx.Err() when the context is cancelled first (like a real network call).
+	ghHold     chan struct{}
+	ghHonorCtx bool
+	ghCalls    int
 }
 
 func (f *fakeIntegrations) List(context.Context) (integration.Config, error) {
@@ -399,7 +426,22 @@ func (f *fakeIntegrations) ImportLegacyLinear(ctx context.Context, id string) (s
 	return f.AddLinear(ctx, id, "")
 }
 func (f *fakeIntegrations) OpenLinearKeyPage() error { return nil }
-func (f *fakeIntegrations) AddGitHub(_ context.Context, id string) (string, error) {
+func (f *fakeIntegrations) AddGitHub(ctx context.Context, id string) (string, error) {
+	f.mu.Lock()
+	f.ghCalls++
+	hold, honor := f.ghHold, f.ghHonorCtx
+	f.mu.Unlock()
+	if hold != nil {
+		if honor {
+			select {
+			case <-hold:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		} else {
+			<-hold
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.ghErr != nil {
