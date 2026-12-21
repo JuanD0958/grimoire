@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/exp/golden"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/JuanD0958/grimoire/internal/domain/task"
@@ -32,13 +33,13 @@ func TestContextChangesActivityTabs(t *testing.T) {
 	waitAll(t, tm, "Launch command", "--session-id", "conventions.md")
 
 	tm.Type("D") // NAV: D → Changes
-	waitAll(t, tm, "Uncommitted (2)", "+// Retry retries.", "never pushed")
+	waitAll(t, tm, "2 files", "api/retry.go", "never pushed")
 
 	tm.Type("A")
 	waitAll(t, tm, "(by juan)", "/grimoire:plan for ESM-123")
 
 	tm.Type("[") // back to Changes
-	waitFor(t, tm, "d finish task")
+	waitFor(t, tm, "tab back")
 	frame := finalFrame(t, tm)
 	assertFrame(t, frame, 140, 44)
 }
@@ -123,7 +124,7 @@ func TestNarrowTabsHelpFinish(t *testing.T) {
 	tm.Type("j")
 	tm.Type("j") // LOCAL-1 (has a task)
 	tm.Type("D")
-	waitAll(t, tm, "Uncommitted")
+	waitAll(t, tm, "files")
 	tm.Type("?")
 	waitAll(t, tm, "j/k scroll")
 	tm.Type("j")
@@ -132,4 +133,37 @@ func TestNarrowTabsHelpFinish(t *testing.T) {
 	waitAll(t, tm, "Finish LOCAL-1")
 	frame := finalFrame(t, tm)
 	assertFrame(t, frame, 60, 20)
+}
+
+// LOCAL-12 R2.S2, R3.S1, R9.S5: the Changes tab opens on the explorer, shows the
+// selected file, and `d` still opens the finish modal.
+func TestChangesExplorerEndToEnd(t *testing.T) {
+	fs := newFakeSessions()
+	tm := teatest.NewTestModel(t, newModelWith(registered(), fs), teatest.WithInitialTermSize(140, 44))
+	waitFor(t, tm, "LOCAL-1")
+	tm.Type("jj") // LOCAL-1 task row
+	tm.Type("D")
+	waitAll(t, tm, "2 files", "▾ api/", "api/retry.go", "+ // Retry retries.", "change 1/1", "tab back")
+	tm.Type("j") // notes.txt
+	waitAll(t, tm, "notes.txt")
+	tm.Type("d")
+	waitAll(t, tm, "Finish LOCAL-1")
+}
+
+// LOCAL-12 goldens: the explorer over the file view, in a wide and a narrow terminal.
+func TestChangesExplorerGolden(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"wide", 140, 44}, {"small", 80, 24}} {
+		t.Run(size.name, func(t *testing.T) {
+			tm := teatest.NewTestModel(t, newModelWith(registered(), newFakeSessions()), teatest.WithInitialTermSize(size.w, size.h))
+			waitFor(t, tm, "ESM-123")
+			tm.Type("j")
+			tm.Type("j") // LOCAL-1 (has a task)
+			tm.Type("D")
+			waitAll(t, tm, "2 files", "Retry retries", "change 1/1")
+			golden.RequireEqual(t, []byte(finalFrame(t, tm)))
+		})
+	}
 }

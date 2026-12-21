@@ -33,7 +33,7 @@
 9. `/grimoire:plan` writes `plan.md`. The stage moves to `awaiting-approval`.
 10. The user presses the prefix key, then uppercase `P` to open the Plan tab. They read the plan and press `a` to approve. Grimoire records the approval in `task.yaml`.
 11. `/grimoire:implement-plan` runs. If the user calls it before approving, Grimoire blocks the prompt and explains why ([claude-adapter.md § Approval gating](../architecture/claude-adapter.md#approval-gating)).
-12. `/grimoire:review` writes `review.md`. The **Changes** tab shows the worktree diff against the base branch.
+12. `/grimoire:review` writes `review.md`. The **Changes** tab lists the files changed against the base branch as a tree; selecting one shows the whole file with the changes highlighted.
 
 ## J3 — Parallel tickets
 

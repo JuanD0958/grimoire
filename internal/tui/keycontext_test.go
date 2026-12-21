@@ -27,7 +27,7 @@ func TestKeyContext(t *testing.T) {
 		{"plan, workspace focus", 0, 1, true, keys.Plan},
 		{"plan shown, sidebar focus", 0, 1, false, keys.Tickets},
 		{"context", 0, 2, true, keys.Reader},
-		{"changes", 0, 3, true, keys.Reader},
+		{"changes", 0, 3, true, keys.Changes},
 		{"activity", 1, 4, true, keys.Reader},
 		{"workflows with a workspace tab shown", 2, 1, false, keys.Global},
 		{"plugins with a workspace tab shown", 3, 2, false, keys.Global},

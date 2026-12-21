@@ -26,6 +26,7 @@ var navHandlers = []handler{
 	}},
 	{"plan.go", "onPlanKey", []keys.Context{keys.Plan}, nil},
 	{"workspace_tabs.go", "onWsKey", []keys.Context{keys.Reader}, nil},
+	{"changes_tab.go", "onChangesKey", []keys.Context{keys.Changes}, nil},
 	{"workflows_tab.go", "onWorkflowsKey", []keys.Context{keys.Workflows, keys.WorkflowPreview}, nil},
 	{"plugins_tab.go", "onPluginsKey", []keys.Context{keys.Plugins}, nil},
 	{"settings.go", "onSettingsKey", []keys.Context{keys.Settings}, nil},

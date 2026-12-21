@@ -170,7 +170,11 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return mm, cmd
 		}
 	}
-	if m.workspaceTab >= tabContext && m.focus == focusWorkspace {
+	if m.workspaceTab == tabChanges && m.focus == focusWorkspace {
+		if mm, cmd, handled := m.onChangesKey(k); handled {
+			return mm, cmd
+		}
+	} else if m.workspaceTab >= tabContext && m.focus == focusWorkspace {
 		if mm, cmd, handled := m.onWsKey(k); handled {
 			return mm, cmd
 		}

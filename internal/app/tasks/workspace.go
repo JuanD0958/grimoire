@@ -14,21 +14,24 @@ import (
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
 
-// MaxDiffLines caps the diff kept for the Changes tab.
-const MaxDiffLines = 4000
-
-// Changes is the Changes tab: uncommitted files and the diff against base.
-type Changes struct {
-	Task      task.Task
-	Missing   bool // the worktree doesn't exist (finished or deleted)
-	Files     []ports.FileChange
-	Base      string // ref the diff is against ("" = only uncommitted changes)
-	Diff      string
-	Truncated int // diff lines dropped
-	Branch    ports.BranchState
+// ChangeTotals sums the changed files of a branch.
+type ChangeTotals struct {
+	Files, Added, Removed int
+	Unknown               int // files whose lines were not counted (not in Added or Removed)
 }
 
-// Changes returns the task worktree's status and diff against its base.
+// Changes is the Changes tab: the files changed on the task's branch against
+// its base, without their content (see Service.FileView).
+type Changes struct {
+	Task    task.Task
+	Missing bool // the worktree doesn't exist (finished or deleted)
+	Files   []ports.ChangedFile
+	Base    string // ref the changes are against ("" = only uncommitted changes)
+	Totals  ChangeTotals
+	Branch  ports.BranchState
+}
+
+// Changes returns the files changed in the task worktree against its base.
 func (s *Service) Changes(ctx context.Context, env environment.Environment, key string) (Changes, error) {
 	t, err := s.d.Tasks.GetTask(env.Path, key)
 	if err != nil {
@@ -45,17 +48,26 @@ func (s *Service) Changes(ctx context.Context, env environment.Environment, key 
 		c.Missing = true
 		return c, nil
 	}
-	if c.Files, err = s.d.Changes.Status(ctx, t.Worktree.Path); err != nil {
+	if c.Files, c.Base, err = s.d.Changes.ChangedFiles(ctx, t.Worktree.Path, t.Worktree.Base); err != nil {
 		return c, err
 	}
-	if c.Diff, c.Base, err = s.d.Changes.DiffFromBase(ctx, t.Worktree.Path, t.Worktree.Base); err != nil {
-		return c, err
-	}
-	if lines := strings.Split(c.Diff, "\n"); len(lines) > MaxDiffLines {
-		c.Truncated = len(lines) - MaxDiffLines
-		c.Diff = strings.Join(lines[:MaxDiffLines], "\n")
-	}
+	c.Totals = TotalsOf(c.Files)
 	return c, nil
+}
+
+// FileView returns one changed file of the task whole, with its changes marked.
+func (s *Service) FileView(ctx context.Context, env environment.Environment, key string, f ports.ChangedFile) (ports.FileView, error) {
+	t, err := s.d.Tasks.GetTask(env.Path, key)
+	if err != nil {
+		return ports.FileView{}, err
+	}
+	if s.d.Changes == nil {
+		return ports.FileView{}, errors.New("changes are not available")
+	}
+	if _, err := os.Stat(t.Worktree.Path); errors.Is(err, fs.ErrNotExist) {
+		return ports.FileView{}, errors.New("the worktree was removed")
+	}
+	return s.d.Changes.FileView(ctx, t.Worktree.Path, t.Worktree.Base, f)
 }
 
 // Context is the Context tab's data (the launch command comes from the

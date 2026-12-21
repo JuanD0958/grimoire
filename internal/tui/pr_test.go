@@ -16,7 +16,7 @@ func changesFrame(t *testing.T, fs *fakeSessions) string {
 	waitFor(t, tm, "LOCAL-1")
 	tm.Type("jj") // LOCAL-1 task row
 	tm.Type("D")
-	waitAll(t, tm, "Uncommitted (2)")
+	waitAll(t, tm, "2 files")
 	return finalFrame(t, tm)
 }
 
@@ -26,8 +26,7 @@ func TestPullRequestPanel(t *testing.T) {
 		ReviewDecision: "CHANGES_REQUESTED", UnresolvedThreads: 2,
 		Checks: []ports.Check{{Name: "test", State: ports.CheckPass}, {Name: "lint", State: ports.CheckFail}, {Name: "e2e", State: ports.CheckPending}}}
 	frame := changesFrame(t, fs)
-	for _, want := range []string{"PR #42 Add retry", "open", "changes requested", "2 unresolved thread(s)",
-		"✓ 1", "✕ 1", "◌ 1", "failing: lint", "github.com/acme/api/pull/42", "/grimoire:address-feedback"} {
+	for _, want := range []string{"PR #42 Add retry", "open", "changes requested", "2 unresolved thread(s)"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("missing %q", want)
 		}

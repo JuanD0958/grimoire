@@ -80,24 +80,6 @@ func (g *CLI) resolveBase(ctx context.Context, dir, base string) string {
 	return ""
 }
 
-// DiffFromBase implements ports.Changes.
-func (g *CLI) DiffFromBase(ctx context.Context, dir, base string) (string, string, error) {
-	from := "HEAD"
-	resolved := g.resolveBase(ctx, dir, base)
-	if resolved != "" {
-		mb, err := g.run(ctx, dir, "merge-base", resolved, "HEAD")
-		if err != nil {
-			return "", "", err
-		}
-		from = mb
-	}
-	out, err := g.runRaw(ctx, dir, "diff", "--no-color", "--no-ext-diff", from)
-	if err != nil {
-		return "", "", err
-	}
-	return string(out), resolved, nil
-}
-
 // BranchState implements ports.Changes.
 func (g *CLI) BranchState(ctx context.Context, repo, branch, base string) (ports.BranchState, error) {
 	var st ports.BranchState

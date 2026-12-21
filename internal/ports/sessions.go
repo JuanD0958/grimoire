@@ -163,6 +163,63 @@ type FileChange struct {
 	Path string
 }
 
+// FileKind tells what a changed path is.
+type FileKind string
+
+// The kinds of changed path.
+const (
+	KindFile      FileKind = "file"
+	KindSymlink   FileKind = "symlink"
+	KindSubmodule FileKind = "submodule"
+)
+
+// ChangedFile is one file changed on a branch against its base.
+type ChangedFile struct {
+	Path    string
+	OldPath string // set for renames and copies
+	// Status is one letter: A added, M modified, D deleted, R renamed,
+	// C copied, T type changed, or ? untracked.
+	Status   string
+	Added    int // added lines (0 for binary files and submodules)
+	Removed  int
+	Binary   bool
+	Kind     FileKind
+	ModeOnly bool // only the file mode changed
+	// CountsUnknown means Added and Removed were not counted (a large
+	// untracked file, or the budget for counting ran out); the counts of the
+	// whole-file view tell once the file is opened.
+	CountsUnknown bool
+}
+
+// Line marks in a FileView.
+const (
+	MarkSame    = " "
+	MarkAdded   = "+"
+	MarkRemoved = "-"
+)
+
+// FileLine is one line of a whole-file view.
+type FileLine struct {
+	Mark string // MarkSame, MarkAdded or MarkRemoved
+	Old  int    // line number in the base version (0 for an added line)
+	New  int    // line number in the current version (0 for a removed line)
+	Text string // without the line ending (CRLF included)
+}
+
+// FileView is one changed file shown in full, with its changes marked and
+// removed lines in place. When the file can't be shown as text, Lines is
+// empty and one of the other fields says why.
+type FileView struct {
+	Path       string
+	Lines      []FileLine
+	Binary     bool
+	Deleted    bool
+	TooLarge   bool
+	Size       int64  // bytes, when known
+	TotalLines int    // lines of a too-large file (0 = unknown)
+	Note       string // a one-line description in place of content
+}
+
 // BranchState describes a branch relative to its upstream and base.
 type BranchState struct {
 	Exists   bool
@@ -181,11 +238,15 @@ type BranchState struct {
 type Changes interface {
 	// Status lists uncommitted changes, including untracked files.
 	Status(ctx context.Context, dir string) ([]FileChange, error)
-	// DiffFromBase is the diff of the worktree (committed and uncommitted
-	// tracked changes) against its merge-base with base. resolved is the
-	// ref actually used ("" when base didn't resolve and only uncommitted
-	// changes are shown).
-	DiffFromBase(ctx context.Context, dir, base string) (diff, resolved string, err error)
+	// ChangedFiles lists every file changed against the merge-base with base
+	// (committed, uncommitted and untracked), sorted by path, without reading
+	// their content. resolved is the ref actually used ("" when base didn't
+	// resolve and only uncommitted and untracked files are listed).
+	ChangedFiles(ctx context.Context, dir, base string) (files []ChangedFile, resolved string, err error)
+	// FileView returns f whole, with its changes against the merge-base
+	// marked. It never reads outside dir, never follows a symlink, and does
+	// not return the content of a file over the view limits.
+	FileView(ctx context.Context, dir, base string, f ChangedFile) (FileView, error)
 	// BranchState reports upstream/base information for branch in repo.
 	BranchState(ctx context.Context, repo, branch, base string) (BranchState, error)
 }

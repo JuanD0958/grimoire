@@ -12,7 +12,8 @@ const (
 	Tickets
 	Sessions
 	Plan
-	Reader // Context, Changes and Activity tabs with workspace focus
+	Reader  // Context and Activity tabs with workspace focus
+	Changes // Changes tab with workspace focus
 	Workflows
 	WorkflowPreview // Workflows tab with workspace focus
 	Plugins
@@ -99,7 +100,7 @@ var tables = [numContexts]Table{
 		Bar: []string{"stage", "approve", "reject", "next"},
 	},
 	Reader: {
-		Name: "Context / Changes / Activity",
+		Name: "Context / Activity",
 		Hints: []Hint{
 			{ID: "scroll", Keys: "↑/↓ j/k", Help: "scroll", Short: "↑↓ scroll", Handles: []string{"j", "k", "up", "down"}, Shadows: []string{"j", "k", "up", "down"}},
 			{ID: "page", Keys: "pgup/pgdn space", Help: "scroll a page (ctrl+u / ctrl+d too)", Handles: []string{"pgup", "pgdown", "space", "ctrl+u", "ctrl+d"}},
@@ -107,6 +108,23 @@ var tables = [numContexts]Table{
 			{ID: "refresh", Keys: "r", Help: "refresh this tab", Short: "r refresh", Handles: []string{"r"}},
 		},
 		Bar: []string{"scroll", "ends", "refresh", "focus"},
+	},
+	Changes: {
+		Name: "Changes tab",
+		Hints: []Hint{
+			{ID: "move", Keys: "↑/↓ j/k", Help: "select a file or directory", Short: "↑↓ file", Handles: []string{"j", "k", "up", "down"}, Shadows: []string{"j", "k", "up", "down"}},
+			{ID: "fold", Keys: "←/→ h/l enter", Help: "collapse or expand a directory", Short: "←→ fold", Handles: []string{"left", "h", "right", "l", "enter"}, Shadows: []string{"enter"}},
+			{ID: "ends", Keys: "g/G", Help: "first / last row (home / end too)", Handles: []string{"g", "G", "home", "end"}, Shadows: []string{"g"}},
+			{ID: "page", Keys: "pgup/pgdn space", Help: "scroll the file a page (ctrl+u / ctrl+d: half a page)", Short: "pgup/pgdn scroll", Handles: []string{"pgup", "pgdown", "space", "ctrl+u", "ctrl+d"}},
+			{ID: "change", Keys: "} / {", Help: "next / previous change in the file", Short: "}{ change", Handles: []string{"}", "{"}},
+			{ID: "viewed", Keys: "v", Help: "mark the file viewed (again to unmark)", Short: "v viewed", Handles: []string{"v"}},
+			{ID: "unviewed", Keys: "u", Help: "next file not marked viewed", Short: "u unviewed", Handles: []string{"u"}},
+			{ID: "refresh", Keys: "r", Help: "refresh this tab", Short: "r refresh", Handles: []string{"r"}},
+			// The prefix key (ui.prefix_key, default ctrl+]) is read from the
+			// settings, so it has no Handles entry; tab does the same globally.
+			{ID: "leave", Keys: "prefix key / tab", Help: "back to the sidebar (the prefix key is ctrl+] unless ui.prefix_key says otherwise)"},
+		},
+		Bar: []string{"move", "page", "change", "viewed", "focus"},
 	},
 	Workflows: {
 		Name: "Workflows tab",

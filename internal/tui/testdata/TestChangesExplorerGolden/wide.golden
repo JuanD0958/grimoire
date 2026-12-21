@@ -1,0 +1,44 @@
+ ✦ GRIMOIRE · AI Development Command Center                                                                       esm-api ⎇ main · v0.1.0 ● 
+╭──────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────────╮
+│Tickets  Sessions  Workflows  Plugins  Settings       ││No session selected                                                  /code/esm-api│
+│──────────────────────────────────────────────────────││Terminal  Plan  Context  Changes  Activity                                        │
+│ESM · 2 · never                                       ││──────────────────────────────────────────────────────────────────────────────────│
+│   ESM-123 Add retry policy                           ││task/local-1-first-task · never pushed · 2 commit(s) no…2 files +4 −1 · 0/2 viewed│
+│    In Progress · High · api                          ││No pull request for this branch yet                                 vs origin/main│
+│   ESM-130 Fix pagination bug                         ││ ▾ api/                                                              1 files +1 −1│
+│    To Do · Medium                                    ││▌  M retry.go                                                                +1 −1│
+│▌◇ LOCAL-1 First task                                 ││ ? notes.txt                                                                 +3 −0│
+│    local task · task/local-1-first-task              ││─ api/retry.go +1 −1 · change 1/1 ────────────────────────────────────────────────│
+│ + New manual task (n)                                ││1   package api                                                                   │
+│                                                      ││2 + // Retry retries.                                                             │
+│                                                      ││2 − old line                                                                      │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│                                                      ││                                                                                  │
+│──────────────────────────────────────────────────────││                                                                                  │
+│SESSIONS                                              ││                                                                                  │
+│No sessions yet                                       ││↑↓ file · pgup/pgdn scroll · }{ change · v viewed · tab back · ? keys             │
+╰──────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────╯
+ NAV  ↑↓ file · pgup/pgdn scroll · }{ change · v viewed · tab focus · ? help · q quit                                                       

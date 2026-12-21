@@ -10,6 +10,8 @@ func (m *Model) keyContext() keys.Context {
 		switch {
 		case m.workspaceTab == tabPlan:
 			return keys.Plan
+		case m.workspaceTab == tabChanges:
+			return keys.Changes
 		case m.workspaceTab >= tabContext:
 			return keys.Reader
 		}
