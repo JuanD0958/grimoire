@@ -232,6 +232,8 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "]", "[":
 		d := map[string]int{"]": 1, "[": len(WorkspaceTabs) - 1}[k]
 		return m, m.showTab((m.workspaceTab + d) % len(WorkspaceTabs))
+	case "g":
+		return m, m.jumpNext()
 	case "d":
 		return m, m.openFinish()
 	case "f":
