@@ -1,8 +1,40 @@
 package tui
 
 import (
+	"fmt"
+	"path"
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/JuanD0958/grimoire/internal/app/tasks"
+	"github.com/JuanD0958/grimoire/internal/ports"
+	"github.com/JuanD0958/grimoire/internal/tui/theme"
 )
+
+// changesHint is the Changes tab's hint line; it fits in 80 columns, and the
+// other keys are behind `?`.
+const changesHint = "↑↓ file · pgup/pgdn scroll · }{ change · v viewed · tab back · ? keys"
+
+// stripBelow is the body height under which the tree is replaced by a
+// one-line strip.
+const stripBelow = 14
+
+// viewedMark remembers that a file was marked viewed, and what its changes
+// looked like then.
+type viewedMark struct {
+	list    string // fingerprint of its entry in the changed-file list
+	content string // hash of the lines shown when marked ("" = not seen yet)
+}
+
+// changesState is the Changes tab's explorer state for one task.
+type changesState struct {
+	sel       string          // path of the selected row ("" = none)
+	collapsed map[string]bool // directory path -> collapsed
+	rows      []tasks.TreeRow // the visible rows
+	top       int             // first visible tree row
+}
 
 // onChangesKey handles the keys of the Changes tab (workspace focus). It
 // replaces the shared reader handler for this tab; keys.Changes lists what it
@@ -29,4 +61,281 @@ func (m *Model) onChangesKey(k string) (tea.Model, tea.Cmd, bool) {
 	}
 	m.ws.scroll[tabChanges] = max(s, 0)
 	return m, nil, true
+}
+
+// ------------------------------------------------------------ explorer state
+
+// fileFP fingerprints a changed-file entry, to notice that a viewed file changed.
+func fileFP(f ports.ChangedFile) string {
+	return fmt.Sprintf("%s|%s|%s|%d|%d|%t|%t", f.Status, f.Path, f.OldPath, f.Added, f.Removed, f.Binary, f.ModeOnly)
+}
+
+// viewedMarks is the task's marks, never nil.
+func (m *Model) viewedMarks() map[string]viewedMark {
+	if m.changesViewed == nil {
+		m.changesViewed = map[string]map[string]viewedMark{}
+	}
+	if m.changesViewed[m.ws.key] == nil {
+		m.changesViewed[m.ws.key] = map[string]viewedMark{}
+	}
+	return m.changesViewed[m.ws.key]
+}
+
+// isViewed reports whether f is marked and unchanged since.
+func (m *Model) isViewed(f ports.ChangedFile) bool {
+	mark, ok := m.viewedMarks()[f.Path]
+	return ok && mark.list == fileFP(f)
+}
+
+func (m *Model) viewedCount() int {
+	n := 0
+	for _, f := range m.ws.changes.Files {
+		if m.isViewed(f) {
+			n++
+		}
+	}
+	return n
+}
+
+// syncChanges rebuilds the visible rows after the list or the collapsed
+// directories changed, and keeps the selection valid: the same path, or the
+// first file when there was none.
+func (m *Model) syncChanges() {
+	st := &m.ws.chg
+	st.rows = tasks.BuildTree(m.ws.changes.Files, st.collapsed)
+	if m.changeRowIndex() >= 0 {
+		return
+	}
+	st.sel = ""
+	for _, r := range st.rows {
+		if !r.Dir {
+			st.sel = r.Path
+			return
+		}
+	}
+	if len(st.rows) > 0 {
+		st.sel = st.rows[0].Path
+	}
+}
+
+// changeRowIndex is the index of the selected row, or -1.
+func (m *Model) changeRowIndex() int {
+	for i, r := range m.ws.chg.rows {
+		if r.Path == m.ws.chg.sel {
+			return i
+		}
+	}
+	return -1
+}
+
+// selectedChange is the selected file's entry, if a file is selected.
+func (m *Model) selectedChange() (ports.ChangedFile, bool) {
+	if i := m.changeRowIndex(); i >= 0 && !m.ws.chg.rows[i].Dir {
+		return m.ws.changes.Files[m.ws.chg.rows[i].File], true
+	}
+	return ports.ChangedFile{}, false
+}
+
+// ----------------------------------------------------------------- rendering
+
+// changesLines renders the Changes tab into exactly body rows: header, pull
+// request line, tree (or strip), separator and file view.
+func (m *Model) changesLines(w, body int) []string {
+	c := m.ws.changes
+	head := []string{m.changesHeader(w)}
+	if pr := m.prSummary(w); pr != "" {
+		head = append(head, pr)
+	}
+	if c.Missing {
+		return fitRows(append(head, "", theme.Dim.Render("The worktree was removed (task finished?). Nothing to show.")), body)
+	}
+	if c.Base == "" {
+		head = append(head, theme.Warning.Render(truncRight("Base "+c.Task.Worktree.Base+" not found; showing uncommitted changes only.", w)))
+	}
+	if len(c.Files) == 0 {
+		msg := "No changes against " + c.Base
+		if c.Base == "" {
+			msg = "No changes"
+		}
+		return fitRows(append(head, "", theme.Dim.Render(msg)), body)
+	}
+	var tree []string
+	treeH := 0 // 0: the strip stands in for the tree
+	if body < stripBelow {
+		tree = []string{m.changesStrip(w)}
+	} else {
+		treeH = treeHeight(len(m.ws.chg.rows), body)
+		tree = m.treeLines(w, treeH)
+	}
+	out := append(head, tree...)
+	out = append(out, m.changesSeparator(w, treeH))
+	viewH := max(body-len(out), 0)
+	return fitRows(append(out, m.fileLines(w, viewH)...), body)
+}
+
+// treeHeight sizes the tree: at most about 35% of the body, at least 3 rows,
+// and no more than the rows there are.
+func treeHeight(rows, body int) int {
+	return max(1, min(rows, max(3, body*35/100)))
+}
+
+func (m *Model) changesHeader(w int) string {
+	c := m.ws.changes
+	left := theme.Info.Render(c.Task.Worktree.Branch) + theme.Dim.Render(" · ") + branchState(c.Branch, c.Task.Worktree.Base, c.Base)
+	if len(c.Files) == 0 {
+		return ansi.Truncate(left, w, "…")
+	}
+	right := fmt.Sprintf("%d files ", c.Totals.Files) + theme.Good.Render(fmt.Sprintf("+%d", c.Totals.Added)) + " " +
+		theme.Bad.Render(fmt.Sprintf("−%d", c.Totals.Removed)) +
+		theme.Dim.Render(fmt.Sprintf(" · %d/%d viewed", m.viewedCount(), c.Totals.Files))
+	return spread(left, right, w)
+}
+
+// prSummary is the pull request status on one line.
+func (m *Model) prSummary(w int) string {
+	lines := m.prLines(w)
+	if len(lines) == 0 {
+		return ""
+	}
+	return ansi.Truncate(lines[0], w, "…")
+}
+
+// countsText renders "+12 −3" (or "bin"); plain drops the colors.
+func countsText(added, removed int, binary, plain bool) string {
+	if binary {
+		if plain {
+			return "bin"
+		}
+		return theme.Dim.Render("bin")
+	}
+	if added == 0 && removed == 0 {
+		return ""
+	}
+	a, r := fmt.Sprintf("+%d", added), fmt.Sprintf("−%d", removed)
+	if plain {
+		return a + " " + r
+	}
+	return theme.Good.Render(a) + " " + theme.Bad.Render(r)
+}
+
+// treeLines renders the visible slice of the tree in exactly h rows, keeping
+// the selection in view.
+func (m *Model) treeLines(w, h int) []string {
+	st := &m.ws.chg
+	if i := m.changeRowIndex(); i >= 0 {
+		if i < st.top {
+			st.top = i
+		}
+		if i >= st.top+h {
+			st.top = i - h + 1
+		}
+	}
+	st.top = max(min(st.top, len(st.rows)-h), 0)
+	var out []string
+	for i := st.top; i < min(st.top+h, len(st.rows)); i++ {
+		out = append(out, m.treeRow(st.rows[i], st.rows[i].Path == st.sel, w))
+	}
+	return fitRows(out, h)
+}
+
+func (m *Model) treeRow(r tasks.TreeRow, selected bool, w int) string {
+	indent := strings.Repeat("  ", r.Depth)
+	bar := " "
+	if selected {
+		bar = theme.SelectBar
+	}
+	var left, right string
+	if r.Dir {
+		glyph := "▾"
+		if m.ws.chg.collapsed[r.Path] {
+			glyph = "▸"
+		}
+		left = indent + glyph + " " + r.Name + "/"
+		right = fmt.Sprintf("%d files", r.Files)
+		if c := countsText(r.Added, r.Removed, false, selected); c != "" {
+			right += " " + c
+		}
+	} else {
+		f := m.ws.changes.Files[r.File]
+		name := r.Name
+		if f.OldPath != "" {
+			old := path.Base(f.OldPath)
+			if path.Dir(f.OldPath) != path.Dir(f.Path) {
+				old = f.OldPath
+			}
+			name = old + " → " + name
+		}
+		mark := ""
+		if m.isViewed(f) {
+			mark = " ✓"
+		}
+		if selected {
+			left = indent + f.Status + " " + name + mark
+		} else {
+			left = indent + statusStyle(f.Status).Render(f.Status) + " " + name + theme.Good.Render(mark)
+		}
+		right = countsText(f.Added, f.Removed, f.Binary, selected)
+	}
+	line := bar + spread(left, right, w-1)
+	if selected {
+		return theme.Selected.Render(ansi.Truncate(line, w, "…") + strings.Repeat(" ", max(w-ansi.StringWidth(line), 0)))
+	}
+	return line
+}
+
+// changesStrip is the one line that stands in for the tree on a short pane.
+func (m *Model) changesStrip(w int) string {
+	st := m.ws.chg
+	files := 0
+	n := 0
+	for _, r := range st.rows {
+		if r.Dir {
+			continue
+		}
+		files++
+		if r.Path == st.sel {
+			n = files
+		}
+	}
+	total := len(m.ws.changes.Files)
+	if n == 0 {
+		return theme.Dim.Render(truncLeft("directory "+st.sel, w))
+	}
+	return theme.Dim.Render(fmt.Sprintf("file %d/%d ", n, total)) + truncLeft(st.sel, w-len(fmt.Sprintf("file %d/%d ", n, total)))
+}
+
+// changesSeparator is the one line between the tree and the file view: the
+// selection's path and counts, and how many tree rows are out of view.
+func (m *Model) changesSeparator(w, treeH int) string {
+	st := m.ws.chg
+	var label string
+	if i := m.changeRowIndex(); i >= 0 {
+		r := st.rows[i]
+		label = theme.Text.Bold(true).Render(r.Path)
+		if r.Dir {
+			label += theme.Dim.Render(fmt.Sprintf(" · %d files ", r.Files)) + countsText(r.Added, r.Removed, false, false)
+		} else {
+			f := m.ws.changes.Files[r.File]
+			if c := countsText(f.Added, f.Removed, f.Binary, false); c != "" {
+				label += " " + c
+			}
+		}
+	}
+	var right string
+	if treeH > 0 {
+		if above, below := st.top, len(st.rows)-(st.top+treeH); above > 0 || below > 0 {
+			right = theme.Dim.Render(fmt.Sprintf("↑%d ↓%d", above, max(below, 0)))
+		}
+	}
+	rule := theme.Dim.Render("─ ")
+	line := spread(rule+label, right, w)
+	if pad := w - ansi.StringWidth(line); pad > 0 {
+		line += theme.Dim.Render(strings.Repeat("─", pad))
+	}
+	return ansi.Truncate(line, w, "…")
+}
+
+// fileLines is the file view (added with the file loading); h rows.
+func (m *Model) fileLines(w, h int) []string {
+	return fitRows(nil, h)
 }

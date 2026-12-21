@@ -246,6 +246,7 @@ type Model struct {
 	plan           planState
 	wft            wfTabState
 	ws             wsState
+	changesViewed  map[string]map[string]viewedMark      // task key -> path -> mark; in memory only
 	waiting        map[string][]workflow.EvidenceRequest // open evidence requests by task
 	waitingSeeded  bool
 	plug           pluginState

@@ -42,10 +42,11 @@ type wsState struct {
 	loaded    map[int]bool
 	err       map[int]string
 	scroll    map[int]int
+	chg       changesState // the Changes tab's explorer
 }
 
 func newWsState(key string) wsState {
-	return wsState{key: key, loaded: map[int]bool{}, err: map[int]string{}, scroll: map[int]int{}}
+	return wsState{key: key, loaded: map[int]bool{}, err: map[int]string{}, scroll: map[int]int{}, chg: changesState{collapsed: map[string]bool{}}}
 }
 
 type wsMsg struct {
@@ -133,6 +134,7 @@ func (m *Model) onWsMsg(msg wsMsg) {
 		m.ws.ctx, m.ws.launch, m.ws.hasLaunch, m.ws.ticket = msg.ctx, msg.launch, msg.hasLnch, msg.ticket
 	case tabChanges:
 		m.ws.changes, m.ws.pr, m.ws.prErr = msg.changes, msg.pr, msg.prErr
+		m.syncChanges()
 	case tabActivity:
 		m.ws.timeline = msg.timeline
 	}
@@ -229,8 +231,8 @@ func (m *Model) wsLines(w, h int) []string {
 	case tabContext:
 		lines = m.scrolled(tab, m.contextBody(w), body)
 	case tabChanges:
-		lines = m.scrolled(tab, m.changesBody(w), body)
-		hint = "j/k scroll · pgdn/pgup · r refresh · d finish task"
+		lines = m.changesLines(w, body)
+		hint = changesHint
 	default:
 		lines = m.activityBody(w, body)
 		hint = "k/j older/newer · G newest · r refresh"
@@ -320,28 +322,6 @@ func argvLines(argv []string, w int) []string {
 			continue
 		}
 		out = append(out, chunked("  ", argv[i], w, 4, theme.Text)...)
-	}
-	return out
-}
-
-func (m *Model) changesBody(w int) []string {
-	c := m.ws.changes
-	b := c.Branch
-	var out []string
-	branch := theme.Info.Render(c.Task.Worktree.Branch)
-	out = append(out, branch+theme.Dim.Render(" · ")+branchState(b, c.Task.Worktree.Base, c.Base))
-	out = append(out, m.prLines(w)...)
-	if c.Missing {
-		return append(out, "", theme.Dim.Render("The worktree was removed (task finished?). Nothing to show."))
-	}
-	out = append(out, "")
-	// Temporary list until the explorer replaces it (LOCAL-12 T5).
-	if len(c.Files) == 0 {
-		return append(out, theme.Dim.Render("No changes against "+c.Base+"."))
-	}
-	out = append(out, theme.Text.Bold(true).Render(fmt.Sprintf("Changed files (%d)", len(c.Files))))
-	for _, f := range c.Files {
-		out = append(out, "  "+statusStyle(f.Status).Render(f.Status)+" "+truncLeft(f.Path, w-6))
 	}
 	return out
 }
