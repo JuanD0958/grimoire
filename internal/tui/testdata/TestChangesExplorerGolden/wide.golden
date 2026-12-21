@@ -3,7 +3,7 @@
 │Tickets  Sessions  Workflows  Plugins  Settings       ││No session selected                                                  /code/esm-api│
 │──────────────────────────────────────────────────────││Terminal  Plan  Context  Changes  Activity                                        │
 │ESM · 2 · never                                       ││──────────────────────────────────────────────────────────────────────────────────│
-│   ESM-123 Add retry policy                           ││task/local-1-first-task · never pushed · 2 commit(s) no…2 files +4 −1 · 0/2 viewed│
+│   ESM-123 Add retry policy                           ││task/local-1-first-task · vs origin/main · never pushed…2 files +4 −1 · 0/2 viewed│
 │    In Progress · High · api                          ││No pull request for this branch yet                                               │
 │   ESM-130 Fix pagination bug                         ││ ▾ api/                                                              1 files +1 −1│
 │    To Do · Medium                                    ││▌  M retry.go                                                                +1 −1│

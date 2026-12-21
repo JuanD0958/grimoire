@@ -3,7 +3,7 @@
 │No session selected                                              /code/esm-api│
 │Terminal  Plan  Context  Changes  Activity                                    │
 │──────────────────────────────────────────────────────────────────────────────│
-│task/local-1-first-task · never pushed · 2 commit(s…2 files +4 −1 · 0/2 viewed│
+│task/local-1-first-task · vs origin/main · never pu…2 files +4 −1 · 0/2 viewed│
 │No pull request for this branch yet                                           │
 │ ▾ api/                                                          1 files +1 −1│
 │▌  M retry.go                                                            +1 −1│

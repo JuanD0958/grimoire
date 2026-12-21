@@ -66,7 +66,7 @@ func TestChangesHeaderTotals(t *testing.T) {
 	m := changesModel(cfile("a.go", "M", 12, 3), cfile("b.go", "A", 5, 0))
 	m.viewedMarks()["b.go"] = viewedMark{list: fileFP(m.ws.changes.Files[1])}
 	out := plain(m.changesLines(100, 30))
-	for _, want := range []string{"task/t-1", "2 files +17 −3", "1/2 viewed", "+12 −3"} {
+	for _, want := range []string{"task/t-1", "vs origin/main", "2 files +17 −3", "1/2 viewed", "+12 −3"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}

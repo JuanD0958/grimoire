@@ -372,7 +372,12 @@ func treeHeight(rows, body int) int {
 
 func (m *Model) changesHeader(w int) string {
 	c := m.ws.changes
-	left := theme.Info.Render(c.Task.Worktree.Branch) + theme.Dim.Render(" · ") + branchState(c.Branch, c.Task.Worktree.Base, c.Base)
+	sep := theme.Dim.Render(" · ")
+	left := theme.Info.Render(c.Task.Worktree.Branch) + sep
+	if c.Base != "" {
+		left += theme.Dim.Render("vs "+c.Base) + sep // R1.S2: the header names the base the changes are against
+	}
+	left += branchState(c.Branch, c.Task.Worktree.Base, c.Base)
 	if len(c.Files) == 0 {
 		return ansi.Truncate(left, w, "…")
 	}
