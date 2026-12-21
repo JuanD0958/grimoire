@@ -41,4 +41,4 @@
 │SESSIONS                                                      ││                                                                                              │
 │No sessions yet                                               ││⏎/tab focus stages · j/k stage · pgdn scroll SKILL.md · o override                            │
 ╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────────╯
- NAV  ↑↓ move · ⏎ open · t terminal · f next stage · d finish · w sessions · ? help · q quit                                                                    
+ NAV  ↑↓ move · ⏎ preview · tab focus · ? help · q quit                                                                                                         

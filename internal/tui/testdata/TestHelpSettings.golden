@@ -1,0 +1,49 @@
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                              │
+│  Keys · Settings tab                                                                                         │
+│                                                                                                              │
+│  t / enter        test or activate the selected row                                                          │
+│  r                rotate the selected integration's token                                                    │
+│  d                remove the selected integration                                                            │
+│                                                                                                              │
+│  Keys · Global                                                                                               │
+│                                                                                                              │
+│  ↑/↓ j/k          move in lists                                                                              │
+│  enter            start / resume / open session                                                              │
+│  tab              cycle focus (drawer toggle when narrow)                                                    │
+│  1..5             switch sidebar tab                                                                         │
+│  P C D A          Plan / Context / Changes / Activity tab                                                    │
+│  [ / ]            previous / next workspace tab                                                              │
+│  t                terminal focus (TERM mode) (overridden here)                                               │
+│  n                new manual task                                                                            │
+│  d                finish task (mark done, clean up) (overridden here)                                        │
+│  w                session switcher                                                                           │
+│  f                run next workflow stage                                                                    │
+│  e                environment switcher                                                                       │
+│  R                refresh tickets                                                                            │
+│  x                terminate session / close ended                                                            │
+│  z                zoom terminal                                                                              │
+│  ?                help                                                                                       │
+│  esc              close modal / back                                                                         │
+│  q                quit                                                                                       │
+│                                                                                                              │
+│  Keys · TERM mode  (prefix = ctrl+])                                                                         │
+│                                                                                                              │
+│  prefix esc     back to NAV (session keeps running)                                                          │
+│  prefix n / p   next / previous session                                                                      │
+│  prefix 1..9    jump to session N                                                                            │
+│  prefix z       zoom                                                                                         │
+│  prefix P C D A Plan / Context / Changes / Activity tab                                                      │
+│  prefix prefix  send the prefix key itself                                                                   │
+│                                                                                                              │
+│  Scrolling & selection                                                                                       │
+│                                                                                                              │
+│  wheel          scroll the session (full-screen agents scroll themselves)                                    │
+│  pgup/pgdn      scroll inside the session (fn+↑/↓ on a Mac laptop)                                           │
+│  shift+pgup/dn  Grimoire scrollback, for programs that don't scroll (esc returns)                            │
+│  ⌥/⇧-drag       select text while a session captures the mouse (settings ui.mouse: false turns capture off)  │
+│                                                                                                              │
+│  esc close                                                                                                   │
+│                                                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+

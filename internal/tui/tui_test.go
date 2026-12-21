@@ -179,7 +179,7 @@ func TestHelpAndSwitcher(t *testing.T) {
 	tm := teatest.NewTestModel(t, newModel(envs), teatest.WithInitialTermSize(120, 40))
 	waitFor(t, tm, "esm-api")
 	tm.Type("?")
-	waitFor(t, tm, "Keys · NAV mode")
+	waitFor(t, tm, "Keys · Global")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
 	tm.Type("e")
 	waitFor(t, tm, "Register new")

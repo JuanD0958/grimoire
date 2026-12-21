@@ -140,7 +140,7 @@ func (m *Model) statusBar() string {
 		}
 		left = theme.ModeTERM.Render("TERM") + " " + theme.Dim.Render(hint)
 	default:
-		left = theme.ModeNAV.Render("NAV") + " " + theme.Dim.Render(keys.StatusHints)
+		left = theme.ModeNAV.Render("NAV") + " " + theme.Dim.Render(m.navHints())
 	}
 	right := ""
 	switch {
@@ -551,17 +551,36 @@ func (m *Model) modalView() string {
 	return ""
 }
 
-// helpView lists every binding; it scrolls (j/k) when the terminal is too
-// short to show them all.
+// navHints is the NAV status-bar text: the context's bar bindings, then the
+// fixed help and quit tail.
+func (m *Model) navHints() string {
+	parts := append(keys.BarHints(m.keyContext()), "? help", "q quit")
+	return strings.Join(parts, " · ")
+}
+
+// hintLine renders one help row.
+func hintLine(h keys.Hint, shadowed bool) string {
+	if shadowed {
+		return theme.Dim.Render(fmt.Sprintf("%-16s %s (overridden here)", h.Keys, h.Help))
+	}
+	return theme.KeyHint.Render(fmt.Sprintf("%-16s", h.Keys)) + " " + theme.Text.Render(h.Help)
+}
+
+// helpView lists the current context's bindings first, then the global ones,
+// then TERM and scrolling. It scrolls (j/k) when the terminal is too short.
 func (m *Model) helpView() string {
 	var lines []string
-	lines = append(lines, theme.Title.Render("Keys · NAV mode"), "")
-	for _, k := range keys.NAV {
-		if k.Ready {
-			lines = append(lines, theme.KeyHint.Render(fmt.Sprintf("%-10s", k.Keys))+" "+theme.Text.Render(k.Help))
-		} else {
-			lines = append(lines, theme.Dim.Render(fmt.Sprintf("%-10s %s (later)", k.Keys, k.Help)))
+	ctx := m.keyContext()
+	if tbl := keys.ContextTable(ctx); ctx != keys.Global && len(tbl.Hints) > 0 {
+		lines = append(lines, theme.Title.Render("Keys · "+tbl.Name), "")
+		for _, h := range tbl.Hints {
+			lines = append(lines, hintLine(h, false))
 		}
+		lines = append(lines, "")
+	}
+	lines = append(lines, theme.Title.Render("Keys · Global"), "")
+	for _, h := range keys.ContextTable(keys.Global).Hints {
+		lines = append(lines, hintLine(h, keys.Shadowed(ctx, h)))
 	}
 	lines = append(lines, "", theme.Title.Render("Keys · TERM mode")+theme.Dim.Render("  (prefix = "+m.opts.PrefixKey+")"), "")
 	for _, k := range keys.TERM {

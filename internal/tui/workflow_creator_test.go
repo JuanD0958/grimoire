@@ -209,7 +209,7 @@ func TestHelpMentionsCreatorKeys(t *testing.T) {
 	tm, _, _ := creatorModel(t, creatorListFake())
 	waitAll(t, tm, "bug-fix")
 	tm.Type("?")
-	waitAll(t, tm, "Workflows tab: new workflow", "Workflows tab: edit custom workflow")
+	waitAll(t, tm, "Keys · Workflows tab", "new workflow", "edit a custom workflow", "override a workflow")
 	_ = finalFrame(t, tm)
 }
 
@@ -232,7 +232,7 @@ func TestWorkflowsNewIgnoredInModal(t *testing.T) {
 	tm, cr, _ := creatorModel(t, creatorListFake())
 	waitAll(t, tm, "bug-fix")
 	tm.Type("?")
-	waitAll(t, tm, "Keys · NAV mode")
+	waitAll(t, tm, "Keys · Workflows tab", "Keys · Global")
 	tm.Type("n")
 	_ = finalFrame(t, tm)
 	if reqs := cr.requests(); len(reqs) != 0 {
