@@ -136,3 +136,7 @@ make golden   # regenerate TUI golden files after an intended layout change
 ```
 
 Start with [`docs/README.md`](docs/README.md): product vision, architecture, ADRs, roadmap, and the [end-to-end acceptance script](docs/roadmap/e2e-script.md). Contributor and agent rules are in [`CLAUDE.md`](CLAUDE.md).
+
+## License
+
+Apache-2.0. See [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) and [ADR-0018](docs/decisions/0018-license.md).
