@@ -5,6 +5,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -34,6 +35,17 @@ type changesState struct {
 	collapsed map[string]bool // directory path -> collapsed
 	rows      []tasks.TreeRow // the visible rows
 	top       int             // first visible tree row
+
+	// The file view of the selected file.
+	seq      int             // bumped on every selection or reload; answers for an older one are dropped
+	view     *ports.FileView // nil until the first load of this task
+	viewPath string          // the file view belongs to
+	viewErr  string          // why the selected file could not be loaded
+	runs     []int           // first line of each change in view
+	cur      int             // index in runs of the current change
+	fileTop  int             // first visible line of the view
+	viewH    int             // rows the view had at the last render
+	numW     int             // width of the line-number column
 }
 
 // onChangesKey handles the keys of the Changes tab (workspace focus). It
@@ -58,6 +70,18 @@ func (m *Model) onChangesKey(k string) (tea.Model, tea.Cmd, bool) {
 		if i := m.changeRowIndex(); i >= 0 && st.rows[i].Dir {
 			m.setCollapsed(!st.collapsed[st.rows[i].Path])
 		}
+	case "pgdown", "space":
+		m.scrollFile(max(st.viewH-1, 1))
+	case "pgup":
+		m.scrollFile(-max(st.viewH-1, 1))
+	case "ctrl+d":
+		m.scrollFile(max(st.viewH/2, 1))
+	case "ctrl+u":
+		m.scrollFile(-max(st.viewH/2, 1))
+	case "}":
+		m.jumpChange(1)
+	case "{":
+		m.jumpChange(-1)
 	case "v":
 		m.toggleViewed()
 	case "u":
@@ -93,8 +117,31 @@ func (m *Model) selectRow(i int) tea.Cmd {
 	return m.onSelectionChanged()
 }
 
-// onSelectionChanged runs when the selected row changes.
-func (m *Model) onSelectionChanged() tea.Cmd { return nil }
+// onSelectionChanged runs when the selected row changes: a file is loaded
+// after a short pause, so holding a key doesn't load every file it passes.
+func (m *Model) onSelectionChanged() tea.Cmd {
+	st := &m.ws.chg
+	st.seq++
+	if _, ok := m.selectedChange(); !ok {
+		st.view, st.viewPath, st.viewErr, st.runs = nil, "", "", nil
+		return nil
+	}
+	key, seq := m.ws.key, st.seq
+	return tea.Tick(fileLoadDelay, func(time.Time) tea.Msg { return changeLoadTickMsg{key: key, seq: seq} })
+}
+
+// loadSelectedNow loads the selected file without the pause (after the list
+// loads or refreshes). The file view on screen stays until the answer comes.
+func (m *Model) loadSelectedNow() tea.Cmd {
+	st := &m.ws.chg
+	st.seq++
+	f, ok := m.selectedChange()
+	if !ok {
+		st.view, st.viewPath, st.viewErr, st.runs = nil, "", "", nil
+		return nil
+	}
+	return m.loadFileCmd(f, st.seq)
+}
 
 // setCollapsed collapses (or expands) the selected directory.
 func (m *Model) setCollapsed(collapse bool) {
@@ -431,6 +478,7 @@ func (m *Model) changesSeparator(w, treeH int) string {
 			if c := countsText(f.Added, f.Removed, f.Binary, false); c != "" {
 				label += " " + c
 			}
+			label += m.fileBadges()
 		}
 	}
 	var right string
@@ -445,9 +493,4 @@ func (m *Model) changesSeparator(w, treeH int) string {
 		line += theme.Dim.Render(strings.Repeat("─", pad))
 	}
 	return ansi.Truncate(line, w, "…")
-}
-
-// fileLines is the file view (added with the file loading); h rows.
-func (m *Model) fileLines(w, h int) []string {
-	return fitRows(nil, h)
 }

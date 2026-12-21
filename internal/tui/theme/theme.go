@@ -14,6 +14,10 @@ var (
 	OK      = lipgloss.Color("#34D399")
 	Warn    = lipgloss.Color("#FBBF24")
 	Err     = lipgloss.Color("#F87171")
+
+	// Row backgrounds of added and removed lines in the Changes file view.
+	AddedBG   = lipgloss.Color("#10281D")
+	RemovedBG = lipgloss.Color("#2D1418")
 )
 
 // Glyphs.

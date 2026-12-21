@@ -120,9 +120,9 @@ func renderMarkdown(md string, width int) string {
 	return strings.Trim(out, "\n")
 }
 
-func (m *Model) onWsMsg(msg wsMsg) {
+func (m *Model) onWsMsg(msg wsMsg) tea.Cmd {
 	if msg.key != m.ws.key {
-		return
+		return nil
 	}
 	m.ws.loaded[msg.tab] = true
 	m.ws.err[msg.tab] = ""
@@ -135,9 +135,11 @@ func (m *Model) onWsMsg(msg wsMsg) {
 	case tabChanges:
 		m.ws.changes, m.ws.pr, m.ws.prErr = msg.changes, msg.pr, msg.prErr
 		m.syncChanges()
+		return m.loadSelectedNow()
 	case tabActivity:
 		m.ws.timeline = msg.timeline
 	}
+	return nil
 }
 
 // showTab switches the workspace tab and loads what it needs.

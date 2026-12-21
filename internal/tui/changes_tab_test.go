@@ -1,13 +1,17 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/JuanD0958/grimoire/internal/app/tasks"
+	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
@@ -374,5 +378,323 @@ func TestChangesViewedPerTask(t *testing.T) {
 	m.ws = newWsState("T-1")
 	if got := m.viewedMarks(); len(got) != 1 {
 		t.Errorf("T-1 lost its marks: %v", got)
+	}
+}
+
+// ------------------------------------------------------------ the file view
+
+// stubTasks answers FileView from a map and records the paths it was asked for.
+type stubTasks struct {
+	Tasks
+	views map[string]ports.FileView
+	errs  map[string]error
+	calls *[]string
+}
+
+func (s stubTasks) FileView(_ context.Context, _ environment.Environment, _ string, f ports.ChangedFile) (ports.FileView, error) {
+	*s.calls = append(*s.calls, f.Path)
+	if err := s.errs[f.Path]; err != nil {
+		return ports.FileView{}, err
+	}
+	return s.views[f.Path], nil
+}
+
+// numbered builds a view of n lines whose changes (an added line, or a
+// removed line followed by an added one) are at the given line indexes.
+func numbered(n int, added ...int) ports.FileView {
+	set := map[int]bool{}
+	for _, a := range added {
+		set[a] = true
+	}
+	var lines []ports.FileLine
+	for i := 1; i <= n; i++ {
+		mark := ports.MarkSame
+		if set[i] {
+			mark = ports.MarkAdded
+		}
+		l := ports.FileLine{Mark: mark, Old: i, New: i, Text: fmt.Sprintf("line %d", i)}
+		if mark == ports.MarkAdded {
+			l.Old = 0
+		}
+		lines = append(lines, l)
+	}
+	return ports.FileView{Lines: lines}
+}
+
+// withTasks wires a stub so loads run, and returns the calls it records.
+func withTasks(m *Model, views map[string]ports.FileView) *[]string {
+	calls := &[]string{}
+	m.opts.Tasks = stubTasks{views: views, errs: map[string]error{}, calls: calls}
+	m.env, m.hasEnv = environment.Environment{ID: "e"}, true
+	m.ctx = context.Background()
+	return calls
+}
+
+// load runs a command returned by the model and feeds its message back.
+func load(t *testing.T, m *Model, cmd tea.Cmd) {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("no command to run")
+	}
+	m.Update(cmd())
+}
+
+// R3.S1: the view opens a few lines above the first change.
+func TestChangesFileOpensOnFirstChange(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0))
+	withTasks(m, map[string]ports.FileView{"a.go": numbered(900, 840)})
+	load(t, m, m.loadSelectedNow())
+	out := plain(m.changesLines(100, 30))
+	if !strings.Contains(out, "840 + line 840") {
+		t.Errorf("first change not visible:\n%s", out)
+	}
+	if strings.Contains(out, " line 1\n") || strings.Contains(out, "line 836") {
+		t.Errorf("not scrolled to the change:\n%s", out)
+	}
+	if !strings.Contains(out, "change 1/1") {
+		t.Errorf("no change counter:\n%s", out)
+	}
+}
+
+// R3.S2: added and removed lines carry gutter symbols; removed lines stay in place.
+func TestChangesFileMarking(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 1))
+	withTasks(m, map[string]ports.FileView{"a.go": {Lines: []ports.FileLine{
+		{Mark: " ", Old: 1, New: 1, Text: "keep"},
+		{Mark: "-", Old: 2, Text: "gone"},
+		{Mark: "+", New: 2, Text: "new"},
+	}}})
+	load(t, m, m.loadSelectedNow())
+	out := plain(m.changesLines(100, 30))
+	for _, want := range []string{"1   keep", "2 − gone", "2 + new"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Index(out, "− gone") > strings.Index(out, "+ new") {
+		t.Errorf("removed line is not before its replacement:\n%s", out)
+	}
+}
+
+// R3.S3, R3.S4: } and { move between changes, and stop at the ends.
+func TestChangesJumpBetweenChanges(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 7, 0))
+	withTasks(m, map[string]ports.FileView{"a.go": numbered(200, 10, 40, 80, 120)})
+	load(t, m, m.loadSelectedNow())
+	has := func(s string) bool { return strings.Contains(plain(m.changesLines(100, 30)), s) }
+	press(m, "}")
+	if !has("change 2/4") || !has("40 + line 40") {
+		t.Errorf("after }:\n%s", plain(m.changesLines(100, 30)))
+	}
+	press(m, "}", "}", "}", "}")
+	if !has("change 4/4") || !has("120 + line 120") {
+		t.Errorf("at the last change:\n%s", plain(m.changesLines(100, 30)))
+	}
+	press(m, "{", "{", "{", "{", "{")
+	if !has("change 1/4") || !has("10 + line 10") {
+		t.Errorf("at the first change:\n%s", plain(m.changesLines(100, 30)))
+	}
+}
+
+// Paging: a page is the view's height minus one; ctrl+d is half of it; the end is clamped.
+func TestChangesPaging(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0))
+	withTasks(m, map[string]ports.FileView{"a.go": numbered(100, 1)})
+	load(t, m, m.loadSelectedNow())
+	m.changesLines(100, 30)
+	h := m.ws.chg.viewH
+	if h < 10 {
+		t.Fatalf("view height %d", h)
+	}
+	press(m, "pgdown")
+	if m.ws.chg.fileTop != h-1 {
+		t.Errorf("page: top %d, want %d", m.ws.chg.fileTop, h-1)
+	}
+	press(m, "pgup", "ctrl+d")
+	if m.ws.chg.fileTop != h/2 {
+		t.Errorf("half page: top %d, want %d", m.ws.chg.fileTop, h/2)
+	}
+	press(m, "ctrl+u", "ctrl+u")
+	if m.ws.chg.fileTop != 0 {
+		t.Errorf("up past the top: %d", m.ws.chg.fileTop)
+	}
+	for i := 0; i < 20; i++ {
+		press(m, "space")
+	}
+	if want := 100 - h; m.ws.chg.fileTop != want {
+		t.Errorf("down past the end: top %d, want %d", m.ws.chg.fileTop, want)
+	}
+}
+
+// R3.S5, R3.S6: an untracked file is all added; a deleted file shows a badge.
+func TestChangesAddedAndDeletedViews(t *testing.T) {
+	m := changesModel(cfile("new.go", "?", 2, 0), cfile("old.go", "D", 0, 2))
+	withTasks(m, map[string]ports.FileView{
+		"new.go": {Lines: []ports.FileLine{{Mark: "+", New: 1, Text: "a"}, {Mark: "+", New: 2, Text: "b"}}},
+		"old.go": {Deleted: true, Lines: []ports.FileLine{{Mark: "-", Old: 1, Text: "x"}, {Mark: "-", Old: 2, Text: "y"}}},
+	})
+	load(t, m, m.loadSelectedNow())
+	if out := plain(m.changesLines(100, 30)); !strings.Contains(out, "1 + a") || !strings.Contains(out, "2 + b") {
+		t.Errorf("added:\n%s", out)
+	}
+	press(m, "j")
+	load(t, m, m.loadSelectedNow())
+	out := plain(m.changesLines(100, 30))
+	if !strings.Contains(out, "1 − x") || !strings.Contains(out, "deleted") {
+		t.Errorf("deleted:\n%s", out)
+	}
+}
+
+// R3.S8: a new selection opens on that file's first change, not the old scroll position.
+func TestChangesNewSelectionResetsView(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0), cfile("b.go", "M", 1, 0))
+	withTasks(m, map[string]ports.FileView{"a.go": numbered(300, 200), "b.go": numbered(300, 50)})
+	load(t, m, m.loadSelectedNow())
+	press(m, "pgdown")
+	cmd := m.moveSelection(1)
+	if cmd == nil {
+		t.Fatal("selecting another file schedules a load")
+	}
+	tick, ok := cmd().(changeLoadTickMsg)
+	if !ok {
+		t.Fatal("not a load tick")
+	}
+	_, loadCmd := m.Update(tick)
+	load(t, m, loadCmd)
+	if out := plain(m.changesLines(100, 30)); !strings.Contains(out, "50 + line 50") {
+		t.Errorf("b.go does not open on its first change:\n%s", out)
+	}
+}
+
+// R9.S1: only the file the selection settles on is loaded.
+func TestChangesHoldingAKeyLoadsOneFile(t *testing.T) {
+	files := manyFiles(20)
+	m := changesModel(files...)
+	calls := withTasks(m, map[string]ports.FileView{})
+	var ticks []changeLoadTickMsg
+	for i := 0; i < 19; i++ {
+		cmd := m.moveSelection(1)
+		ticks = append(ticks, cmd().(changeLoadTickMsg))
+	}
+	for _, tk := range ticks {
+		if _, cmd := m.Update(tk); cmd != nil {
+			load(t, m, cmd)
+		}
+	}
+	if len(*calls) != 1 || (*calls)[0] != "file19.go" {
+		t.Errorf("loaded %v, want only file19.go", *calls)
+	}
+}
+
+// R9.S2: a file that arrives after the selection moved on is dropped.
+func TestChangesStaleResultDropped(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0), cfile("b.go", "M", 1, 0))
+	withTasks(m, map[string]ports.FileView{"a.go": numbered(10, 5), "b.go": numbered(10, 7)})
+	loadA := m.loadFileCmd(m.ws.changes.Files[0], m.ws.chg.seq)
+	m.moveSelection(1) // b.go selected; the answer for a.go is still in flight
+	m.Update(loadA())
+	if m.ws.chg.view != nil || m.ws.chg.viewPath == "a.go" {
+		t.Errorf("a stale view was shown: %+v", m.ws.chg.view)
+	}
+}
+
+// R9.S1: the previous view stays until the next one arrives; no loading message.
+func TestChangesKeepsPreviousViewWhileLoading(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0), cfile("b.go", "M", 1, 0))
+	withTasks(m, map[string]ports.FileView{"a.go": numbered(10, 5), "b.go": numbered(10, 7)})
+	load(t, m, m.loadSelectedNow())
+	m.moveSelection(1)
+	out := plain(m.changesLines(100, 30))
+	if strings.Contains(out, "Loading") || !strings.Contains(out, "line 5") {
+		t.Errorf("view replaced while loading:\n%s", out)
+	}
+}
+
+// R9.S6: a file that can't be read shows its error; the tree still works.
+func TestChangesLoadError(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0), cfile("b.go", "M", 1, 0))
+	calls := withTasks(m, map[string]ports.FileView{"b.go": numbered(10, 5)})
+	m.opts.Tasks.(stubTasks).errs["a.go"] = errors.New("permission denied")
+	load(t, m, m.loadSelectedNow())
+	if out := plain(m.changesLines(100, 30)); !strings.Contains(out, "permission denied") || !strings.Contains(out, "b.go") {
+		t.Errorf("error view:\n%s", out)
+	}
+	press(m, "j")
+	load(t, m, m.loadSelectedNow())
+	if out := plain(m.changesLines(100, 30)); strings.Contains(out, "permission denied") || !strings.Contains(out, "line 5") {
+		t.Errorf("b.go after the error:\n%s", out)
+	}
+	if len(*calls) != 2 {
+		t.Errorf("calls %v", *calls)
+	}
+}
+
+// R5.S1-S4, S7 (display): a file without lines shows a one-line description.
+func TestChangesSpecialFileDescriptions(t *testing.T) {
+	cases := map[string]struct {
+		view ports.FileView
+		want string
+	}{
+		"binary":    {ports.FileView{Binary: true, Size: 4096}, "binary file, 4.0 KB"},
+		"toolarge":  {ports.FileView{TooLarge: true, Size: 3 << 20, TotalLines: 6000}, "too large to show (6000 lines, 3.0 MB)"},
+		"toolarge2": {ports.FileView{TooLarge: true, Size: 2 << 20}, "too large to show (2.0 MB)"},
+		"symlink":   {ports.FileView{Note: "symlink → target.txt"}, "symlink → target.txt"},
+		"empty":     {ports.FileView{Note: "empty file"}, "empty file"},
+		"mode":      {ports.FileView{Note: "mode change only"}, "mode change only"},
+	}
+	for name, c := range cases {
+		m := changesModel(cfile("x", "M", 1, 0))
+		withTasks(m, map[string]ports.FileView{"x": c.view})
+		load(t, m, m.loadSelectedNow())
+		if out := plain(m.changesLines(100, 30)); !strings.Contains(out, c.want) {
+			t.Errorf("%s: want %q in:\n%s", name, c.want, out)
+		}
+	}
+}
+
+// Control characters in a file can't reach the terminal.
+func TestChangesFileTextIsSanitized(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0))
+	withTasks(m, map[string]ports.FileView{"a.go": {Lines: []ports.FileLine{
+		{Mark: "+", New: 1, Text: "a\x1b[31mred\x1b]0;title\x07\tb"},
+	}}})
+	load(t, m, m.loadSelectedNow())
+	out := strings.Join(m.changesLines(100, 30), "\n")
+	if strings.Contains(out, "\x1b]0;") || strings.Contains(out, "\x07") || strings.Contains(out, "\x1b[31mred") {
+		t.Errorf("an escape sequence from the file reached the output: %q", out)
+	}
+	if !strings.Contains(plain(strings.Split(out, "\n")), "a·[31mred·]0;title·    b") {
+		t.Errorf("sanitized text:\n%s", plain(strings.Split(out, "\n")))
+	}
+}
+
+// Long lines are cut to the pane width and removed/added rows keep their width.
+func TestChangesLongLinesTruncated(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0))
+	withTasks(m, map[string]ports.FileView{"a.go": {Lines: []ports.FileLine{
+		{Mark: "+", New: 1, Text: strings.Repeat("x", 500)},
+		{Mark: " ", Old: 1, New: 2, Text: "short"},
+	}}})
+	load(t, m, m.loadSelectedNow())
+	for i, l := range m.changesLines(60, 30) {
+		if w := ansi.StringWidth(l); w > 60 {
+			t.Errorf("row %d is %d columns wide", i, w)
+		}
+	}
+}
+
+// R2.S7: a directory row shows no file.
+func TestChangesDirectoryShowsNoFile(t *testing.T) {
+	m := changesModel(cfile("a/x.go", "M", 1, 0), cfile("a/y.go", "M", 1, 0))
+	calls := withTasks(m, map[string]ports.FileView{"a/x.go": numbered(10, 5)})
+	load(t, m, m.loadSelectedNow())
+	if cmd := m.moveSelection(-1); cmd != nil {
+		t.Error("a directory row schedules a load")
+	}
+	if out := plain(m.changesLines(100, 30)); strings.Contains(out, "line 5") {
+		t.Errorf("the previous file is still shown:\n%s", out)
+	}
+	if len(*calls) != 1 {
+		t.Errorf("calls %v", *calls)
 	}
 }

@@ -440,7 +440,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.onPlanMsg(msg)
 
 	case wsMsg:
-		m.onWsMsg(msg)
+		return m, m.onWsMsg(msg)
+
+	case changeLoadTickMsg:
+		return m, m.onChangeLoadTick(msg)
+
+	case changeViewMsg:
+		m.onChangeViewMsg(msg)
 		return m, nil
 
 	case waitingMsg:
