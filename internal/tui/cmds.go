@@ -55,6 +55,10 @@ type tasksMsg struct {
 type openedMsg struct {
 	id  string
 	err error
+	// notCreated marks a failed manual-task create: nothing exists yet, so the
+	// new-task modal can stay open for a retry. When false, an error came
+	// after the task was created and the modal closes (see root.go).
+	notCreated bool
 }
 
 type (

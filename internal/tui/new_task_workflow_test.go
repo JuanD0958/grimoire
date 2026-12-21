@@ -157,7 +157,9 @@ func TestNewTaskSelectFails(t *testing.T) {
 	press(tm, tea.KeyLeft) // a non-default workflow, so Select is called
 	press(tm, tea.KeyEnter)
 	waitAll(t, tm, "LOCAL-9 created, but selecting workflow bug-fix failed: boom")
-	_ = finalFrame(t, tm)
+	if frame := finalFrame(t, tm); strings.Contains(frame, modalMarker) {
+		t.Errorf("modal still open after the task was created:\n%s", frame) // R3.S1
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	if len(fs.views) != 0 {

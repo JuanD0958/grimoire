@@ -13,6 +13,10 @@ import (
 	"github.com/JuanD0958/grimoire/internal/tui"
 )
 
+// modalMarker is text only the new-task modal shows ("New manual task" is
+// also a row in the Tickets list).
+const modalMarker = "no tracker"
+
 // newTaskBusy opens the new-task modal on a model with a short busy delay and
 // tick, with the fake's Tasks gated by startHold when hold is true.
 func newTaskBusy(t *testing.T, fs *fakeSessions, hold bool) *teatest.TestModel {
@@ -33,7 +37,7 @@ func newTaskBusy(t *testing.T, fs *fakeSessions, hold bool) *teatest.TestModel {
 	tm.Type("1")
 	waitAll(t, tm, "ESM-123")
 	tm.Type("n")
-	waitAll(t, tm, "New manual task")
+	waitAll(t, tm, "New manual task", modalMarker)
 	return tm
 }
 
@@ -84,7 +88,7 @@ func TestNewTaskKeepsFieldsWhileCreating(t *testing.T) {
 	press(tm, tea.KeyEnter)
 	waitAll(t, tm, "Creating task…")
 	frame := finalFrame(t, tm)
-	for _, want := range []string{"New manual task", "Try things", "some detail", "Creating task…"} {
+	for _, want := range []string{modalMarker, "Try things", "some detail", "Creating task…"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("frame lacks %q:\n%s", want, frame)
 		}
@@ -117,7 +121,7 @@ func TestNewTaskQuitConfirmWhileCreating(t *testing.T) {
 	waitFor(t, tm, "Quit Grimoire?")
 	tm.Type("n")
 	frame := finalFrame(t, tm)
-	if !strings.Contains(frame, "New manual task") || !strings.Contains(frame, "Try things") || strings.Contains(frame, "Quit Grimoire?") {
+	if !strings.Contains(frame, modalMarker) || !strings.Contains(frame, "Try things") || strings.Contains(frame, "Quit Grimoire?") {
 		t.Errorf("declining the quit did not return to the form:\n%s", frame)
 	}
 }
@@ -132,7 +136,7 @@ func TestNewTaskCreateFailsKeepsModal(t *testing.T) {
 	press(tm, tea.KeyEnter)
 	waitAll(t, tm, "boom")
 	frame := finalFrame(t, tm)
-	for _, want := range []string{"New manual task", "Try things", "some detail", "Bug fix", "boom"} {
+	for _, want := range []string{modalMarker, "Try things", "some detail", "Bug fix", "boom"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("frame lacks %q:\n%s", want, frame)
 		}
@@ -159,7 +163,7 @@ func TestNewTaskRetryAfterFailure(t *testing.T) {
 	press(tm, tea.KeyEnter)
 	waitFor(t, tm, "TERM")
 	frame := finalFrame(t, tm)
-	if strings.Contains(frame, "boom") || strings.Contains(frame, "New manual task") {
+	if strings.Contains(frame, "boom") || strings.Contains(frame, modalMarker) {
 		t.Errorf("modal or error still shown after a successful retry:\n%s", frame)
 	}
 	if n := startsCount(fs); n != 1 {
@@ -176,13 +180,15 @@ func TestNewTaskCloseAfterFailureThenReopen(t *testing.T) {
 	press(tm, tea.KeyEnter)
 	waitAll(t, tm, "boom")
 	press(tm, tea.KeyEscape)
-	tm.Type("n")
-	waitAll(t, tm, "New manual task")
+	tm.Type("n") // no wait: the reopened modal repaints the same cells
 	frame := finalFrame(t, tm)
 	for _, bad := range []string{"boom", "Try things", "some detail"} {
 		if strings.Contains(frame, bad) {
 			t.Errorf("reopened modal still shows %q:\n%s", bad, frame)
 		}
+	}
+	if !strings.Contains(frame, modalMarker) {
+		t.Errorf("modal not reopened:\n%s", frame)
 	}
 	if !strings.Contains(frame, "(default)") {
 		t.Errorf("workflow did not reset to the default:\n%s", frame)
@@ -219,7 +225,7 @@ func TestNewTaskStartNewFailsClosesModal(t *testing.T) {
 	press(tm, tea.KeyEnter)
 	waitAll(t, tm, "LOCAL-9 created, but starting its session failed: boom")
 	frame := finalFrame(t, tm)
-	if strings.Contains(frame, "New manual task") {
+	if strings.Contains(frame, modalMarker) {
 		t.Errorf("modal still open:\n%s", frame)
 	}
 	fs.mu.Lock()
@@ -229,5 +235,24 @@ func TestNewTaskStartNewFailsClosesModal(t *testing.T) {
 	}
 	if len(fs.views) != 0 {
 		t.Errorf("session started: %v", fs.views)
+	}
+}
+
+// Edge case: a long error wraps inside the modal and the frame keeps its size,
+// also on a small terminal.
+func TestNewTaskLongErrorFitsNarrow(t *testing.T) {
+	fs := newFakeSessions()
+	setCreateErr(fs, errors.New("creating the worktree failed: "+strings.Repeat("fatal: something went wrong with the repository; ", 4)))
+	tm := newTaskBusy(t, fs, false)
+	tm.Send(tea.WindowSizeMsg{Width: 60, Height: 20})
+	tm.Type("Try things")
+	press(tm, tea.KeyEnter)
+	waitAll(t, tm, "creating the worktree failed")
+	frame := finalFrame(t, tm)
+	assertFrame(t, frame, 60, 20)
+	for _, want := range []string{modalMarker, "Try things", "creating the worktree failed", "esc cancel"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("frame lacks %q:\n%s", want, frame)
+		}
 	}
 }

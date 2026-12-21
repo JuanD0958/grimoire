@@ -131,9 +131,10 @@ func (m *Model) onBusyKey(k string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// isFormModal reports the Settings forms that stay open while their action runs.
+// isFormModal reports the forms that stay open while their action runs: the
+// Settings forms and the new-task modal.
 func (m *Model) isFormModal() bool {
-	return m.modal == modalJiraForm || m.modal == modalLinearForm || m.modal == modalGitHubForm
+	return m.modal == modalJiraForm || m.modal == modalLinearForm || m.modal == modalGitHubForm || m.modal == modalNewTask
 }
 
 // busyLabel is the status-bar text: the label, plus elapsed time and the key
