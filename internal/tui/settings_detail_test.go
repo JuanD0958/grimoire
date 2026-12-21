@@ -30,13 +30,26 @@ func withIntegrations() *fakeIntegrations {
 // 0 jira, 1 +Add Jira, 2 linear, 3 +Add Linear, 4 github, 5 +Add GitHub, 6 Tickets.
 // Rows of a fresh fakeIntegrations: 0 +Add Jira, 1 Import Jira, 2 +Add Linear,
 // 3 Import Linear, 4 +Add GitHub, 5 Tickets.
-func openSettings(t *testing.T, in *fakeIntegrations, w, h int, down int, want ...string) *teatest.TestModel {
+func openSettings(t *testing.T, in *fakeIntegrations, w, h int, down int) *teatest.TestModel {
 	t.Helper()
-	tm := teatest.NewTestModel(t, newModelFull(registered(), newFakeSessions(), newFakeTickets(), in), teatest.WithInitialTermSize(w, h))
+	return openSettingsWith(t, newFakeTickets(), in, w, h, down)
+}
+
+// openSettingsWith opens the Settings tab and moves down rows. teatest streams
+// only the cells that changed, so the one wait is for the first load, which
+// draws into blank cells; keys are processed in order, so a frame taken after
+// them shows their result and needs no further wait.
+func openSettingsWith(t *testing.T, tk *fakeTickets, in *fakeIntegrations, w, h int, down int) *teatest.TestModel {
+	t.Helper()
+	tm := teatest.NewTestModel(t, newModelFull(registered(), newFakeSessions(), tk, in), teatest.WithInitialTermSize(w, h))
 	waitFor(t, tm, "ESM-123")
 	tm.Type("5")
+	if w >= 100 {
+		waitFor(t, tm, "INTEGRATIONS") // the list is hidden on a narrow terminal
+	} else {
+		waitFor(t, tm, "Keys")
+	}
 	tm.Type(strings.Repeat("j", down))
-	waitAll(t, tm, want...)
 	return tm
 }
 
@@ -60,7 +73,7 @@ func mustNotContain(t *testing.T, frame string, bad ...string) {
 
 // R1.S1, R2.S1, R3.S1, R3.S4: a healthy Jira row.
 func TestSettingsPaneJiraHealthy(t *testing.T) {
-	tm := openSettings(t, withIntegrations(), 120, 40, 0, "Last check", "just now")
+	tm := openSettings(t, withIntegrations(), 120, 40, 0)
 	frame := finalFrame(t, tm)
 	mustContain(t, frame, "jira:work", "Type", "Jira", "Endpoint", "acme.atlassian.net", "Account", "Ana", "Keys", "test the connection", "rotate the token", "remove the integration")
 	mustNotContain(t, frame, "Select a ticket (1)", "What to do", "⏎ open/test")
@@ -68,9 +81,8 @@ func TestSettingsPaneJiraHealthy(t *testing.T) {
 
 // R1.S2: the pane follows the selection.
 func TestSettingsPaneFollowsSelection(t *testing.T) {
-	tm := openSettings(t, withIntegrations(), 120, 40, 0, "rotate the token")
+	tm := openSettings(t, withIntegrations(), 120, 40, 0)
 	tm.Type("jjjjjj") // the Tickets row
-	waitAll(t, tm, "The source and projects decide which tickets")
 	frame := finalFrame(t, tm)
 	mustContain(t, frame, "Tickets for esm-api")
 	mustNotContain(t, frame, "rotate the token", "Endpoint")
@@ -78,9 +90,8 @@ func TestSettingsPaneFollowsSelection(t *testing.T) {
 
 // R1.S3: other tabs keep their workspace.
 func TestSettingsPaneOtherTabsUnchanged(t *testing.T) {
-	tm := openSettings(t, withIntegrations(), 120, 40, 0, "Last check")
+	tm := openSettings(t, withIntegrations(), 120, 40, 0)
 	tm.Type("1")
-	waitAll(t, tm, "Add retry policy")
 	frame := finalFrame(t, tm)
 	mustNotContain(t, frame, "Endpoint", "Last check")
 }
@@ -89,7 +100,7 @@ func TestSettingsPaneOtherTabsUnchanged(t *testing.T) {
 func TestSettingsPaneErrorAndRemedy(t *testing.T) {
 	in := withIntegrations()
 	in.jiraErr = errors.New(longJiraErr)
-	tm := openSettings(t, in, 100, 40, 0, "What to do")
+	tm := openSettings(t, in, 100, 40, 0)
 	frame := finalFrame(t, tm)
 	mustContain(t, frame, "Last check failed", "refused", "created", "Press r to rotate the token, or t to test again.")
 	mustNotContain(t, frame, "Account")
@@ -98,7 +109,7 @@ func TestSettingsPaneErrorAndRemedy(t *testing.T) {
 func TestSettingsPaneGitHubRemedy(t *testing.T) {
 	in := withIntegrations()
 	in.ghErr = fmt.Errorf("%w: run `gh auth login`", ports.ErrUnauthorized)
-	tm := openSettings(t, in, 120, 40, 4, "What to do")
+	tm := openSettings(t, in, 120, 40, 4)
 	frame := finalFrame(t, tm)
 	mustContain(t, frame, "github:gh", "GitHub CLI (gh)", "no token is stored", "Fix the problem above", "test the connection", "remove the integration")
 	// R3.S2: no rotate on GitHub.
@@ -107,7 +118,7 @@ func TestSettingsPaneGitHubRemedy(t *testing.T) {
 
 // R2.S4, R3.S1: Linear.
 func TestSettingsPaneLinear(t *testing.T) {
-	tm := openSettings(t, withIntegrations(), 120, 40, 2, "rotate the key")
+	tm := openSettings(t, withIntegrations(), 120, 40, 2)
 	frame := finalFrame(t, tm)
 	mustContain(t, frame, "linear:personal", "Linear", "rotate the key", "remove the integration")
 }
@@ -126,7 +137,7 @@ func TestSettingsPaneActionRows(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprint(c.want[0]), func(t *testing.T) {
-			tm := openSettings(t, &fakeIntegrations{}, 120, 40, c.down, c.want[0])
+			tm := openSettings(t, &fakeIntegrations{}, 120, 40, c.down)
 			frame := finalFrame(t, tm)
 			mustContain(t, frame, append(c.want, "Keys")...)
 			mustNotContain(t, frame, "Last check", "rotate the", "remove the integration", "test the connection", "Select a ticket (1)")
@@ -136,7 +147,7 @@ func TestSettingsPaneActionRows(t *testing.T) {
 
 // R4.S3: no integration yet.
 func TestSettingsPaneBindingNoIntegration(t *testing.T) {
-	tm := openSettings(t, &fakeIntegrations{}, 120, 40, 5, "Add an integration first.")
+	tm := openSettings(t, &fakeIntegrations{}, 120, 40, 5)
 	frame := finalFrame(t, tm)
 	mustContain(t, frame, "Tickets for esm-api", "not configured")
 	mustNotContain(t, frame, "to choose the source and projects")
@@ -146,16 +157,12 @@ func TestSettingsPaneBindingNoIntegration(t *testing.T) {
 func TestSettingsPaneBinding(t *testing.T) {
 	tk := newFakeTickets()
 	tk.source, tk.bound = "jira:work", []string{"ESM", "OPS"}
-	tm := teatest.NewTestModel(t, newModelFull(registered(), newFakeSessions(), tk, withIntegrations()), teatest.WithInitialTermSize(120, 40))
-	waitFor(t, tm, "ESM-123")
-	tm.Type("5")
-	tm.Type(strings.Repeat("j", 6))
-	waitAll(t, tm, "to choose the source and projects")
+	tm := openSettingsWith(t, tk, withIntegrations(), 120, 40, 6)
 	frame := finalFrame(t, tm)
 	mustContain(t, frame, "Tickets for esm-api", "jira:work", "ESM, OPS")
 	mustNotContain(t, frame, "Add an integration first.", "not configured")
 
-	tm = openSettings(t, withIntegrations(), 120, 40, 6, "not configured", "to choose the source and projects")
+	tm = openSettings(t, withIntegrations(), 120, 40, 6)
 	frame = finalFrame(t, tm)
 	mustContain(t, frame, "Tickets for esm-api", "not configured", "to choose the source and projects")
 	mustNotContain(t, frame, "Add an integration first.")
@@ -177,7 +184,7 @@ func TestSettingsPaneNoService(t *testing.T) {
 // R6.S3: nothing secret reaches the pane.
 func TestSettingsPaneNoSecrets(t *testing.T) {
 	for _, down := range []int{0, 1, 2, 4, 6} {
-		tm := openSettings(t, withIntegrations(), 120, 40, down, "Keys")
+		tm := openSettings(t, withIntegrations(), 120, 40, down)
 		frame := finalFrame(t, tm)
 		mustNotContain(t, frame, "secret-ref")
 	}
@@ -186,20 +193,19 @@ func TestSettingsPaneNoSecrets(t *testing.T) {
 // R3, R6.S4: the keys the pane lists are the keys that act on the row.
 func TestSettingsPaneKeysMatchHandlers(t *testing.T) {
 	// r opens the rotate form on Jira, and does nothing on GitHub.
-	tm := openSettings(t, withIntegrations(), 120, 40, 0, "rotate the token")
+	tm := openSettings(t, withIntegrations(), 120, 40, 0)
 	tm.Type("r")
-	waitAll(t, tm, "Rotate token · jira:work")
-	_ = finalFrame(t, tm)
+	mustContain(t, finalFrame(t, tm), "Rotate token · jira:work")
 
-	tm = openSettings(t, withIntegrations(), 120, 40, 4, "Endpoint")
+	tm = openSettings(t, withIntegrations(), 120, 40, 4)
 	tm.Type("r")
 	tm.Type("d")
-	waitAll(t, tm, "Remove github:gh?")
 	frame := finalFrame(t, tm)
+	mustContain(t, frame, "Remove github:gh?")
 	mustNotContain(t, frame, "Rotate token")
 
 	// d does nothing on an Add row.
-	tm = openSettings(t, withIntegrations(), 120, 40, 1, "Add Jira")
+	tm = openSettings(t, withIntegrations(), 120, 40, 1)
 	tm.Type("d")
 	tm.Type("r")
 	frame = finalFrame(t, tm)
@@ -209,7 +215,7 @@ func TestSettingsPaneKeysMatchHandlers(t *testing.T) {
 // R3.S1: t on an integration row re-runs the check, as the pane says.
 func TestSettingsPaneTestKey(t *testing.T) {
 	in := withIntegrations()
-	tm := openSettings(t, in, 120, 40, 0, "test the connection")
+	tm := openSettings(t, in, 120, 40, 0)
 	before := in.jiraChecks()
 	tm.Type("t")
 	deadline := time.Now().Add(3 * time.Second)
@@ -224,7 +230,7 @@ func TestSettingsPaneTestKey(t *testing.T) {
 
 // R3.S4: the footer is gone.
 func TestSettingsListHasNoFooter(t *testing.T) {
-	tm := openSettings(t, withIntegrations(), 120, 40, 0, "INTEGRATIONS")
+	tm := openSettings(t, withIntegrations(), 120, 40, 0)
 	frame := finalFrame(t, tm)
 	mustNotContain(t, frame, "⏎ open/test")
 }
@@ -235,7 +241,7 @@ func TestSettingsPaneSizes(t *testing.T) {
 		for _, down := range []int{0, 1, 6} {
 			in := withIntegrations()
 			in.jiraErr = errors.New(longJiraErr)
-			tm := openSettings(t, in, sz.w, sz.h, down, "Keys")
+			tm := openSettings(t, in, sz.w, sz.h, down)
 			frame := finalFrame(t, tm)
 			assertFrame(t, frame, sz.w, sz.h)
 			if down == 0 { // a short terminal clips the long error, never the keys
@@ -249,11 +255,11 @@ func TestSettingsPaneSizes(t *testing.T) {
 func TestSettingsPaneIntegrationGolden(t *testing.T) {
 	in := withIntegrations()
 	in.jiraErr = errors.New(longJiraErr)
-	tm := openSettings(t, in, 100, 30, 0, "What to do")
+	tm := openSettings(t, in, 100, 30, 0)
 	golden.RequireEqual(t, []byte(finalFrame(t, tm)))
 }
 
 func TestSettingsPaneAddGolden(t *testing.T) {
-	tm := openSettings(t, &fakeIntegrations{}, 100, 30, 0, "id.atlassian.com")
+	tm := openSettings(t, &fakeIntegrations{}, 100, 30, 0)
 	golden.RequireEqual(t, []byte(finalFrame(t, tm)))
 }
