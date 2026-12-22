@@ -68,6 +68,8 @@ var tables = [numContexts]Table{
 		Name: "Tickets",
 		Hints: []Hint{
 			{ID: "filter", Keys: "/", Help: "filter tickets (esc clears)", Short: "/ filter", Handles: []string{"/"}},
+			{ID: "group", Keys: "←/→ h/l", Help: "collapse / expand the selected group", Handles: []string{"left", "h", "right", "l"}},
+			{ID: "group-enter", Keys: "enter", Help: "on a group header: expand / collapse; on a row: start or open it", Handles: []string{"enter"}, Shadows: []string{"enter"}},
 		},
 		Bar: []string{"move", "open", "filter", "new", "refresh-tickets"},
 	},

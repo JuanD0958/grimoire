@@ -33,7 +33,7 @@ This spec merges the navigation from the original spec with the command-center l
 
 | Tab | Content |
 |---|---|
-| Tickets | Assigned tickets for the current environment, with filter and search |
+| Tickets | Assigned tickets and local tasks for the current environment in three groups, IN PROGRESS, OPEN and COMPLETED (COMPLETED starts collapsed), with filter and search. `←`/`h` collapse and `→`/`l` expand the selected group; `⏎` toggles on a group header. A collapsed header shows `◆` when a task inside needs you. COMPLETED holds local tasks that are done (tracker tickets that are closed are not listed) |
 | Sessions | All sessions in the environment (live, suspended, exited), grouped by task |
 | Workflows | Effective workflows (global and local), override scaffolding, effective-view preview |
 | Plugins | Installed and enabled plugins, recommendations, marketplace browser |
@@ -107,7 +107,7 @@ The TUI hosts a live interactive program, so keys have to be routed without ambi
 | `d` | Finish the selected/attached task (J5): mark done, optionally remove the clean worktree, then optionally delete the branch, each with its own confirmation |
 | `?` | Help overlay with all bindings (scrolls with `j/k` when the terminal is short; shows the log file path) |
 | `Esc` | Close modal or panel, go back |
-| `/` then `Enter`, then `Esc` (Tickets tab) | `/` opens the filter and `Enter` applies it (the list shows `/ <text>  esc clears`). `Esc` in NAV mode clears an applied filter and returns to the full list. A filter with no matches shows `No tickets match '<text>' · esc clears`; with no filter and no tickets it shows `No assigned tickets.` |
+| `/` then `Enter`, then `Esc` (Tickets tab) | `/` opens the filter and `Enter` applies it (the list shows `/ <text>  esc clears`). `Esc` in NAV mode clears an applied filter and returns to the full list. The filter searches every group, including collapsed ones: groups with matches show expanded with their match count, and groups without are hidden until the filter is cleared. A filter with no matches shows `No tickets match '<text>' · esc clears`; with no filter and no tickets it shows `No assigned tickets.` above the three empty groups. |
 | `q` | Quit (confirm if sessions are live) |
 | `q` / `Esc` while an action runs | While a blocking action runs (checking a ticket, resuming, testing an integration, …) `q` opens the quit confirm and `Esc` cancels the action if it is safe to cancel: checks, loads, resume and connection tests are; starting or creating a task, approvals, imports, removals and updates are not (`Esc` says so, `q` still quits). After 2 s the status bar shows elapsed time and the key, e.g. `Resuming ESM-123… 4s · esc cancel`. In a Settings form `Enter` is ignored while the action runs, `Esc` cancels it and `ctrl+c` opens the quit confirm (`q` types into the field) |
 

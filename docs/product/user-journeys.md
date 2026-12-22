@@ -57,7 +57,7 @@
    - keep the worktree (`⏎`),
    - remove the worktree (`w`, only if there are no uncommitted changes, untracked files included; then `y` to confirm),
    - delete the branch (a separate `y` after the worktree is gone). If commits would be lost (not on the base and not pushed) the confirmation says how many.
-3. The task becomes `done` (`✓` in the Tickets tab). Its artifacts and activity log are kept. Selecting it again recreates the worktree.
+3. The task becomes `done` (`✓` in the Tickets tab) and moves to the COMPLETED group, which starts collapsed (`→` expands it, `/` finds it). Its artifacts and activity log are kept. Selecting it again recreates the worktree.
 
 ## J6 — Customize a workflow for one repo
 

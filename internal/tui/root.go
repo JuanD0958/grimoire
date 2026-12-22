@@ -230,6 +230,8 @@ type Model struct {
 	filter         textinput.Model
 	filtering      bool
 	filterApplied  string
+	groupCollapsed map[ticketGroup]bool // collapse state of the Tickets groups, for the session
+	cursorMoved    bool                 // false until the user moves the cursor: data that arrives later keeps it on the first item
 	details        map[string]ticket.Ticket
 	detailErr      map[string]string
 	detailSeq      int
@@ -276,7 +278,7 @@ func New(opts Options) *Model {
 		opts.BusyTick = defaultBusyTick
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	m := &Model{opts: opts, ctx: ctx, stop: stop, attention: map[string]bool{}}
+	m := &Model{opts: opts, ctx: ctx, stop: stop, attention: map[string]bool{}, groupCollapsed: map[ticketGroup]bool{groupCompleted: true}}
 	m.reg.input = textinput.New()
 	m.reg.input.Placeholder = "/path/to/your/repo"
 	m.reg.input.Prompt = "› "
@@ -342,7 +344,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.envs, m.env, m.hasEnv, m.branch = msg.envs, msg.env, true, msg.branch
 		m.screen = screenMain
-		m.taskIdx, m.sessIdx = 0, 0
+		m.taskIdx, m.sessIdx, m.cursorMoved = 0, 0, false
 		m.tick, m.tickLoaded = tickets.List{}, false
 		m.details, m.detailErr = map[string]ticket.Ticket{}, map[string]string{}
 		if msg.notice != "" {
@@ -377,9 +379,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.setNotice(msg.err.Error(), true)
 		}
+		id := m.cursorID()
 		m.tasks, m.history = msg.tasks, msg.history
 		m.refreshLive()
-		m.clampCursors()
+		m.placeCursor(id)
 		keys := make([]string, len(m.tasks))
 		for i, t := range m.tasks {
 			keys[i] = t.Key

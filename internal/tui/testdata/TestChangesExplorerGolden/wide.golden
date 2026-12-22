@@ -3,16 +3,16 @@
 │Tickets  Sessions  Workflows  Plugins  Settings       ││No session selected                                                  /code/esm-api│
 │──────────────────────────────────────────────────────││Terminal  Plan  Context  Changes  Activity                                        │
 │ESM · 2 · never                                       ││──────────────────────────────────────────────────────────────────────────────────│
-│   ESM-123 Add retry policy                           ││task/local-1-first-task · never pushed · 2 commit(s) no…2 files +4 −1 · 0/2 viewed│
-│    In Progress · High · api                          ││No pull request for this branch yet                                 vs origin/main│
-│   ESM-130 Fix pagination bug                         ││ ▾ api/                                                              1 files +1 −1│
-│    To Do · Medium                                    ││▌  M retry.go                                                                +1 −1│
-│▌◇ LOCAL-1 First task                                 ││ ? notes.txt                                                                 +3 −0│
-│    local task · task/local-1-first-task              ││─ api/retry.go +1 −1 · change 1/1 ────────────────────────────────────────────────│
-│ + New manual task (n)                                ││1   package api                                                                   │
-│                                                      ││2 + // Retry retries.                                                             │
-│                                                      ││2 − old line                                                                      │
-│                                                      ││                                                                                  │
+│ ▾ IN PROGRESS (0)                                    ││task/local-1-first-task · never pushed · 2 commit(s) no…2 files +4 −1 · 0/2 viewed│
+│ ▾ OPEN (3)                                           ││No pull request for this branch yet                                 vs origin/main│
+│   ESM-123 Add retry policy                           ││ ▾ api/                                                              1 files +1 −1│
+│    In Progress · High · api                          ││▌  M retry.go                                                                +1 −1│
+│   ESM-130 Fix pagination bug                         ││ ? notes.txt                                                                 +3 −0│
+│    To Do · Medium                                    ││─ api/retry.go +1 −1 · change 1/1 ────────────────────────────────────────────────│
+│▌◇ LOCAL-1 First task                                 ││1   package api                                                                   │
+│    local task · task/local-1-first-task              ││2 + // Retry retries.                                                             │
+│ ▸ COMPLETED (0)                                      ││2 − old line                                                                      │
+│ + New manual task (n)                                ││                                                                                  │
 │                                                      ││                                                                                  │
 │                                                      ││                                                                                  │
 │                                                      ││                                                                                  │

@@ -249,6 +249,10 @@ func (m *Model) onNavKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.filter.CursorEnd()
 			return m, m.filter.Focus()
 		}
+	case "left", "h", "right", "l": // Tickets: collapse / expand a group
+		if mm, cmd, handled := m.onTicketsKey(k); handled {
+			return mm, cmd
+		}
 	case "R":
 		return m, m.ticketsCmd(true)
 	case "j", "down":
@@ -319,6 +323,7 @@ func (m *Model) moveCursor(d int) {
 	case 0:
 		n := len(m.ticketRows())
 		m.taskIdx = (m.taskIdx + d + n) % n
+		m.cursorMoved = true
 	case 4:
 		if n := len(m.settingsRows()); n > 0 {
 			m.set.idx = (m.set.idx + d + n) % n

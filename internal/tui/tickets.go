@@ -15,9 +15,11 @@ import (
 	"github.com/JuanD0958/grimoire/internal/app/tickets"
 	"github.com/JuanD0958/grimoire/internal/app/workflows"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/domain/ticket"
 	"github.com/JuanD0958/grimoire/internal/ports"
+	"github.com/JuanD0958/grimoire/internal/tui/keys"
 	"github.com/JuanD0958/grimoire/internal/tui/theme"
 )
 
@@ -52,19 +54,62 @@ const (
 	rowTicket rowKind = iota
 	rowTask
 	rowNew
+	rowGroup // a group header (IN PROGRESS, OPEN, COMPLETED)
 )
+
+// ticketGroup is one collapsible section of the Tickets tab.
+type ticketGroup int
+
+// The groups, in display order.
+const (
+	groupInProgress ticketGroup = iota
+	groupOpen
+	groupCompleted
+)
+
+var ticketGroups = []ticketGroup{groupInProgress, groupOpen, groupCompleted}
+
+func (g ticketGroup) String() string {
+	switch g {
+	case groupInProgress:
+		return "IN PROGRESS"
+	case groupCompleted:
+		return "COMPLETED"
+	}
+	return "OPEN"
+}
+
+// groupOf is the group a ticket or task row belongs to. The task status wins
+// over the tracker: a ticket with a task is grouped by its task.
+func groupOf(r tickRow) ticketGroup {
+	if !r.hasTask {
+		return groupOpen
+	}
+	switch r.task.Status {
+	case task.Active, task.Paused:
+		return groupInProgress
+	case task.Done, task.Abandoned:
+		return groupCompleted
+	}
+	return groupOpen
+}
 
 type tickRow struct {
 	kind    rowKind
 	ticket  ticket.Ticket
 	task    task.Task // set for rowTask, and for rowTicket when a task exists
 	hasTask bool
+
+	// Set for rowGroup only.
+	group     ticketGroup
+	count     int  // rows in the group (matches while a filter is active)
+	collapsed bool // rows are hidden
+	attention bool // collapsed, and a hidden task needs the user
 }
 
-// ticketRows builds the Tickets tab: assigned tickets (filtered), then local
-// tasks that aren't in the ticket list (manual or no longer assigned), then
-// the "new manual task" action.
-func (m *Model) ticketRows() []tickRow {
+// allTicketRows lists assigned tickets (filtered), then local tasks that
+// aren't in the ticket list (manual or no longer assigned). It is ungrouped.
+func (m *Model) allTicketRows() []tickRow {
 	byKey := map[string]task.Task{}
 	for _, t := range m.tasks {
 		byKey[t.Key] = t
@@ -89,7 +134,176 @@ func (m *Model) ticketRows() []tickRow {
 		}
 		rows = append(rows, tickRow{kind: rowTask, ticket: tt, task: t, hasTask: true})
 	}
+	return rows
+}
+
+// ticketRows builds the visible rows of the Tickets tab: a header per group,
+// the rows of each expanded group, then the "new manual task" action. While a
+// filter is typed or applied, groups with matches show expanded (the stored
+// collapse state is untouched) and groups without are left out.
+func (m *Model) ticketRows() []tickRow {
+	buckets := map[ticketGroup][]tickRow{}
+	for _, r := range m.allTicketRows() {
+		g := groupOf(r)
+		buckets[g] = append(buckets[g], r)
+	}
+	filtering := m.filterActive()
+	var rows []tickRow
+	for _, g := range ticketGroups {
+		b := buckets[g]
+		if filtering && len(b) == 0 {
+			continue
+		}
+		collapsed := !filtering && m.groupCollapsed[g]
+		h := tickRow{kind: rowGroup, group: g, count: len(b), collapsed: collapsed}
+		if collapsed {
+			for _, r := range b {
+				if r.hasTask && m.needsUser(r.task.Key) {
+					h.attention = true
+					break
+				}
+			}
+		}
+		rows = append(rows, h)
+		if !collapsed {
+			rows = append(rows, b...)
+		}
+	}
 	return append(rows, tickRow{kind: rowNew})
+}
+
+// needsUser reports whether the task has an open evidence request or a live
+// session that needs attention (what the row's attention glyph shows).
+func (m *Model) needsUser(key string) bool {
+	if len(m.waiting[key]) > 0 {
+		return true
+	}
+	for _, v := range m.live {
+		if v.EnvID == m.env.ID && v.TaskKey == key && v.Activity == session.NeedsAttention && v.State.Live() {
+			return true
+		}
+	}
+	return false
+}
+
+// rowID identifies a row across rebuilds of the list.
+func rowID(r tickRow) string {
+	switch {
+	case r.kind == rowGroup:
+		return "g:" + r.group.String()
+	case r.kind == rowNew:
+		return "new"
+	case r.hasTask:
+		return "k:" + r.task.Key
+	}
+	return "k:" + r.ticket.Key
+}
+
+// cursorID is the identity of the selected row, "" when there is none.
+func (m *Model) cursorID() string {
+	if r, ok := m.selectedRow(); ok {
+		return rowID(r)
+	}
+	return ""
+}
+
+// placeCursor selects the row with the given id. A task row that is no longer
+// visible (it moved into a collapsed group, for example after finishing it)
+// leaves the cursor on the header of the group it now belongs to; if the row is
+// gone altogether the cursor is clamped. Until the user moves the cursor it
+// sits on the first ticket or task.
+func (m *Model) placeCursor(id string) {
+	if !m.cursorMoved {
+		m.placeFirstItem()
+		return
+	}
+	for i, r := range m.ticketRows() {
+		if id != "" && rowID(r) == id {
+			m.taskIdx = i
+			return
+		}
+	}
+	if key, ok := strings.CutPrefix(id, "k:"); ok {
+		for _, r := range m.allTicketRows() {
+			if r.hasTask && r.task.Key == key && m.selectGroup(groupOf(r)) {
+				return
+			}
+		}
+	}
+	m.clampCursors()
+}
+
+// placeFirstItem puts the cursor on the first ticket or task row, or on the
+// first row when there is none.
+func (m *Model) placeFirstItem() {
+	m.taskIdx = 0
+	for i, r := range m.ticketRows() {
+		if r.kind == rowTicket || r.kind == rowTask {
+			m.taskIdx = i
+			return
+		}
+	}
+}
+
+// selectGroup moves the cursor to g's header, and reports whether it is listed.
+func (m *Model) selectGroup(g ticketGroup) bool {
+	for i, r := range m.ticketRows() {
+		if r.kind == rowGroup && r.group == g {
+			m.taskIdx = i
+			return true
+		}
+	}
+	return false
+}
+
+// setGroupCollapsed collapses or expands the group of the selected row. It
+// does nothing while a filter is active (matching groups are always shown
+// expanded), and expanding from an item row does nothing. A collapse leaves
+// the cursor on the group's header.
+func (m *Model) setGroupCollapsed(collapse bool) {
+	row, ok := m.selectedRow()
+	if !ok || m.filterActive() {
+		return
+	}
+	var g ticketGroup
+	switch row.kind {
+	case rowGroup:
+		g = row.group
+	case rowTicket, rowTask:
+		if !collapse {
+			return
+		}
+		g = groupOf(row)
+	default:
+		return
+	}
+	m.groupCollapsed[g] = collapse
+	m.cursorMoved = true
+	m.selectGroup(g)
+}
+
+// onTicketsKey handles left/right (and h/l) on the Tickets tab: collapse and
+// expand the selected group. onNavKey calls it from its `switch k`, so the
+// drift test sees these keys.
+func (m *Model) onTicketsKey(k string) (tea.Model, tea.Cmd, bool) {
+	if m.keyContext() != keys.Tickets {
+		return m, nil, false
+	}
+	switch k {
+	case "left", "h":
+		m.setGroupCollapsed(true)
+	case "right", "l":
+		m.setGroupCollapsed(false)
+	default:
+		return m, nil, false
+	}
+	return m, m.scheduleDetail(), true
+}
+
+// filterActive reports whether a filter narrows the list. Whitespace alone
+// matches everything (ticket.Matches trims it), so it does not count.
+func (m *Model) filterActive() bool {
+	return strings.TrimSpace(m.filterText()) != ""
 }
 
 func (m *Model) filterText() string {
@@ -264,9 +478,10 @@ func (m *Model) onTicketsMsg(msg ticketsMsg) tea.Cmd {
 	if !m.hasEnv || msg.env != m.env.ID {
 		return nil
 	}
+	id := m.cursorID()
 	m.tick = msg.list
 	m.tickLoaded = true
-	m.clampCursors()
+	m.placeCursor(id)
 	switch err := msg.list.Err; {
 	case err == nil, errors.Is(err, tickets.ErrNotConfigured), errors.Is(err, ports.ErrUnavailable):
 	case errors.Is(err, ports.ErrUnauthorized):
@@ -321,6 +536,12 @@ func (m *Model) activateTicketRow() tea.Cmd {
 	switch row.kind {
 	case rowNew:
 		return m.openNewTask()
+	case rowGroup:
+		if !m.filterActive() {
+			m.groupCollapsed[row.group] = !row.collapsed
+			m.cursorMoved = true
+		}
+		return nil
 	default:
 		if row.hasTask {
 			if id, live := m.liveFor(row.task.Key); live {
@@ -491,7 +712,7 @@ func (m *Model) clearFilter() {
 	m.filterApplied = ""
 	m.filter.SetValue("")
 	m.filter.Blur()
-	m.taskIdx = 0
+	m.placeFirstItem()
 }
 
 func (m *Model) onFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -510,7 +731,7 @@ func (m *Model) onFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.filter, cmd = m.filter.Update(msg)
-	m.taskIdx = 0
+	m.placeFirstItem()
 	return m, cmd
 }
 
@@ -589,7 +810,7 @@ func ago(t time.Time) string {
 func (m *Model) ticketList(w int) []string {
 	out := m.ticketTabHeader(w)
 	rows := m.ticketRows()
-	if len(rows) == 1 && !m.tickLoading && m.tick.Err == nil && m.tickLoaded {
+	if len(m.allTicketRows()) == 0 && !m.tickLoading && m.tick.Err == nil && m.tickLoaded {
 		if m.filterApplied != "" {
 			// Quote only as much of the filter as fits the pane.
 			q := truncRight(m.filterApplied, max(w-len("No tickets match '' · esc clears"), 4))
@@ -603,6 +824,16 @@ func (m *Model) ticketList(w int) []string {
 		switch r.kind {
 		case rowNew:
 			out = append(out, selectRow(sel, theme.Info.Render("+ New manual task")+theme.Dim.Render(" (n)")))
+		case rowGroup:
+			marker := "▾"
+			if r.collapsed {
+				marker = "▸"
+			}
+			line := theme.Text.Bold(true).Render(fmt.Sprintf("%s %s (%d)", marker, r.group, r.count))
+			if r.attention {
+				line += " " + theme.Warning.Render(theme.Attention)
+			}
+			out = append(out, selectRow(sel, line))
 		default:
 			glyph := " "
 			if r.hasTask {
@@ -655,6 +886,9 @@ func priorityStyle(p string) lipgloss.Style {
 // ticketDetail renders the selected ticket in the workspace (no session).
 func (m *Model) ticketDetail(w, h int) []string {
 	row, ok := m.selectedRow()
+	if ok && row.kind == rowGroup {
+		return strings.Split(place(w, h, theme.Dim.Render("⏎ or ←/→ expand or collapse this group.")), "\n")
+	}
 	if !ok || row.kind == rowNew {
 		return strings.Split(place(w, h, theme.Dim.Render("Select a ticket and press ⏎ to start work,\nor n for a manual task.")), "\n")
 	}

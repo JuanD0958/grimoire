@@ -4,16 +4,16 @@
 │Plugins  Settings               ││Terminal  Plan  Context  Changes  Activity                      │
 │────────────────────────────────││────────────────────────────────────────────────────────────────│
 │ESM · 2 · never                 ││ESM-123  Add retry policy                                       │
-│▌  ESM-123 Add retry policy     ││Story · In Progress · High · api                                │
+│ ▾ IN PROGRESS (0)              ││Story · In Progress · High · api                                │
+│ ▾ OPEN (3)                     ││                                                                │
+│▌  ESM-123 Add retry policy     ││Loading description…                                            │
 │    In Progress · High · api    ││                                                                │
-│   ESM-130 Fix pagination bug   ││Loading description…                                            │
+│   ESM-130 Fix pagination bug   ││                                                                │
 │    To Do · Medium              ││                                                                │
 │ ◇ LOCAL-1 First task           ││                                                                │
 │    local task · task/local-1-f…││                                                                │
+│ ▸ COMPLETED (0)                ││                                                                │
 │ + New manual task (n)          ││                                                                │
-│                                ││                                                                │
-│                                ││                                                                │
-│                                ││                                                                │
 │                                ││                                                                │
 │                                ││                                                                │
 │                                ││                                                                │
