@@ -500,6 +500,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setNotice(msg.key+": "+strings.Join(msg.changed, ", ")+" updated · Plan tab (P)", false)
 		return m, m.planTabCmd()
 
+	case wfOverrideMsg:
+		return m, m.onWfOverride(msg)
+
 	case wfListMsg:
 		return m, m.onWfList(msg)
 

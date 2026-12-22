@@ -25,12 +25,19 @@ type wfTabState struct {
 	effID     string
 	stageIdx  int
 	scroll    int
+	selectID  string // workflow to select when the next list arrives (after o)
 }
 
 type wfListMsg struct {
 	list    []workflows.Summary
 	updates []ports.BuiltinStatus
 	err     error
+}
+
+// wfOverrideMsg is the result of o: the created file, or why it wasn't.
+type wfOverrideMsg struct {
+	id, path string
+	err      error
 }
 
 type wfEffMsg struct {
@@ -77,10 +84,53 @@ func (m *Model) onWfList(msg wfListMsg) tea.Cmd {
 	if msg.err != nil {
 		m.setNotice(msg.err.Error(), true)
 	}
-	if m.wft.idx >= len(m.wft.list) {
+	// After o: stay on the overridden workflow. The id is consumed by the first
+	// list that arrives; the selection is index-based and the list order is
+	// stable, so an older in-flight list landing first selects the same row.
+	if id := m.wft.selectID; id != "" {
+		m.wft.selectID = ""
+		for i, s := range m.wft.list {
+			if s.ID == id {
+				m.wft.idx, m.wft.stageIdx, m.wft.scroll = i, 0, 0
+				break
+			}
+		}
+	}
+	if m.wft.idx >= m.rowCount() {
 		m.wft.idx = 0
 	}
 	return m.wfEffCmd()
+}
+
+// rowCount is the number of selectable rows: the workflows, plus the shared
+// protocols while their update is pending.
+func (m *Model) rowCount() int {
+	n := len(m.wft.list)
+	if _, ok := m.wft.updates[workflowProtocols]; ok {
+		n++
+	}
+	return n
+}
+
+// onProtocolsRow reports whether the shared-protocols row is selected.
+func (m *Model) onProtocolsRow() bool {
+	_, ok := m.wft.updates[workflowProtocols]
+	return ok && m.wft.idx == len(m.wft.list)
+}
+
+// onWfOverride reports the scaffolded override and reloads the list, keeping
+// the selection on the overridden workflow. On failure nothing is reloaded.
+func (m *Model) onWfOverride(msg wfOverrideMsg) tea.Cmd {
+	if msg.err != nil {
+		m.setNotice(msg.err.Error(), true)
+		return nil
+	}
+	m.setNotice("Created "+msg.path, false)
+	list := m.wfListCmd()
+	if list != nil { // without a list request nothing would consume the id
+		m.wft.selectID = msg.id
+	}
+	return tea.Batch(list, m.planTabCmd())
 }
 
 func (m *Model) onWfEff(msg wfEffMsg) {
@@ -128,6 +178,10 @@ func (m *Model) onWorkflowsKey(k string) (tea.Model, tea.Cmd, bool) {
 	case "n":
 		return m, m.startCreatorCmd(workflow.CreatorRequest{Mode: workflow.CreatorCreate}), true
 	case "e":
+		if m.onProtocolsRow() {
+			m.setNotice("shared protocols are updated with U, not edited", true)
+			return m, nil, true
+		}
 		if n == 0 || m.wft.idx >= n {
 			return m, nil, true
 		}
@@ -138,38 +192,42 @@ func (m *Model) onWorkflowsKey(k string) (tea.Model, tea.Cmd, bool) {
 		}
 		return m, m.startCreatorCmd(workflow.CreatorRequest{Mode: workflow.CreatorEdit, Workflow: s.ID}), true
 	case "j", "down":
-		if n > 0 {
-			m.wft.idx, m.wft.stageIdx = (m.wft.idx+1)%n, 0
+		if rows := m.rowCount(); rows > 0 {
+			m.wft.idx, m.wft.stageIdx = (m.wft.idx+1)%rows, 0
 			return m, m.wfEffCmd(), true
 		}
 	case "k", "up":
-		if n > 0 {
-			m.wft.idx, m.wft.stageIdx = (m.wft.idx-1+n)%n, 0
+		if rows := m.rowCount(); rows > 0 {
+			m.wft.idx, m.wft.stageIdx = (m.wft.idx-1+rows)%rows, 0
 			return m, m.wfEffCmd(), true
 		}
 	case "enter":
+		if m.onProtocolsRow() {
+			return m, nil, true // no stages to inspect
+		}
 		m.focus = focusWorkspace
 		return m, nil, true
 	case "U":
+		// U opens an update only for the selected row's own update: a
+		// workflow with one, or the shared protocols row.
 		id := ""
-		if m.wft.idx < n {
+		switch {
+		case m.onProtocolsRow():
+			id = workflowProtocols
+		case m.wft.idx < n:
 			id = m.wft.list[m.wft.idx].ID
 		}
-		if _, ok := m.wft.updates[id]; !ok {
-			protected := m.wft.idx < n && m.wft.list[m.wft.idx].Source == workflow.Protected
-			// A protected workflow changes only with a release; the shared
-			// protocols update is not for it.
-			if _, ok := m.wft.updates[workflowProtocols]; ok && !protected {
-				id = workflowProtocols
-			} else {
-				m.setNotice("No built-in update for this workflow", false)
-				return m, nil, true
-			}
+		if _, ok := m.wft.updates[id]; !ok || id == "" {
+			m.setNotice("No built-in update for this workflow", false)
+			return m, nil, true
 		}
 		m.wft.updID = id
 		m.modal = modalBuiltinUpdate
 		return m, nil, true
 	case "o":
+		if m.onProtocolsRow() {
+			return m, nil, true // the shared protocols have no override
+		}
 		if m.wft.idx < n {
 			s := m.wft.list[m.wft.idx]
 			if s.Source == workflow.Protected {
@@ -183,10 +241,7 @@ func (m *Model) onWorkflowsKey(k string) (tea.Model, tea.Cmd, bool) {
 			wf, ctx, env := m.opts.Workflows, m.ctx, m.env
 			return m, func() tea.Msg {
 				p, err := wf.ScaffoldOverride(ctx, env, s.ID)
-				if err != nil {
-					return wfActionMsg{err: err}
-				}
-				return wfActionMsg{notice: "Created " + p + " · edit it, then reopen this tab"}
+				return wfOverrideMsg{id: s.ID, path: p, err: err}
 			}, true
 		}
 	}
@@ -237,25 +292,43 @@ func (m *Model) workflowList(w int) []string {
 		}
 	}
 	if u, ok := m.wft.updates[workflowProtocols]; ok {
-		out = append(out, " "+theme.Text.Render("shared protocols")+" "+updateTag(u))
+		out = append(out, selectRow(m.onProtocolsRow(), theme.Text.Render("shared protocols")+" "+updateTag(u)))
 	}
-	hint := "⏎ inspect · o override for this repo"
-	if len(m.wft.updates) > 0 {
-		hint = "⏎ inspect · o override · U update"
-	}
-	if m.wft.idx < len(m.wft.list) && m.wft.list[m.wft.idx].Source == workflow.Protected {
-		hint = "⏎ inspect · protected (read-only)" // o is disabled on a protected workflow
-		if len(m.wft.updates) > 0 {
+	return append(append(out, ""), wrap(theme.Dim.Render(m.workflowHint()), max(w, 1))...)
+}
+
+// workflowHint is the hint line under the list. It offers only the keys that
+// work on the selected row: o on a global workflow, U where the row has an
+// update, e on a custom workflow.
+func (m *Model) workflowHint() string {
+	var hint string
+	switch {
+	case m.onProtocolsRow():
+		hint = "U update shared protocols"
+	case m.wft.idx < len(m.wft.list):
+		s := m.wft.list[m.wft.idx]
+		hint = "⏎ inspect"
+		switch s.Source {
+		case workflow.Protected:
+			hint += " · protected (read-only)"
+		case workflow.Local:
+			// A repo definition exists: o has nothing left to do.
+		default:
+			hint += " · o override for this repo"
+		}
+		if _, ok := m.wft.updates[s.ID]; ok {
 			hint += " · U update"
 		}
+	default:
+		hint = "⏎ inspect"
 	}
 	if m.opts.Creator != nil {
 		hint += " · n new workflow"
-		if m.wft.idx < len(m.wft.list) && editable(m.wft.list[m.wft.idx]) {
+		if !m.onProtocolsRow() && m.wft.idx < len(m.wft.list) && editable(m.wft.list[m.wft.idx]) {
 			hint += " · e edit"
 		}
 	}
-	return append(append(out, ""), wrap(theme.Dim.Render(hint), max(w, 1))...)
+	return hint
 }
 
 // workflowProtocols is the shared protocols folder (updated like a built-in).
@@ -325,6 +398,9 @@ func (m *Model) builtinUpdateView() string {
 // workflowExplain is the Effective workflow view: stages with provenance and
 // the generated SKILL.md of the selected stage.
 func (m *Model) workflowExplain(w, h int) []string {
+	if m.onProtocolsRow() {
+		return m.protocolsDetail(w, h)
+	}
 	if m.wft.effErr != "" {
 		return wrap(theme.Bad.Render(m.wft.effErr), w)
 	}
@@ -338,6 +414,11 @@ func (m *Model) workflowExplain(w, h int) []string {
 		head += theme.Dim.Render(" extends " + e.Extends)
 	}
 	lines = append(lines, head, theme.Dim.Render(e.Description))
+	if m.wft.idx < len(m.wft.list) {
+		if s := m.wft.list[m.wft.idx]; s.ID == m.wft.effID && s.Overridden && s.OverridePath != "" {
+			lines = append(lines, wrap(theme.Info.Render("override: "+s.OverridePath), w)...)
+		}
+	}
 	for i, s := range e.Stages {
 		prov := func(f string) string {
 			if e.Provenance[s.ID+"."+f] == workflow.Local {
@@ -376,11 +457,46 @@ func (m *Model) workflowExplain(w, h int) []string {
 		}
 	}
 	lines = append(lines, fitRows(preview, max(rest, 0))...)
-	hint := "⏎/tab focus stages · j/k stage · pgdn scroll SKILL.md · o override"
-	if e.Source == workflow.Protected {
-		hint = "⏎/tab focus stages · j/k stage · pgdn scroll SKILL.md · read-only"
+	hint := "⏎/tab focus stages · j/k stage · pgdn scroll SKILL.md"
+	// The keys act on the selected row; the effective view may still show the
+	// previous one for a frame.
+	src := e.Source
+	if m.wft.idx < len(m.wft.list) {
+		src = m.wft.list[m.wft.idx].Source
+	}
+	switch src {
+	case workflow.Protected:
+		hint += " · read-only"
+	case workflow.Local: // the repo already defines it: o has nothing left to do
+	default:
+		hint += " · o override"
 	}
 	return append(lines, theme.Info.Render(hint))
+}
+
+// protocolsDetail is the right pane of the shared-protocols row: what the
+// pending update changes.
+func (m *Model) protocolsDetail(w, h int) []string {
+	u := m.wft.updates[workflowProtocols]
+	lines := []string{
+		theme.Text.Bold(true).Render("Shared protocols") + theme.Dim.Render(" · "+workflowProtocols+" · built-in"),
+		theme.Dim.Render("Instructions shared by every workflow, updated like a built-in."),
+		"",
+	}
+	if u.State == ports.BuiltinModified {
+		lines = append(lines, wrap(theme.Warning.Render("Your copy has local edits. U moves them to a backup folder, it does not merge them."), w)...)
+	} else {
+		lines = append(lines, theme.Text.Render("Your copy is an unmodified older release."))
+	}
+	lines = append(lines, "", theme.Dim.Render("Changed files:"))
+	for i, f := range u.Changed {
+		if len(lines) >= h-2 {
+			lines = append(lines, theme.Dim.Render(fmt.Sprintf("  … %d more", len(u.Changed)-i)))
+			break
+		}
+		lines = append(lines, "  "+f)
+	}
+	return append(lines, "", theme.Info.Render("U update shared protocols"))
 }
 
 func editable(s workflows.Summary) bool {

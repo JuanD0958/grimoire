@@ -3,6 +3,7 @@ package tui_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -555,6 +556,9 @@ type fakeWorkflows struct {
 	skipped       []string            // stage ids passed to Skip
 	adopted       int                 // Adopt calls
 	changed       bool                // ForTask reports the workflow changed
+	overridden    map[string]string   // id → path of the override ScaffoldOverride created
+	scaffoldErr   error               // ScaffoldOverride fails with it
+	reverseAfter  bool                // List reverses its order once an override exists
 }
 
 func newFakeWorkflows() *fakeWorkflows {
@@ -576,11 +580,30 @@ func (f *fakeWorkflows) st(key string) *workflow.TaskState {
 	}
 	return f.state[key]
 }
-func (f *fakeWorkflows) List(context.Context, environment.Environment) ([]workflows.Summary, error) {
-	if f.list != nil {
-		return f.list, nil
+
+// summaries is the List result: the configured rows with the overrides that
+// ScaffoldOverride created applied, as the real service reports them.
+func (f *fakeWorkflows) summaries() []workflows.Summary {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	list := f.list
+	if list == nil {
+		list = []workflows.Summary{{ID: f.eff.ID, Name: f.eff.Name, Source: workflow.Global, Default: true}}
 	}
-	return []workflows.Summary{{ID: f.eff.ID, Name: f.eff.Name, Source: workflow.Global, Default: true}}, nil
+	out := append([]workflows.Summary(nil), list...)
+	for i, s := range out {
+		if p, ok := f.overridden[s.ID]; ok {
+			out[i].Source, out[i].Overridden, out[i].OverridePath = workflow.Local, true, p
+		}
+	}
+	if f.reverseAfter && len(f.overridden) > 0 {
+		slices.Reverse(out)
+	}
+	return out
+}
+
+func (f *fakeWorkflows) List(context.Context, environment.Environment) ([]workflows.Summary, error) {
+	return f.summaries(), nil
 }
 func (f *fakeWorkflows) Resolve(_ context.Context, _ environment.Environment, id string) (workflow.Effective, error) {
 	if id == workflow.CreatorID { // the protected built-in, read-only
@@ -588,13 +611,28 @@ func (f *fakeWorkflows) Resolve(_ context.Context, _ environment.Environment, id
 		e.ID, e.Name, e.Source = id, "Workflow creator", workflow.Protected
 		return e, nil
 	}
+	for _, l := range f.summaries() { // a repo-defined workflow resolves with the local source
+		if l.ID == id && l.Source == workflow.Local {
+			e := f.eff
+			e.Source = workflow.Local
+			return e, nil
+		}
+	}
 	return f.eff, nil
 }
 func (f *fakeWorkflows) ScaffoldOverride(_ context.Context, _ environment.Environment, id string) (string, error) {
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.scaffolded = append(f.scaffolded, id)
-	f.mu.Unlock()
-	return "/x/workflow.yaml", nil
+	if f.scaffoldErr != nil {
+		return "", f.scaffoldErr
+	}
+	p := "/code/esm-api/.grimoire/workflows/" + id + "/workflow.yaml"
+	if f.overridden == nil {
+		f.overridden = map[string]string{}
+	}
+	f.overridden[id] = p
+	return p, nil
 }
 func (f *fakeWorkflows) ForTask(_ context.Context, _ environment.Environment, key string) (workflows.TaskView, error) {
 	f.mu.Lock()

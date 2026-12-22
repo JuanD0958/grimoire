@@ -64,7 +64,10 @@ type Summary struct {
 	// Notice is a line the UI shows under the row; today it says that a home
 	// or repo folder with a protected id is being ignored.
 	Notice string
-	Err    error
+	// OverridePath is the repo's workflow.yaml for this id, set when the repo
+	// defines it (an override or a repo-only workflow).
+	OverridePath string
+	Err          error
 }
 
 // Editable reports whether the workflow creator can edit this workflow:
@@ -121,6 +124,9 @@ func (s *Service) List(ctx context.Context, env environment.Environment) ([]Summ
 		e, err := s.Resolve(ctx, env, id)
 		sum := Summary{ID: id, Name: e.Name, Source: e.Source, Extends: e.Extends, Default: id == def, Err: err, Notice: shadow[id],
 			Overridden: slices.Contains(locals, id) && slices.Contains(globals, id)}
+		if slices.Contains(locals, id) {
+			sum.OverridePath = s.src.LocalWorkflowPath(env.Path, id)
+		}
 		// The marker only exists on global folders; a repo-only workflow is never custom.
 		if c, ok := custom[id]; ok && slices.Contains(globals, id) && !workflow.IsProtected(id) {
 			sum.Custom, sum.BuiltinClash = true, c.BuiltinClash
