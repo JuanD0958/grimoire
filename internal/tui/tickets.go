@@ -175,7 +175,7 @@ func (m *Model) detailCmd(key string) tea.Cmd {
 func (m *Model) preflightCmd(t ticket.Ticket) tea.Cmd {
 	svc, wf, env := m.opts.Tasks, m.opts.Workflows, m.env
 	return m.runBusy("Checking "+t.Key+"…", true, func(ctx context.Context) tea.Msg {
-		msg := preflightMsg{pf: svc.Preflight(ctx, env, tasks.PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title}), ticket: t}
+		msg := preflightMsg{pf: svc.Preflight(ctx, env, tasks.PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title, Suggested: t.Branch}), ticket: t}
 		if wf != nil {
 			msg.choice = wf.Suggest(ctx, env, t.Key, t.Type)
 		}
@@ -226,7 +226,7 @@ func (m *Model) startCmd(t ticket.Ticket, resume bool) tea.Cmd {
 func (m *Model) branchCheckCmd(name string) tea.Cmd {
 	svc, ctx, env, t, seq := m.opts.Tasks, m.ctx, m.env, m.pfTicket, m.pfSeq
 	return func() tea.Msg {
-		c := svc.CheckBranch(ctx, env, tasks.PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title, Branch: name})
+		c := svc.CheckBranch(ctx, env, tasks.PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title, Branch: name, Suggested: t.Branch})
 		return branchCheckMsg{seq: seq, name: name, check: c}
 	}
 }

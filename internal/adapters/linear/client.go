@@ -68,13 +68,14 @@ func (c *Client) Test(ctx context.Context) (string, error) {
 	return out.Viewer.Email, nil
 }
 
-const issueFields = `identifier title url priority priorityLabel updatedAt
+const issueFields = `identifier title url branchName priority priorityLabel updatedAt
   state { name type } team { key } assignee { name } labels { nodes { name } }`
 
 type issue struct {
 	Identifier    string `json:"identifier"`
 	Title         string `json:"title"`
 	URL           string `json:"url"`
+	BranchName    string `json:"branchName"`
 	Description   string `json:"description"`
 	Priority      int    `json:"priority"` // 0 none, 1 urgent … 4 low
 	PriorityLabel string `json:"priorityLabel"`
@@ -94,6 +95,7 @@ func toTicket(i issue) ticket.Ticket {
 		Status:      i.State.Name,
 		StatusDone:  i.State.Type == "completed" || i.State.Type == "canceled",
 		URL:         i.URL,
+		Branch:      i.BranchName,
 		Description: i.Description,
 		Source:      ticket.SourceLinear,
 	}

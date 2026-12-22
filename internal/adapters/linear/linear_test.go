@@ -37,7 +37,7 @@ func fake(t *testing.T, handle func(query string, vars map[string]any) (int, str
 
 const issues = `{"data":{"viewer":{"assignedIssues":{"nodes":[
  {"identifier":"ENG-2","title":"Low thing","url":"https://linear.app/x/issue/ENG-2","priority":4,"priorityLabel":"Low","updatedAt":"2026-12-01T10:00:00.000Z","state":{"name":"Todo","type":"unstarted"},"team":{"key":"ENG"},"labels":{"nodes":[]}},
- {"identifier":"ENG-1","title":"Crash on save","url":"https://linear.app/x/issue/ENG-1","priority":1,"priorityLabel":"Urgent","updatedAt":"2026-12-02T10:00:00.000Z","state":{"name":"In Progress","type":"started"},"team":{"key":"ENG"},"assignee":{"name":"Juan"},"labels":{"nodes":[{"name":"backend"},{"name":"Bug"}]}},
+ {"identifier":"ENG-1","title":"Crash on save","url":"https://linear.app/x/issue/ENG-1","branchName":"juan/eng-1-crash-on-save","priority":1,"priorityLabel":"Urgent","updatedAt":"2026-12-02T10:00:00.000Z","state":{"name":"In Progress","type":"started"},"team":{"key":"ENG"},"assignee":{"name":"Juan"},"labels":{"nodes":[{"name":"backend"},{"name":"Bug"}]}},
  {"identifier":"ENG-3","title":"No prio","url":"u","priority":0,"priorityLabel":"No priority","updatedAt":"2026-12-03T10:00:00.000Z","state":{"name":"Backlog","type":"backlog"},"team":{"key":"ENG"},"labels":{"nodes":[{"name":"Feature"}]}}
 ]}}}}`
 
@@ -52,7 +52,7 @@ func TestListAssignedAndGet(t *testing.T) {
 			if vars["id"] == "ENG-404" {
 				return 200, `{"data":{"issue":null},"errors":[{"message":"Entity not found: Issue","extensions":{"code":"ENTITY_NOT_FOUND"}}]}`
 			}
-			return 200, `{"data":{"issue":{"identifier":"ENG-1","title":"Crash on save","description":"## Steps\n1. save","priority":1,"priorityLabel":"Urgent","state":{"name":"In Progress","type":"started"},"team":{"key":"ENG"},"labels":{"nodes":[{"name":"Bug"}]},
+			return 200, `{"data":{"issue":{"identifier":"ENG-1","title":"Crash on save","branchName":"juan/eng-1-crash-on-save","description":"## Steps\n1. save","priority":1,"priorityLabel":"Urgent","state":{"name":"In Progress","type":"started"},"team":{"key":"ENG"},"labels":{"nodes":[{"name":"Bug"}]},
 			 "comments":{"nodes":[{"body":"second","createdAt":"2026-12-02T10:00:00.000Z","user":{"name":"Bo"}},{"body":"first","createdAt":"2026-12-01T10:00:00.000Z","user":{"name":"Ana"}}]},
 			 "relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"ENG-7","title":"Deploy","url":"u7","state":{"name":"Todo"}}}]},
 			 "inverseRelations":{"nodes":[{"type":"related","issue":{"identifier":"ENG-3","title":"Spec","url":"u3","state":{"name":"Done"}}}]},
@@ -83,6 +83,9 @@ func TestListAssignedAndGet(t *testing.T) {
 	if crash.Type != "Bug" || crash.Priority != "Urgent" || crash.Assignee != "Juan" || crash.Source != "linear" || crash.Status != "In Progress" || crash.Updated.IsZero() {
 		t.Errorf("mapping %+v", crash)
 	}
+	if crash.Branch != "juan/eng-1-crash-on-save" || ts[1].Branch != "" {
+		t.Errorf("branch %q / %q", crash.Branch, ts[1].Branch)
+	}
 	if ts[2].Priority != "" || ts[2].Type != "Feature" {
 		t.Errorf("no-prio mapping %+v", ts[2])
 	}
@@ -91,7 +94,7 @@ func TestListAssignedAndGet(t *testing.T) {
 		t.Errorf("filter %s", f)
 	}
 	got, err := tr.Get(ctx, "ENG-1", nil)
-	if err != nil || !strings.Contains(got.Description, "## Steps") {
+	if err != nil || !strings.Contains(got.Description, "## Steps") || got.Branch != "juan/eng-1-crash-on-save" {
 		t.Errorf("get %+v %v", got, err)
 	}
 	if len(got.Comments) != 2 || got.Comments[0].Body != "first" || got.Comments[0].Author != "Ana" {

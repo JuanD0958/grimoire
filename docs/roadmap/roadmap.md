@@ -197,7 +197,8 @@ Verified with real Claude Code (Haiku), scratch repo with a planted discount bug
 
 - In the start dialog for a new task, `b` edits the branch name (pre-filled with the default from `branch_prefix`, key and title). `Enter` validates it (format and existence); `Esc` returns to the default.
 - Existing tasks keep their stored branch. Manual `LOCAL-n` tasks keep the default name (out of scope).
-- Out of scope, tracked in [Q-19](../open-questions.md): a `branch_prompt` setting, tracker-suggested names, renaming existing tasks' branches.
+- Out of scope, tracked in [Q-19](../open-questions.md): a `branch_prompt` setting, renaming existing tasks' branches.
+- Follow-up (2026-12-22): a Linear ticket's suggested branch name (`branchName`) is the default for a new task when it is a valid name; `branch_prefix` is then not used. Jira, GitHub and manual tasks are unchanged.
 
 ## M8 — Memory, cross-repo research, polish
 
