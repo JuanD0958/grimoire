@@ -30,7 +30,10 @@ type Ticket struct {
 	Description string // Markdown
 	URL         string
 	Source      string // jira | linear | github | manual
-	Updated     time.Time
+	// Branch is the branch name the tracker suggests for this ticket
+	// (Linear's branchName); empty when the tracker has none.
+	Branch  string
+	Updated time.Time
 	// Detail-only context (Get): latest comments and links.
 	Comments []Comment
 	Links    []Link

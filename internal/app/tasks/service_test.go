@@ -211,3 +211,41 @@ func TestBranchNestedConflictFailsCleanly(t *testing.T) {
 		t.Error("task left behind")
 	}
 }
+
+// A tracker-suggested branch (Linear's branchName) replaces the generated
+// default; an invalid one falls back to it; an override still wins.
+func TestSuggestedBranch(t *testing.T) {
+	ctx := context.Background()
+	svc, env, repo := branchSetup(t)
+
+	tk := ticket.Ticket{Key: "ENG-30", Title: "Add retry", Type: "Bug", Source: ticket.SourceLinear, Branch: "juan/eng-30-add-retry"}
+	req := tasks.PreflightRequest{Key: tk.Key, IssueType: tk.Type, Title: tk.Title, Suggested: tk.Branch}
+	if pf := svc.Preflight(ctx, env, req); !pf.OK() || pf.Branch != "juan/eng-30-add-retry" {
+		t.Fatalf("preflight: %q %s", pf.Branch, checks(pf))
+	}
+	got, err := svc.StartFromTicket(ctx, env, tk, tasks.StartOptions{})
+	if err != nil || got.Worktree.Branch != "juan/eng-30-add-retry" {
+		t.Fatalf("start: %+v %v", got, err)
+	}
+	gitIn(t, repo, "rev-parse", "--verify", "refs/heads/juan/eng-30-add-retry")
+
+	// An invalid suggestion is ignored: the prefix + key + slug default is used.
+	bad := tasks.PreflightRequest{Key: "ENG-31", IssueType: "Bug", Title: "Fix it", Suggested: "has space"}
+	if c := svc.CheckBranch(ctx, env, bad); !c.OK || !strings.Contains(c.Detail, "fix/eng-31-fix-it") {
+		t.Errorf("invalid suggestion: %+v", c)
+	}
+
+	// An existing suggested branch is reused like any default.
+	gitIn(t, repo, "branch", "juan/eng-32-reuse")
+	reuse := tasks.PreflightRequest{Key: "ENG-32", Title: "Reuse", Suggested: "juan/eng-32-reuse"}
+	if c := svc.CheckBranch(ctx, env, reuse); !c.OK || !strings.Contains(c.Detail, "existing branch juan/eng-32-reuse") {
+		t.Errorf("reuse: %+v", c)
+	}
+
+	// The user's override still wins over the suggestion.
+	tk3 := ticket.Ticket{Key: "ENG-33", Title: "Own", Source: ticket.SourceLinear, Branch: "juan/eng-33-own"}
+	got3, err := svc.StartFromTicket(ctx, env, tk3, tasks.StartOptions{Branch: "mine/eng-33"})
+	if err != nil || got3.Worktree.Branch != "mine/eng-33" {
+		t.Errorf("override: %+v %v", got3, err)
+	}
+}

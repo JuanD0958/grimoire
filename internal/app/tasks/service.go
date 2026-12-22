@@ -75,6 +75,9 @@ type Preflight struct {
 // override of the default branch name (new tasks only).
 type PreflightRequest struct {
 	Key, IssueType, Title, Branch string
+	// Suggested is the tracker's branch name for the ticket (Linear's
+	// branchName). When it is a valid name it replaces the generated default.
+	Suggested string
 }
 
 // StartOptions tune StartFromTicket. Branch overrides the default branch name
@@ -165,8 +168,13 @@ func (s *Service) CheckBranch(ctx context.Context, env environment.Environment, 
 	return c
 }
 
-// defaultBranch is the branch a new task gets when the user doesn't override it.
+// defaultBranch is the branch a new task gets when the user doesn't override it:
+// the tracker's suggested name when it has a valid one (branch_prefix is then not
+// used), otherwise <prefix><key>-<title slug>.
 func defaultBranch(proj environment.ProjectConfig, req PreflightRequest) string {
+	if s := strings.TrimSpace(req.Suggested); s != "" && task.ValidBranchName(s) == nil {
+		return s
+	}
 	return task.BranchName(prefixFor(proj, req.IssueType), req.Key, req.Title)
 }
 
@@ -243,9 +251,9 @@ func (s *Service) StartFromTicket(ctx context.Context, env environment.Environme
 	if t.Source != ticket.SourceManual && proj.Tickets.Source != "" {
 		source = proj.Tickets.Source
 	}
-	branch := defaultBranch(proj, PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title})
+	branch := defaultBranch(proj, PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title, Suggested: t.Branch})
 	if o := strings.TrimSpace(opts.Branch); o != "" && o != branch {
-		req := PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title, Branch: o}
+		req := PreflightRequest{Key: t.Key, IssueType: t.Type, Title: t.Title, Branch: o, Suggested: t.Branch}
 		if c, _ := s.checkBranch(ctx, env, proj, req); !c.OK {
 			return task.Task{}, fmt.Errorf("branch %s: %s", c.Detail, c.Fix)
 		}
