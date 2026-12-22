@@ -53,6 +53,12 @@ type fakeSessions struct {
 	createErr   error
 	startNewErr error
 	lists       int // calls to fakeTasks.List
+	// Preflight hooks (preflight_polish_test.go): preflightFails makes the next
+	// N Preflight calls report a failed "Repository" check; preflightCalls counts them.
+	preflightFails int
+	preflightCalls int
+	hasSessions    bool // existing tasks report earlier sessions
+	badProject     bool // new tasks get a failed project.yaml check and no branch
 }
 
 func newFakeSessions() *fakeSessions {
@@ -228,11 +234,22 @@ func (f fakeTasks) Preflight(ctx context.Context, _ environment.Environment, req
 	pf := tasks.Preflight{Key: req.Key, Checks: []tasks.Check{{Name: "Repository", OK: true, Detail: "/code/esm-api"}}}
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
+	f.s.preflightCalls++
+	if f.s.preflightFails > 0 {
+		f.s.preflightFails--
+		pf.Checks[0] = tasks.Check{Name: "Repository", Detail: "/code/esm-api", Fix: "The repository is missing"}
+		return pf
+	}
 	for _, tk := range f.s.tasks {
 		if tk.Key == req.Key {
 			pf.Existing = &tk
+			pf.HasSessions = f.s.hasSessions
 			return pf
 		}
+	}
+	if f.s.badProject {
+		pf.Checks = append(pf.Checks, tasks.Check{Name: "project.yaml", Detail: "invalid", Fix: "bad yaml"})
+		return pf
 	}
 	pf.Branch = task.BranchName("feat/", req.Key, req.Title)
 	pf.Checks = append(pf.Checks, tasks.Check{Name: "Branch", OK: true, Detail: "new branch " + pf.Branch})
@@ -517,6 +534,7 @@ func (f *fakeIntegrations) CheckGitHub(context.Context, string) (string, error) 
 
 // fakeWorkflows runs the real domain state machine in memory.
 type fakeWorkflows struct {
+	choice        *workflows.Choice // when set, Suggest returns it
 	forTaskCalls  int
 	scaffolded    []string // ids passed to ScaffoldOverride
 	selected      []string
@@ -653,6 +671,9 @@ func (f *fakeWorkflows) Next(_ context.Context, _ environment.Environment, key s
 func (f *fakeWorkflows) Suggest(_ context.Context, _ environment.Environment, _ string, issueType string) workflows.Choice {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.choice != nil {
+		return *f.choice
+	}
 	sug := "software-development"
 	if issueType == "Bug" {
 		sug = "bug-fix"
