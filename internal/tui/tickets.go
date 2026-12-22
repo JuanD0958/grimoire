@@ -543,6 +543,9 @@ func (m *Model) activateTicketRow() tea.Cmd {
 		}
 		return nil
 	default:
+		// Acting on a row pins the cursor to it: a later refresh (the task
+		// starts, or finishes into a collapsed group) follows it by id.
+		m.cursorMoved = true
 		if row.hasTask {
 			if id, live := m.liveFor(row.task.Key); live {
 				m.attach(id)

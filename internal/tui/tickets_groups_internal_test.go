@@ -312,3 +312,30 @@ func TestMoveCursorSkipsCollapsedRowsAndWraps(t *testing.T) {
 		t.Errorf("up from new = %q, want g:COMPLETED (hidden rows skipped)", m.cursorID())
 	}
 }
+
+// Review: finishing the first item without moving the cursor first still
+// leaves the cursor on the COMPLETED header, not on an unrelated ticket.
+func TestFinishWithoutMovingFollowsTaskToItsGroup(t *testing.T) {
+	m := groupsModel()
+	m.opts.Tasks = stubTasks{}
+	m.placeCursor("") // initial load: cursor on the first item, never moved
+	if m.cursorMoved || m.cursorID() != "k:T-3" {
+		t.Fatalf("setup: cursor %q moved=%v", m.cursorID(), m.cursorMoved)
+	}
+	m.openFinish()
+	id := m.cursorID()
+	m.tasks[1].Status = task.Done // the refresh after the finish
+	m.placeCursor(id)
+	if m.cursorID() != "g:COMPLETED" {
+		t.Errorf("cursor = %q after finishing, want g:COMPLETED", m.cursorID())
+	}
+
+	// Enter on a row pins it the same way.
+	m = groupsModel()
+	m.opts.Tasks = stubTasks{}
+	m.placeCursor("")
+	m.activateTicketRow()
+	if !m.cursorMoved {
+		t.Error("Enter on a task row did not pin the cursor")
+	}
+}
