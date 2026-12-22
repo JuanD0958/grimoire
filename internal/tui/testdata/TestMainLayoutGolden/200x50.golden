@@ -3,16 +3,16 @@
 │Tickets  Sessions  Workflows  Plugins  Settings                               ││No session selected                                                                                      /code/esm-api│
 │──────────────────────────────────────────────────────────────────────────────││Terminal  Plan  Context  Changes  Activity                                                                            │
 │ESM · 2 · never                                                               ││──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│▌  ESM-123 Add retry policy                                                   ││ESM-123  Add retry policy                                                                                             │
-│    In Progress · High · api                                                  ││Story · In Progress · High · api                                                                                      │
+│ ▾ IN PROGRESS (0)                                                            ││ESM-123  Add retry policy                                                                                             │
+│ ▾ OPEN (3)                                                                   ││Story · In Progress · High · api                                                                                      │
+│▌  ESM-123 Add retry policy                                                   ││                                                                                                                      │
+│    In Progress · High · api                                                  ││Loading description…                                                                                                  │
 │   ESM-130 Fix pagination bug                                                 ││                                                                                                                      │
-│    To Do · Medium                                                            ││Loading description…                                                                                                  │
+│    To Do · Medium                                                            ││                                                                                                                      │
 │ ◇ LOCAL-1 First task                                                         ││                                                                                                                      │
 │    local task · task/local-1-first-task                                      ││                                                                                                                      │
+│ ▸ COMPLETED (0)                                                              ││                                                                                                                      │
 │ + New manual task (n)                                                        ││                                                                                                                      │
-│                                                                              ││                                                                                                                      │
-│                                                                              ││                                                                                                                      │
-│                                                                              ││                                                                                                                      │
 │                                                                              ││                                                                                                                      │
 │                                                                              ││                                                                                                                      │
 │                                                                              ││                                                                                                                      │

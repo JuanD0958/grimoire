@@ -1,0 +1,30 @@
+ ✦ GRIMOIRE                                                               esm-api ⎇ main · v0.1.0 ● 
+╭────────────────────────────────╮╭────────────────────────────────────────────────────────────────╮
+│Tickets  Sessions  Workflows    ││No session selected                                /code/esm-api│
+│Plugins  Settings               ││Terminal  Plan  Context  Changes  Activity                      │
+│────────────────────────────────││────────────────────────────────────────────────────────────────│
+│ESM · 2 · never                 ││LOCAL-9  Shipped feature                                        │
+│ ▾ IN PROGRESS (1)              ││task ⎇ task/local-9-shipped-feature                             │
+│ ◇ LOCAL-1 First task           ││                                                                │
+│    local task · task/local-1-f…││Local task. ⏎ opens its session.                                │
+│ ▾ OPEN (2)                     ││                                                                │
+│   ESM-123 Add retry policy     ││                                                                │
+│    In Progress · High · api    ││                                                                │
+│   ESM-130 Fix pagination bug   ││                                                                │
+│    To Do · Medium              ││                                                                │
+│ ▾ COMPLETED (1)                ││                                                                │
+│▌✓ LOCAL-9 Shipped feature      ││                                                                │
+│    local task · task/local-9-s…││                                                                │
+│ + New manual task (n)          ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│                                ││                                                                │
+│────────────────────────────────││                                                                │
+│SESSIONS                        ││                                                                │
+│No sessions yet                 ││⏎ open / resume                                                 │
+╰────────────────────────────────╯╰────────────────────────────────────────────────────────────────╯
+ NAV  ↑↓ move · ⏎ open · / filter · n new task · R refresh · ? help · q quit                        

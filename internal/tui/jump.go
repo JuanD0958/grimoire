@@ -93,11 +93,14 @@ func (m *Model) openTaskPlan(key string) tea.Cmd {
 		m.clearFilter()
 		idx = m.rowIndexFor(key)
 	}
+	if idx < 0 && m.expandGroupOf(key) {
+		idx = m.rowIndexFor(key)
+	}
 	if idx < 0 {
 		m.setNotice(theme.Attention+" "+key+" needs you, but its row is not listed", false)
 		return nil
 	}
-	m.taskIdx = idx
+	m.taskIdx, m.cursorMoved = idx, true
 	m.sidebarTab, m.focus = 0, focusWorkspace
 	// The Plan tab follows the attached session, so attach the task's live
 	// session (staying in NAV) or detach the current one.
@@ -132,4 +135,20 @@ func (m *Model) jumpCountLabel() string {
 		return ""
 	}
 	return theme.Warning.Render(theme.Attention + " " + strconv.Itoa(n))
+}
+
+// expandGroupOf expands the collapsed group holding key's task, and reports
+// whether it did.
+func (m *Model) expandGroupOf(key string) bool {
+	for _, r := range m.allTicketRows() {
+		if r.hasTask && r.task.Key == key {
+			g := groupOf(r)
+			if m.groupCollapsed[g] {
+				m.groupCollapsed[g] = false
+				return true
+			}
+			return false
+		}
+	}
+	return false
 }
