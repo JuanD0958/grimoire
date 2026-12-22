@@ -55,6 +55,9 @@ func (m *Model) openFinish() tea.Cmd {
 		m.setNotice("Select a task to finish (Tickets tab)", true)
 		return nil
 	}
+	// The finished task moves to COMPLETED: keep the cursor with it, even if
+	// the user never moved it (placeCursor otherwise resets to the first item).
+	m.cursorMoved = true
 	m.modal = modalFinish
 	m.fin = finishState{key: key, step: finLoading}
 	svc, wf, ctx, env := m.opts.Tasks, m.opts.Workflows, m.ctx, m.env
