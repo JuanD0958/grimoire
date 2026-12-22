@@ -287,10 +287,16 @@ func (m *Model) onDetailMsg(msg detailMsg) {
 
 func (m *Model) onPreflightMsg(msg preflightMsg) tea.Cmd {
 	if m.endBusy(msg.err) {
+		m.pfKeepPick = ""
 		m.setCancelled()
 		return nil
 	}
 	m.pf, m.pfTicket, m.pfChoice = msg.pf, msg.ticket, msg.choice
+	// A re-run (r) keeps the workflow the user picked while it is still offered.
+	if pick := m.pfKeepPick; pick != "" && !msg.choice.Locked && slices.Contains(msg.choice.Options, pick) {
+		m.pfChoice.Suggested = pick
+	}
+	m.pfKeepPick, m.pfNote = "", ""
 	m.pfSeq++
 	m.pfEditing, m.pfChecking = false, false
 	m.pfDefault, m.pfDefaultCheck = msg.pf.Branch, tasks.Check{}
@@ -323,6 +329,7 @@ func (m *Model) activateTicketRow() tea.Cmd {
 				return m.resizeCmd(true)
 			}
 		}
+		m.pfKeepPick = ""
 		return m.preflightCmd(row.ticket)
 	}
 }
@@ -340,6 +347,7 @@ func (m *Model) closePreflight() {
 	m.modal = modalNone
 	m.pfSeq++ // a pending branch check is now stale
 	m.pfEditing, m.pfChecking = false, false
+	m.pfNote = ""
 	m.pfBranch.Blur()
 }
 
@@ -363,6 +371,7 @@ func (m *Model) onBranchCheckMsg(msg branchCheckMsg) {
 		return
 	}
 	m.pfChecking = false
+	m.pfNote = "" // a "wait for the branch check" notice is stale now
 	m.pf.Branch = msg.name
 	m.setBranchCheck(msg.check) // only the Branch line; the workflow pick stays
 }
@@ -371,22 +380,36 @@ func (m *Model) onPreflightKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.pfEditing {
 		return m.onBranchEditKey(msg)
 	}
+	m.pfNote = "" // a notice lasts until the next key
 	switch msg.String() {
 	case "esc", "q":
 		m.closePreflight()
 	case "enter":
-		if !m.pf.OK() || m.pfChecking {
+		if note := m.pfBlocked(); note != "" {
+			m.pfNote = note
 			return m, nil
 		}
 		m.closePreflight()
 		return m, m.startCmd(m.pfTicket, true) // Open resumes the latest session if any
 	case "n":
-		if m.pf.OK() && !m.pfChecking && m.pf.HasSessions {
+		switch note := m.pfBlocked(); {
+		case note != "":
+			m.pfNote = note
+		case !m.pf.HasSessions:
+			m.pfNote = "No earlier session: Enter starts the first one"
+		default:
 			m.closePreflight()
 			return m, m.startCmd(m.pfTicket, false)
 		}
 	case "b":
-		if m.canEditBranch() {
+		switch {
+		case m.pf.Existing != nil:
+			m.pfNote = "The branch of an existing task can't be changed"
+		case m.pf.Branch == "" && !m.pfChecking:
+			m.pfNote = "No branch to edit until project.yaml is valid"
+		case m.pfChecking:
+			m.pfNote = noteWaitBranch
+		default:
 			m.pfEditing = true
 			m.pfBranch.SetValue(m.pf.Branch)
 			m.pfBranch.CursorEnd()
@@ -394,12 +417,48 @@ func (m *Model) onPreflightKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "w":
 		c := &m.pfChoice
-		if !c.Locked && len(c.Options) > 1 {
+		switch {
+		case c.Locked:
+			m.pfNote = "Workflow is locked: a stage already started"
+		case len(c.Options) == 0:
+			m.pfNote = "No workflow is available"
+		case len(c.Options) == 1:
+			m.pfNote = "Only one workflow is available"
+		default:
 			i := slices.Index(c.Options, c.Suggested)
 			c.Suggested = c.Options[(i+1)%len(c.Options)]
 		}
+	case "r":
+		switch {
+		case m.pfChecking:
+			m.pfNote = noteWaitBranch
+		case m.pf.OK():
+			m.pfNote = "All checks passed"
+		default:
+			// Close the modal while the checks run: the busy state and Esc
+			// cancel then work as when the modal was first opened.
+			if c := m.pfChoice; !c.Locked && slices.Contains(c.Options, c.Suggested) {
+				m.pfKeepPick = c.Suggested
+			}
+			t := m.pfTicket
+			m.closePreflight()
+			return m, m.preflightCmd(t)
+		}
 	}
 	return m, nil
+}
+
+const noteWaitBranch = "Wait for the branch check"
+
+// pfBlocked is the reason enter and n cannot start work now, or "".
+func (m *Model) pfBlocked() string {
+	switch {
+	case m.pfChecking:
+		return noteWaitBranch
+	case !m.pf.OK():
+		return "Fix the problems above first"
+	}
+	return ""
 }
 
 // onBranchEditKey: while the field is focused every key belongs to it, except
@@ -646,6 +705,12 @@ func (m *Model) hasDetail(key string) bool {
 	return ok
 }
 
+// pfModalWidth is the width of the Start dialog; pfModalChrome is what its
+// border and padding take from the text lines inside it.
+func (m *Model) pfModalWidth() int { return min(78, m.w-4) }
+
+const pfModalChrome = 6
+
 func (m *Model) preflightView() string {
 	pf := m.pf
 	var b strings.Builder
@@ -659,20 +724,36 @@ func (m *Model) preflightView() string {
 		}
 	}
 	if c := m.pfChoice; c.Suggested != "" {
-		line := theme.Good.Render("✓ ") + fmt.Sprintf("%-13s", "Workflow") + theme.Text.Render(c.Suggested)
+		line := theme.Good.Render("✓ ") + fmt.Sprintf("%-13s", "Workflow")
 		switch {
 		case c.Locked:
-			line += theme.Dim.Render(" (a stage already started)")
+			line += theme.Text.Render(c.Suggested) + theme.Dim.Render(" · locked: a stage already started")
 		case len(c.Options) > 1:
-			from := ""
-			if m.pfTicket.Type != "" {
-				from = " · from type " + m.pfTicket.Type
+			pos := slices.Index(c.Options, c.Suggested) + 1 // 0 when not an option
+			count := ""
+			if pos > 0 {
+				count = fmt.Sprintf(" %d/%d", pos, len(c.Options))
 			}
-			line += theme.Dim.Render(from+" · ") + theme.KeyHint.Render("w") + theme.Dim.Render(" change")
+			head := theme.Dim.Render("‹ ") + theme.Text.Render(c.Suggested) + theme.Dim.Render(" ›"+count)
+			tail := theme.KeyHint.Render("w") + theme.Dim.Render(" change")
+			if t := m.pfTicket.Type; t != "" {
+				tail = theme.Dim.Render("from type "+t+" · ") + tail
+			}
+			// A long workflow id would wrap mid-hint: move the hints to their own line.
+			if lipgloss.Width(line+head+" · "+tail) > m.pfModalWidth()-pfModalChrome {
+				line += head + "\n" + strings.Repeat(" ", 15) + tail
+			} else {
+				line += head + theme.Dim.Render(" · ") + tail
+			}
+		default:
+			line += theme.Text.Render(c.Suggested)
 		}
 		b.WriteString(line + "\n")
 	}
 	b.WriteString("\n")
+	if m.pfNote != "" {
+		b.WriteString(theme.Warning.Render(m.pfNote) + "\n\n")
+	}
 	editHint := ""
 	if m.canEditBranch() {
 		editHint = theme.KeyHint.Render("b") + theme.Dim.Render(" edit branch · ")
@@ -685,12 +766,12 @@ func (m *Model) preflightView() string {
 	case m.pfChecking:
 		b.WriteString(theme.Dim.Render("Checking the branch name… · esc cancel"))
 	case !pf.OK():
-		b.WriteString(editHint + theme.Dim.Render("Fix the problems above · esc close"))
+		b.WriteString(editHint + theme.Dim.Render("Fix the problems above · ") + theme.KeyHint.Render("r") + theme.Dim.Render(" re-run checks · esc close"))
 	case pf.HasSessions:
 		b.WriteString(theme.KeyHint.Render("⏎") + theme.Dim.Render(" resume last session · ") +
 			theme.KeyHint.Render("n") + theme.Dim.Render(" new session · esc cancel"))
 	default:
 		b.WriteString(theme.KeyHint.Render("⏎") + theme.Dim.Render(" create worktree + start session · ") + editHint + theme.Dim.Render("esc cancel"))
 	}
-	return theme.Modal().Width(min(78, m.w-4)).Render(b.String())
+	return theme.Modal().Width(m.pfModalWidth()).Render(b.String())
 }

@@ -242,6 +242,8 @@ type Model struct {
 	pfSeq          int             // drops stale branchCheckMsgs
 	pfDefault      string          // default branch of the new task
 	pfDefaultCheck tasks.Check     // its "Branch" check, restored by esc
+	pfNote         string          // one-line notice for a key that does not apply
+	pfKeepPick     string          // workflow picked with w, carried across an r re-run
 	set            settingsState
 	plan           planState
 	wft            wfTabState

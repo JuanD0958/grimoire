@@ -25,6 +25,7 @@
    - no other live session exists for this task.
    Problems are listed together with the action that fixes each one. Any fix that needs approval asks for it.
    For a new task the checklist shows the default branch name. The user can press `b` to edit it before starting; the edited name is validated (git ref rules, and it must not already exist). Pressing `Enter` without editing keeps the default.
+   When more than one workflow applies, the checklist shows it as `‹ workflow › 2/3` and `w` cycles through them; it says so when the workflow is locked because a stage already started. When a check failed, `r` runs the checks again. A key that does not apply right now (for example `n` before the task has a session) shows a one-line notice in the dialog instead of doing nothing.
 6. **Create or resume the task.**
    - New task: Grimoire creates `tasks/ESM-123/` with `task.yaml` and `ticket.md`, a worktree and branch, and starts a session.
    - Existing task: Grimoire offers **Resume last session** (`claude --resume`), **New session** (fresh conversation with the same artifacts), or **Cancel**.
