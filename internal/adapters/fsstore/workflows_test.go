@@ -279,3 +279,17 @@ func TestEveryBuiltinIDIsRefusedAsNewID(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalWorkflowPath(t *testing.T) {
+	h, _ := NewHome(filepath.Join(t.TempDir(), ".grimoire"), config.Defaults("rt", nil))
+	repo := t.TempDir()
+	want := filepath.Join(repo, ".grimoire", "workflows", "bug-fix", "workflow.yaml")
+	if got := h.LocalWorkflowPath(repo, "bug-fix"); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for _, id := range []string{"../x", "../../etc"} {
+		if got := h.LocalWorkflowPath(repo, id); got != "" {
+			t.Errorf("id %q gave %q, want none", id, got)
+		}
+	}
+}

@@ -309,6 +309,15 @@ func (h *Home) LoadLocalWorkflow(repo, id string) (*workflow.Loaded, error) {
 	return l, nil
 }
 
+// LocalWorkflowPath implements ports.WorkflowSource.
+func (h *Home) LocalWorkflowPath(repo, id string) string {
+	dir, err := SafeJoin(localWorkflowsDir(repo), id)
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "workflow.yaml")
+}
+
 // ScaffoldOverride implements ports.WorkflowSource: it writes
 // <repo>/.grimoire/workflows/<id>/workflow.yaml extending the global one.
 // Global files are never modified.

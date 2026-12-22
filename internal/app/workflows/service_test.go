@@ -350,3 +350,35 @@ func TestListFlagsCustomWorkflowsAndClashes(t *testing.T) {
 		t.Error("UpdateBuiltin accepted a custom folder")
 	}
 }
+
+// R2.S2, R2.S3: a workflow the repo defines carries the path of its workflow.yaml.
+func TestListReportsOverridePath(t *testing.T) {
+	ctx := context.Background()
+	svc, _, env, repo := setup(t)
+	before, err := svc.List(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range before {
+		if s.OverridePath != "" {
+			t.Errorf("%s has an override path before any override: %s", s.ID, s.OverridePath)
+		}
+	}
+	p, err := svc.ScaffoldOverride(ctx, env, "software-development")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(repo, ".grimoire", "workflows", "software-development", "workflow.yaml")
+	if p != want {
+		t.Fatalf("scaffolded %s, want %s", p, want)
+	}
+	after, _ := svc.List(ctx, env)
+	for _, s := range after {
+		switch {
+		case s.ID == "software-development" && s.OverridePath != want:
+			t.Errorf("override path %q, want %q", s.OverridePath, want)
+		case s.ID != "software-development" && s.OverridePath != "":
+			t.Errorf("%s has an override path: %s", s.ID, s.OverridePath)
+		}
+	}
+}

@@ -95,7 +95,7 @@ The TUI hosts a live interactive program, so keys have to be routed without ambi
 | `A` | Adopt a changed workflow for the task (Plan tab) |
 | `P`, `[` / `]` | Plan tab; cycle workspace tabs |
 | `n` | New manual task (`LOCAL-n`); the modal has a Workflow field (third `tab` stop, `←`/`→` or `h`/`l` to choose; the default is pre-selected; errored and protected workflows are not offered). On the Workflows tab (list focused): start the workflow creator for a new workflow (a `LOCAL-n` task titled "New workflow") |
-| `o` | Scaffold a repo override of the selected workflow (Workflows tab) |
+| `o` | Scaffold a repo override of the selected workflow (Workflows tab); the list refreshes at once, the row stays selected and the pane shows the file path. Not offered on a workflow the repo already defines |
 | `e` | Environment switcher. On the Workflows tab (list focused): edit the selected custom workflow with the creator (task "Edit workflow: <id>"); refused with a reason on built-ins, the protected creator and repository workflows |
 | `/` | Filter the current list |
 | `R` | Refresh tickets |
@@ -103,7 +103,7 @@ The TUI hosts a live interactive program, so keys have to be routed without ambi
 | wheel · `pgup/pgdn` · `shift+pgup/pgdn` | Scroll the Terminal tab. The wheel is forwarded to sessions that enabled mouse reporting (Claude Code scrolls its own full-screen UI; PgUp/PgDn, i.e. fn+↑/↓, work the same way). For programs drawing on the main screen, the wheel and `shift+pgup/pgdn` scroll Grimoire's scrollback ("↑ N lines up · esc returns"). The mouse is captured only while it's useful; then text selection needs ⌥/⇧-drag, which the status bar shows. `ui.mouse: false` turns capture off ([Q-03](../open-questions.md)) |
 | `w` (start dialog) | Change the workflow suggested from the ticket type (only before a stage has started) |
 | `b` (start dialog) | Edit the branch name of a new task (pre-filled with the default; `Enter` validates it, `Esc` goes back to the default). Not available for existing tasks or manual `LOCAL-n` tasks |
-| `U` (Workflows tab) | Update a built-in workflow (or the shared protocols) to this release; the old copy goes to `workflows/.backup/` |
+| `U` (Workflows tab) | Update the selected built-in workflow, or the shared protocols (their own selectable row), to this release; only on a row that has an update. The old copy goes to `workflows/.backup/` |
 | `d` | Finish the selected/attached task (J5): mark done, optionally remove the clean worktree, then optionally delete the branch, each with its own confirmation |
 | `?` | Help overlay with all bindings (scrolls with `j/k` when the terminal is short; shows the log file path) |
 | `Esc` | Close modal or panel, go back |

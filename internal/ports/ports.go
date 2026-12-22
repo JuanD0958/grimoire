@@ -88,6 +88,10 @@ type WorkflowSource interface {
 	ListLocalWorkflows(repo string) ([]string, error)
 	LoadLocalWorkflow(repo, id string) (*workflow.Loaded, error)
 	ScaffoldOverride(repo, id string) (string, error)
+	// LocalWorkflowPath returns the path of the repo's workflow.yaml for id,
+	// or "" when id can't name a folder under the repo's workflows. It does
+	// not check that the file exists.
+	LocalWorkflowPath(repo, id string) string
 	// BuiltinStatus compares the seeded built-in folders with this release.
 	BuiltinStatus() ([]BuiltinStatus, error)
 	// UpdateBuiltin backs up a seeded built-in folder and replaces it with

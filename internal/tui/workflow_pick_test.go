@@ -135,7 +135,7 @@ func TestProtectedOverrideKeyIsDisabled(t *testing.T) {
 	tm.Type("k") // software-development: the key works as before
 	waitAll(t, tm, "o override for this repo")
 	tm.Type("o")
-	waitAll(t, tm, "Created /x/workflow.yaml")
+	waitAll(t, tm, "Created /code/esm-api/.grimoire/workflows/software-development/workflow.yaml")
 	_ = finalFrame(t, tm)
 	wf.mu.Lock()
 	defer wf.mu.Unlock()
@@ -163,8 +163,8 @@ func TestProtectedHasNoBuiltinUpdate(t *testing.T) {
 	}
 }
 
-// R7.S3 with a shared-protocols update pending: U on the protected row must
-// not open that update (review 2); the same key on another row still does.
+// R7.S3 with a shared-protocols update pending: U on the protected row (and on
+// any row without its own update) must not open that update (review 2).
 func TestProtectedIgnoresTheSharedProtocolsUpdate(t *testing.T) {
 	wf := protectedWorkflowsFake()
 	wf.updates = []ports.BuiltinStatus{{ID: "_protocols", State: ports.BuiltinOutdated, Changed: []string{"checkpoints.md"}}}
@@ -179,11 +179,4 @@ func TestProtectedIgnoresTheSharedProtocolsUpdate(t *testing.T) {
 	if frame := finalFrame(t, tm); strings.Contains(frame, "Update built-in") {
 		t.Fatalf("the protocols update opened on the protected row:\n%s", frame)
 	}
-
-	tm2 := teatest.NewTestModel(t, newModelWF(registered(), newFakeSessions(), newFakeTickets(), &fakeIntegrations{}, wf), teatest.WithInitialTermSize(160, 44))
-	waitAll(t, tm2, "esm-api")
-	tm2.Type("3")
-	waitAll(t, tm2, "bug-fix")
-	tm2.Type("U") // first row: the fallback to the shared protocols still works
-	waitAll(t, tm2, "Update built-in _protocols?")
 }
