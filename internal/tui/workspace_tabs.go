@@ -46,7 +46,7 @@ type wsState struct {
 }
 
 func newWsState(key string) wsState {
-	return wsState{key: key, loaded: map[int]bool{}, err: map[int]string{}, scroll: map[int]int{}, chg: changesState{collapsed: map[string]bool{}}}
+	return wsState{key: key, loaded: map[int]bool{}, err: map[int]string{}, scroll: map[int]int{}, chg: changesState{collapsed: map[string]bool{}, modes: map[string]ports.ViewMode{}}}
 }
 
 type wsMsg struct {

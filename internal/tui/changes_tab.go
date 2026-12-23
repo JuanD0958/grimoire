@@ -26,16 +26,18 @@ const stripBelow = 14
 // viewedMark remembers that a file was marked viewed, and what its changes
 // looked like then.
 type viewedMark struct {
-	list    string // fingerprint of its entry in the changed-file list
-	content string // hash of the lines shown when it was marked ("" = none seen)
+	list    string         // fingerprint of its entry in the changed-file list
+	content string         // hash of the lines shown when it was marked ("" = none seen)
+	mode    ports.ViewMode // how those lines were loaded (whole file, or only its changes)
 }
 
 // changesState is the Changes tab's explorer state for one task.
 type changesState struct {
-	sel       string          // path of the selected row ("" = none)
-	collapsed map[string]bool // directory path -> collapsed
-	rows      []tasks.TreeRow // the visible rows
-	top       int             // first visible tree row
+	sel       string                    // path of the selected row ("" = none)
+	collapsed map[string]bool           // directory path -> collapsed
+	modes     map[string]ports.ViewMode // path -> how a large file was asked to load (in memory only)
+	rows      []tasks.TreeRow           // the visible rows
+	top       int                       // first visible tree row
 
 	// loadedOK is set once the list loaded without error; from then on a failed
 	// refresh keeps the explorer as it is and only sets refreshErr.
@@ -99,10 +101,43 @@ func (m *Model) onChangesKey(k string) (tea.Model, tea.Cmd, bool) {
 		return m, m.selectNextUnviewed(), true
 	case "r":
 		return m, m.wsTabCmd(), true
+	case "o":
+		return m, m.loadLarge(ports.ViewWhole), true
+	case "c":
+		return m, m.loadLarge(ports.ViewChanges), true
 	default:
 		return m, nil, false
 	}
 	return m, nil, true
+}
+
+// loadLarge reloads the selected file in mode, when its view is a too-large
+// description that offers mode. The choice is kept for the file until the
+// task changes, so a refresh loads it the same way.
+func (m *Model) loadLarge(mode ports.ViewMode) tea.Cmd {
+	st := &m.ws.chg
+	f, ok := m.selectedChange()
+	if !ok || st.view == nil || st.viewPath != f.Path || !st.view.TooLarge || !largeOffers(*st.view, mode) {
+		return nil
+	}
+	if st.modes == nil {
+		st.modes = map[string]ports.ViewMode{}
+	}
+	st.modes[f.Path] = mode
+	st.view, st.runs = nil, nil // "Loading…" until it answers; a new view opens on its first change
+	return m.loadSelectedNow()
+}
+
+// largeOffers tells whether the too-large view v can be loaded in mode, as
+// the adapter worked it out.
+func largeOffers(v ports.FileView, mode ports.ViewMode) bool {
+	switch mode {
+	case ports.ViewWhole:
+		return v.CanLoadWhole
+	case ports.ViewChanges:
+		return v.CanLoadChanges
+	}
+	return false
 }
 
 // moveSelection moves the selection by d rows, stopping at the ends.
@@ -181,8 +216,8 @@ func (m *Model) toggleViewed() {
 		return
 	}
 	mark := viewedMark{list: fileFP(f)}
-	if st := m.ws.chg; st.view != nil && st.viewPath == f.Path {
-		mark.content = contentHash(st.view.Lines)
+	if st := m.ws.chg; st.view != nil && st.viewPath == f.Path && !st.view.TooLarge {
+		mark.content, mark.mode = contentHash(st.view.Lines), st.view.Mode
 	}
 	marks[f.Path] = mark
 }

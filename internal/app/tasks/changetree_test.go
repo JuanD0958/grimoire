@@ -111,6 +111,7 @@ func TestChangeRuns(t *testing.T) {
 		{"+++++", []int{0}},
 		{"  -+ ", []int{2}}, // a removed and an added line next to each other are one change
 		{"  ++", []int{2}},
+		{"~ + ~-+ ", []int{2, 5}}, // gaps of a changes-only view are not changes
 	}
 	for _, c := range cases {
 		if got := ChangeRuns(lines(c.marks)); !reflect.DeepEqual(got, c.want) {

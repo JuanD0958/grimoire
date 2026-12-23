@@ -321,7 +321,7 @@ func (f fakeTasks) Changes(_ context.Context, _ environment.Environment, key str
 		Totals: tasks.ChangeTotals{Files: 2, Added: 4, Removed: 1},
 		Branch: ports.BranchState{Exists: true, Unmerged: 2}}, nil
 }
-func (f fakeTasks) FileView(_ context.Context, _ environment.Environment, _ string, file ports.ChangedFile) (ports.FileView, error) {
+func (f fakeTasks) FileView(_ context.Context, _ environment.Environment, _ string, file ports.ChangedFile, _ ports.ViewMode) (ports.FileView, error) {
 	return ports.FileView{Path: file.Path, Lines: []ports.FileLine{
 		{Mark: ports.MarkSame, Old: 1, New: 1, Text: "package api"},
 		{Mark: ports.MarkAdded, New: 2, Text: "// Retry retries."},

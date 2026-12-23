@@ -18,10 +18,21 @@ const (
 )
 
 // Limits the file view applies (see FileView): a file over either is not
-// shown.
-const (
-	maxViewBytes = 1 << 20
-	maxViewLines = 5000
+// shown. The view limits apply when a file is selected; the whole limits when
+// the user asks for a large file anyway (ports.ViewWhole). Variables so tests
+// can lower them.
+var (
+	maxViewBytes  int64 = 1 << 20
+	maxViewLines        = 50000
+	maxWholeBytes int64 = 10 << 20
+	maxWholeLines       = 500000
+)
+
+// Limits of a changes-only view (ports.ViewChanges): neither version of the
+// file may be over maxChangesFileBytes, and the diff over maxChangesOutBytes.
+var (
+	maxChangesFileBytes int64 = 50 << 20
+	maxChangesOutBytes        = 10 << 20
 )
 
 // Limits on counting the lines of untracked files for the list: a file over

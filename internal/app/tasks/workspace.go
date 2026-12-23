@@ -55,8 +55,9 @@ func (s *Service) Changes(ctx context.Context, env environment.Environment, key 
 	return c, nil
 }
 
-// FileView returns one changed file of the task whole, with its changes marked.
-func (s *Service) FileView(ctx context.Context, env environment.Environment, key string, f ports.ChangedFile) (ports.FileView, error) {
+// FileView returns one changed file of the task whole (or only its changes,
+// by mode), with its changes marked.
+func (s *Service) FileView(ctx context.Context, env environment.Environment, key string, f ports.ChangedFile, mode ports.ViewMode) (ports.FileView, error) {
 	t, err := s.d.Tasks.GetTask(env.Path, key)
 	if err != nil {
 		return ports.FileView{}, err
@@ -67,7 +68,7 @@ func (s *Service) FileView(ctx context.Context, env environment.Environment, key
 	if _, err := os.Stat(t.Worktree.Path); errors.Is(err, fs.ErrNotExist) {
 		return ports.FileView{}, errors.New("the worktree was removed")
 	}
-	return s.d.Changes.FileView(ctx, t.Worktree.Path, t.Worktree.Base, f)
+	return s.d.Changes.FileView(ctx, t.Worktree.Path, t.Worktree.Base, f, mode)
 }
 
 // Context is the Context tab's data (the launch command comes from the

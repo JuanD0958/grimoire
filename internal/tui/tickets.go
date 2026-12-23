@@ -32,7 +32,7 @@ type Tasks interface {
 	CreateManual(ctx context.Context, env environment.Environment, title, description string) (task.Task, error)
 	Context(ctx context.Context, env environment.Environment, key string) (tasks.Context, error)
 	Changes(ctx context.Context, env environment.Environment, key string) (tasks.Changes, error)
-	FileView(ctx context.Context, env environment.Environment, key string, f ports.ChangedFile) (ports.FileView, error)
+	FileView(ctx context.Context, env environment.Environment, key string, f ports.ChangedFile, mode ports.ViewMode) (ports.FileView, error)
 	FinishInfo(ctx context.Context, env environment.Environment, key string) (tasks.FinishInfo, error)
 	Finish(ctx context.Context, env environment.Environment, key string, o tasks.FinishOptions) (string, error)
 	PullRequest(ctx context.Context, env environment.Environment, key string) (*ports.PullRequest, error)
