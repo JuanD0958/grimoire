@@ -121,6 +121,7 @@ var tables = [numContexts]Table{
 			{ID: "change", Keys: "} / {", Help: "next / previous change in the file", Short: "}{ change", Handles: []string{"}", "{"}},
 			{ID: "viewed", Keys: "v", Help: "mark the file viewed (again to unmark)", Short: "v viewed", Handles: []string{"v"}},
 			{ID: "unviewed", Keys: "u", Help: "next file not marked viewed", Short: "u unviewed", Handles: []string{"u"}},
+			{ID: "large", Keys: "o / c", Help: "large file: load the whole file / only its changes", Handles: []string{"o", "c"}},
 			{ID: "refresh", Keys: "r", Help: "refresh this tab", Short: "r refresh", Handles: []string{"r"}},
 			// The prefix key (ui.prefix_key, default ctrl+]) is read from the
 			// settings, so it has no Handles entry; tab does the same globally.

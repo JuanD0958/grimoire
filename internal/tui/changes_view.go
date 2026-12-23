@@ -57,10 +57,11 @@ func (m *Model) loadFileCmd(f ports.ChangedFile, seq int) tea.Cmd {
 	if svc == nil || !m.hasEnv {
 		return nil
 	}
+	mode := m.ws.chg.modes[f.Path]
 	return func() tea.Msg {
-		v, err := svc.FileView(ctx, env, key, f)
+		v, err := svc.FileView(ctx, env, key, f, mode)
 		var hl hlLines
-		if err == nil {
+		if err == nil && v.Mode != ports.ViewChanges { // pieces of a file don't lex reliably
 			hl = cache.highlight(f.Path, v.Lines)
 		}
 		return changeViewMsg{key: key, seq: seq, path: f.Path, view: v, hl: hl, err: err}
@@ -84,7 +85,7 @@ func (m *Model) onChangeViewMsg(msg changeViewMsg) {
 	newFile := st.viewPath != msg.path || st.view == nil
 	st.view, st.viewPath, st.viewErr, st.hl = &v, msg.path, "", msg.hl
 	st.runs = tasks.ChangeRuns(v.Lines)
-	m.checkMarkContent(msg.path, v.Lines)
+	m.checkMarkContent(msg.path, v)
 	maxNo := 0
 	for _, l := range v.Lines {
 		maxNo = max(maxNo, l.Old, l.New)
@@ -100,17 +101,20 @@ func (m *Model) onChangeViewMsg(msg changeViewMsg) {
 }
 
 // checkMarkContent compares a viewed file's content with what was seen when it
-// was marked: a different content removes the mark.
-func (m *Model) checkMarkContent(p string, lines []ports.FileLine) {
+// was marked: a different content removes the mark. A too-large view shows no
+// content, so it tells nothing; content loaded another way (whole file or
+// only its changes) can't be compared, so it becomes the new reference. The
+// list fingerprint still drops the mark when the file's counts change.
+func (m *Model) checkMarkContent(p string, v ports.FileView) {
 	marks := m.viewedMarks()
 	mark, ok := marks[p]
-	if !ok {
+	if !ok || v.TooLarge {
 		return
 	}
-	h := contentHash(lines)
+	h := contentHash(v.Lines)
 	switch {
-	case mark.content == "":
-		mark.content = h
+	case mark.content == "" || mark.mode != v.Mode:
+		mark.content, mark.mode = h, v.Mode
 		marks[p] = mark
 	case mark.content != h:
 		delete(marks, p)
@@ -153,6 +157,9 @@ func (m *Model) fileBadges() string {
 	if n := len(st.runs); n > 0 {
 		out += theme.Dim.Render(fmt.Sprintf(" · change %d/%d", st.cur+1, n))
 	}
+	if st.view.Mode == ports.ViewChanges && !st.view.TooLarge && st.view.Note == "" {
+		out += theme.Dim.Render(" · changes only")
+	}
 	if st.view.Deleted {
 		out += theme.Bad.Render(" · deleted")
 	}
@@ -180,11 +187,7 @@ func (m *Model) fileLines(w, h int) []string {
 	case v.Binary:
 		return fitRows([]string{theme.Dim.Render("binary file, " + humanSize(v.Size))}, h)
 	case v.TooLarge:
-		detail := humanSize(v.Size)
-		if v.TotalLines > 0 {
-			detail = fmt.Sprintf("%d lines, %s", v.TotalLines, detail)
-		}
-		return fitRows([]string{theme.Warning.Render("too large to show (" + detail + ")")}, h)
+		return fitRows(largeLines(*v, w), h)
 	case v.Note != "":
 		return fitRows(wrap(theme.Dim.Render(sanitize(v.Note)), w), h)
 	}
@@ -200,10 +203,48 @@ func (m *Model) fileLines(w, h int) []string {
 	return fitRows(out, h)
 }
 
+// largeLines describes a file over the limits of the mode it was loaded in:
+// its size, the limit it is over, and the keys that load it anyway.
+func largeLines(v ports.FileView, w int) []string {
+	detail := humanSize(v.Size)
+	if v.TotalLines > 0 {
+		detail = fmt.Sprintf("%d lines, %s", v.TotalLines, detail)
+	}
+	if v.Size == 0 && v.TotalLines > 0 {
+		detail = fmt.Sprintf("%d lines", v.TotalLines)
+	}
+	limit := ""
+	switch {
+	case v.LimitLines > 0:
+		limit = fmt.Sprintf(": over the %d-line limit", v.LimitLines)
+	case v.LimitBytes > 0:
+		limit = ": over the " + humanSize(v.LimitBytes) + " limit"
+	}
+	what := "large file"
+	if v.Mode == ports.ViewChanges {
+		what = "file too large to diff"
+	}
+	out := wrap(theme.Warning.Render(what+" ("+detail+")"+limit), w)
+	var keys []string
+	if largeOffers(v, ports.ViewWhole) {
+		keys = append(keys, "o load the whole file")
+	}
+	if largeOffers(v, ports.ViewChanges) {
+		keys = append(keys, "c load only its changes")
+	}
+	if len(keys) > 0 {
+		out = append(out, "", theme.Dim.Render(strings.Join(keys, " · ")))
+	}
+	return out
+}
+
 // fileRow renders one line: its number, a +/− gutter symbol, and the text, with
 // a background on added and removed lines. The gutter symbol alone tells them
 // apart when the terminal has no colors.
 func fileRow(l ports.FileLine, segs []seg, numW, w int) string {
+	if l.Mark == ports.MarkGap {
+		return theme.Dim.Render(ansi.Truncate(strings.Repeat(" ", numW)+" ⋯", w, ""))
+	}
 	no, symbol := l.New, " "
 	var bg color.Color
 	symFG := theme.Muted

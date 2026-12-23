@@ -196,21 +196,39 @@ const (
 	MarkSame    = " "
 	MarkAdded   = "+"
 	MarkRemoved = "-"
+	// MarkGap stands for unchanged lines left out of a ViewChanges view; its
+	// Old and New are the first line numbers after the gap, and Text is empty.
+	MarkGap = "~"
 )
 
 // FileLine is one line of a whole-file view.
 type FileLine struct {
-	Mark string // MarkSame, MarkAdded or MarkRemoved
+	Mark string // MarkSame, MarkAdded, MarkRemoved or MarkGap
 	Old  int    // line number in the base version (0 for an added line)
 	New  int    // line number in the current version (0 for a removed line)
 	Text string // without the line ending (CRLF included)
 }
+
+// ViewMode says how much of a changed file a FileView loads.
+type ViewMode string
+
+// The view modes.
+const (
+	// ViewAuto loads the whole file within the normal view limits.
+	ViewAuto ViewMode = ""
+	// ViewWhole loads the whole file within the higher on-demand limits.
+	ViewWhole ViewMode = "whole"
+	// ViewChanges loads only the changed lines with a few lines of context,
+	// with MarkGap lines between them.
+	ViewChanges ViewMode = "changes"
+)
 
 // FileView is one changed file shown in full, with its changes marked and
 // removed lines in place. When the file can't be shown as text, Lines is
 // empty and one of the other fields says why.
 type FileView struct {
 	Path       string
+	Mode       ViewMode // what was loaded
 	Lines      []FileLine
 	Binary     bool
 	Deleted    bool
@@ -218,6 +236,12 @@ type FileView struct {
 	Size       int64  // bytes, when known
 	TotalLines int    // lines of a too-large file (0 = unknown)
 	Note       string // a one-line description in place of content
+	// For a too-large file: the limit it is over (one of the two is set), and
+	// whether ViewWhole or ViewChanges would load it.
+	LimitLines     int
+	LimitBytes     int64
+	CanLoadWhole   bool
+	CanLoadChanges bool
 }
 
 // BranchState describes a branch relative to its upstream and base.
@@ -243,10 +267,11 @@ type Changes interface {
 	// their content. resolved is the ref actually used ("" when base didn't
 	// resolve and only uncommitted and untracked files are listed).
 	ChangedFiles(ctx context.Context, dir, base string) (files []ChangedFile, resolved string, err error)
-	// FileView returns f whole, with its changes against the merge-base
-	// marked. It never reads outside dir, never follows a symlink, and does
-	// not return the content of a file over the view limits.
-	FileView(ctx context.Context, dir, base string, f ChangedFile) (FileView, error)
+	// FileView returns f whole (or, with ViewChanges, its changed lines),
+	// with its changes against the merge-base marked. It never reads outside
+	// dir, never follows a symlink, and does not return the content of a file
+	// over the limits of mode.
+	FileView(ctx context.Context, dir, base string, f ChangedFile, mode ViewMode) (FileView, error)
 	// BranchState reports upstream/base information for branch in repo.
 	BranchState(ctx context.Context, repo, branch, base string) (BranchState, error)
 }

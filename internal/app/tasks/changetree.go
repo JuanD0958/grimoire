@@ -128,7 +128,7 @@ func ChangeRuns(lines []ports.FileLine) []int {
 	var runs []int
 	in := false
 	for i, l := range lines {
-		changed := l.Mark != ports.MarkSame
+		changed := l.Mark == ports.MarkAdded || l.Mark == ports.MarkRemoved
 		if changed && !in {
 			runs = append(runs, i)
 		}

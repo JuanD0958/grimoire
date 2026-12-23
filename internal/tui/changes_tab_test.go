@@ -384,7 +384,9 @@ func TestChangesViewedPerTask(t *testing.T) {
 
 // ------------------------------------------------------------ the file view
 
-// stubTasks answers FileView from a map and records the paths it was asked for.
+// stubTasks answers FileView from a map and records the paths it was asked
+// for. A load in a mode other than ViewAuto is recorded and looked up as
+// "path#mode", falling back to the path alone.
 type stubTasks struct {
 	Tasks
 	views map[string]ports.FileView
@@ -392,10 +394,17 @@ type stubTasks struct {
 	calls *[]string
 }
 
-func (s stubTasks) FileView(_ context.Context, _ environment.Environment, _ string, f ports.ChangedFile) (ports.FileView, error) {
-	*s.calls = append(*s.calls, f.Path)
+func (s stubTasks) FileView(_ context.Context, _ environment.Environment, _ string, f ports.ChangedFile, mode ports.ViewMode) (ports.FileView, error) {
+	id := f.Path
+	if mode != ports.ViewAuto {
+		id += "#" + string(mode)
+	}
+	*s.calls = append(*s.calls, id)
 	if err := s.errs[f.Path]; err != nil {
 		return ports.FileView{}, err
+	}
+	if v, ok := s.views[id]; ok {
+		return v, nil
 	}
 	return s.views[f.Path], nil
 }
@@ -637,8 +646,8 @@ func TestChangesSpecialFileDescriptions(t *testing.T) {
 		want string
 	}{
 		"binary":    {ports.FileView{Binary: true, Size: 4096}, "binary file, 4.0 KB"},
-		"toolarge":  {ports.FileView{TooLarge: true, Size: 3 << 20, TotalLines: 6000}, "too large to show (6000 lines, 3.0 MB)"},
-		"toolarge2": {ports.FileView{TooLarge: true, Size: 2 << 20}, "too large to show (2.0 MB)"},
+		"toolarge":  {ports.FileView{TooLarge: true, Size: 3 << 20, TotalLines: 6000}, "large file (6000 lines, 3.0 MB)"},
+		"toolarge2": {ports.FileView{TooLarge: true, Size: 2 << 20}, "large file (2.0 MB)"},
 		"symlink":   {ports.FileView{Note: "symlink → target.txt"}, "symlink → target.txt"},
 		"empty":     {ports.FileView{Note: "empty file"}, "empty file"},
 		"mode":      {ports.FileView{Note: "mode change only"}, "mode change only"},
@@ -981,5 +990,155 @@ func TestChangesUnknownCounts(t *testing.T) {
 	load(t, m, m.loadSelectedNow())
 	if sep := plain(m.changesLines(120, 30)); !strings.Contains(sep, "─ big.txt +3 −0") {
 		t.Errorf("the opened file does not show its counts:\n%s", sep)
+	}
+}
+
+// ------------------------------------------------------------ large files
+
+// largeView is a file over the line limit of the normal view.
+func largeView() ports.FileView {
+	return ports.FileView{TooLarge: true, Size: 307_000, TotalLines: 8143, LimitLines: 50000, CanLoadWhole: true, CanLoadChanges: true}
+}
+
+// key presses a Changes key and returns its command.
+func key(m *Model, k string) tea.Cmd {
+	_, cmd, _ := m.onChangesKey(k)
+	return cmd
+}
+
+// A file over the limits says why and offers the keys that load it anyway.
+func TestChangesLargeFileOffersLoad(t *testing.T) {
+	m := changesModel(cfile("big.go", "M", 1, 0))
+	withTasks(m, map[string]ports.FileView{"big.go": largeView()})
+	load(t, m, m.loadSelectedNow())
+	out := plain(m.changesLines(120, 30))
+	for _, want := range []string{"large file (8143 lines, 299.8 KB): over the 50000-line limit", "o load the whole file · c load only its changes"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+
+	over := largeView()
+	over.CanLoadWhole, over.LimitLines, over.LimitBytes = false, 0, 1<<20
+	withTasks(m, map[string]ports.FileView{"big.go": over})
+	load(t, m, m.loadSelectedNow())
+	out = plain(m.changesLines(120, 30))
+	if !strings.Contains(out, "over the 1.0 MB limit") || strings.Contains(out, "o load") || !strings.Contains(out, "c load only its changes") {
+		t.Errorf("over the on-demand limit:\n%s", out)
+	}
+	if cmd := key(m, "o"); cmd != nil {
+		t.Error("o loads a file over the on-demand limit")
+	}
+
+	// An untracked file has no changes-only view: c is not offered.
+	untracked := largeView()
+	untracked.CanLoadChanges = false
+	withTasks(m, map[string]ports.FileView{"big.go": untracked})
+	load(t, m, m.loadSelectedNow())
+	if out := plain(m.changesLines(120, 30)); strings.Contains(out, "c load") || !strings.Contains(out, "o load the whole file") {
+		t.Errorf("untracked:\n%s", out)
+	}
+	if cmd := key(m, "c"); cmd != nil {
+		t.Error("c loads an untracked file")
+	}
+}
+
+// o loads the whole file; the choice holds across a refresh and a reselection.
+func TestChangesLargeFileLoadWhole(t *testing.T) {
+	m := changesModel(cfile("big.go", "M", 1, 0), cfile("small.go", "M", 1, 0))
+	whole := numbered(60, 55)
+	whole.Mode = ports.ViewWhole
+	calls := withTasks(m, map[string]ports.FileView{"big.go": largeView(), "big.go#whole": whole, "small.go": numbered(10, 5)})
+	load(t, m, m.loadSelectedNow())
+	load(t, m, key(m, "o"))
+	if out := plain(m.changesLines(100, 30)); !strings.Contains(out, "55 + line 55") || strings.Contains(out, "large file") {
+		t.Errorf("after o:\n%s", out)
+	}
+	load(t, m, m.loadSelectedNow()) // r reloads the same way
+	press(m, "j")
+	load(t, m, m.loadSelectedNow())
+	press(m, "k")
+	load(t, m, m.loadSelectedNow())
+	want := []string{"big.go", "big.go#whole", "big.go#whole", "small.go", "big.go#whole"}
+	if fmt.Sprint(*calls) != fmt.Sprint(want) {
+		t.Errorf("calls %v, want %v", *calls, want)
+	}
+	// Another task starts with no choices.
+	m.ws = newWsState("T-2")
+	if len(m.ws.chg.modes) != 0 {
+		t.Errorf("modes leaked to another task: %v", m.ws.chg.modes)
+	}
+}
+
+// c loads only the changes: gaps show as ⋯, the badge says so, and } jumps
+// between the changes.
+func TestChangesLargeFileChangesOnly(t *testing.T) {
+	m := changesModel(cfile("big.go", "M", 2, 0))
+	only := ports.FileView{Mode: ports.ViewChanges, Lines: []ports.FileLine{
+		{Mark: ports.MarkGap, Old: 4000, New: 4000},
+		{Mark: " ", Old: 4000, New: 4000, Text: "before"},
+		{Mark: "+", New: 4001, Text: "first"},
+		{Mark: ports.MarkGap, Old: 7000, New: 7001},
+		{Mark: " ", Old: 7000, New: 7001, Text: "later"},
+		{Mark: "+", New: 7002, Text: "second"},
+	}}
+	calls := withTasks(m, map[string]ports.FileView{"big.go": largeView(), "big.go#changes": only})
+	load(t, m, m.loadSelectedNow())
+	load(t, m, key(m, "c"))
+	out := plain(m.changesLines(100, 30))
+	for _, want := range []string{"⋯", "4001 + first", "7002 + second", "changes only", "change 1/2"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if (*calls)[len(*calls)-1] != "big.go#changes" {
+		t.Errorf("calls %v", *calls)
+	}
+	press(m, "}")
+	if out := plain(m.changesLines(100, 30)); !strings.Contains(out, "change 2/2") {
+		t.Errorf("after }:\n%s", out)
+	}
+}
+
+// o and c do nothing on a file that is shown normally.
+func TestChangesLargeKeysIgnoredOnNormalFile(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 1, 0))
+	calls := withTasks(m, map[string]ports.FileView{"a.go": numbered(10, 5)})
+	load(t, m, m.loadSelectedNow())
+	if key(m, "o") != nil || key(m, "c") != nil || len(*calls) != 1 {
+		t.Errorf("o/c acted on a normal file: calls %v", *calls)
+	}
+}
+
+// A viewed mark survives loading a large file another way: the too-large
+// description shows no content, and content loaded in another mode becomes the
+// new reference. A real change in that mode still drops it.
+func TestChangesLargeFileKeepsViewedMark(t *testing.T) {
+	m := changesModel(cfile("big.go", "M", 1, 0))
+	only := ports.FileView{Mode: ports.ViewChanges, Lines: []ports.FileLine{{Mark: "+", New: 9000, Text: "x"}}}
+	withTasks(m, map[string]ports.FileView{"big.go": largeView(), "big.go#changes": only})
+	load(t, m, m.loadSelectedNow())
+	press(m, "v")
+	load(t, m, key(m, "c"))
+	if !m.isViewed(m.ws.changes.Files[0]) {
+		t.Fatal("loading only the changes dropped the mark")
+	}
+	// Back on this task later: the mode is forgotten and the file loads as too large again.
+	marks := m.changesViewed
+	m.ws = newWsState("T-1")
+	m.ws.changes = tasks.Changes{Files: []ports.ChangedFile{cfile("big.go", "M", 1, 0)}}
+	m.changesViewed = marks
+	m.syncChanges()
+	load(t, m, m.loadSelectedNow())
+	if !m.isViewed(m.ws.changes.Files[0]) {
+		t.Fatal("reloading as too large dropped the mark")
+	}
+	load(t, m, key(m, "c"))
+	only.Lines[0].Text = "changed"
+	withTasks(m, map[string]ports.FileView{"big.go": largeView(), "big.go#changes": only})
+	m.ws.chg.modes["big.go"] = ports.ViewChanges
+	load(t, m, m.loadSelectedNow())
+	if m.isViewed(m.ws.changes.Files[0]) {
+		t.Error("a real change in the same mode kept the mark")
 	}
 }

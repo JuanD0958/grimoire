@@ -14,6 +14,12 @@ import (
 // viewOf lists the changes and returns the whole-file view of path.
 func viewOf(t *testing.T, wt, path string) ports.FileView {
 	t.Helper()
+	return viewIn(t, wt, path, ports.ViewAuto)
+}
+
+// viewIn lists the changes and returns the view of path in mode.
+func viewIn(t *testing.T, wt, path string, mode ports.ViewMode) ports.FileView {
+	t.Helper()
 	ctx := context.Background()
 	g := New()
 	files, _, err := g.ChangedFiles(ctx, wt, "main")
@@ -24,7 +30,7 @@ func viewOf(t *testing.T, wt, path string) ports.FileView {
 	if !ok {
 		t.Fatalf("%s is not in the changed files: %+v", path, files)
 	}
-	v, err := g.FileView(ctx, wt, "main", f)
+	v, err := g.FileView(ctx, wt, "main", f, mode)
 	if err != nil {
 		t.Fatalf("FileView(%s): %v", path, err)
 	}
@@ -142,7 +148,16 @@ func TestFileViewBinary(t *testing.T) {
 	}
 }
 
+// lowerLimits shrinks the view limits for one test.
+func lowerLimits(t *testing.T, viewLines, wholeLines int, viewBytes, wholeBytes int64) {
+	t.Helper()
+	vl, wl, vb, wb := maxViewLines, maxWholeLines, maxViewBytes, maxWholeBytes
+	maxViewLines, maxWholeLines, maxViewBytes, maxWholeBytes = viewLines, wholeLines, viewBytes, wholeBytes
+	t.Cleanup(func() { maxViewLines, maxWholeLines, maxViewBytes, maxWholeBytes = vl, wl, vb, wb })
+}
+
 func TestFileViewLimits(t *testing.T) {
+	lowerLimits(t, 20, 100, 1000, 2000)
 	repo, wt := newRepo(t)
 	writeIn(t, repo, "tracked.txt", "start\n")
 	commitAll(t, repo, "t")
@@ -154,16 +169,108 @@ func TestFileViewLimits(t *testing.T) {
 		t.Errorf("at the limit: tooLarge=%v lines=%d", v.TooLarge, len(v.Lines))
 	}
 	writeIn(t, wt, "over.txt", strings.Repeat("x\n", maxViewLines+1))
-	if v := viewOf(t, wt, "over.txt"); !v.TooLarge || len(v.Lines) != 0 || v.TotalLines != maxViewLines+1 {
+	if v := viewOf(t, wt, "over.txt"); !v.TooLarge || len(v.Lines) != 0 || v.TotalLines != maxViewLines+1 || v.LimitLines != maxViewLines || !v.CanLoadWhole || v.CanLoadChanges {
 		t.Errorf("over by lines (untracked): %+v", v)
 	}
-	writeIn(t, wt, "tracked.txt", strings.Repeat("y\n", maxViewLines+1)) // one removed line plus 5001 added
-	if v := viewOf(t, wt, "tracked.txt"); !v.TooLarge || len(v.Lines) != 0 || v.TotalLines != maxViewLines+1 {
+	writeIn(t, wt, "tracked.txt", strings.Repeat("y\n", maxViewLines+1)) // one removed line plus 21 added
+	if v := viewOf(t, wt, "tracked.txt"); !v.TooLarge || len(v.Lines) != 0 || v.TotalLines != maxViewLines+1 || v.LimitLines != maxViewLines || !v.CanLoadWhole || !v.CanLoadChanges {
 		t.Errorf("over by lines (tracked): %+v", v)
 	}
-	writeIn(t, wt, "big.txt", strings.Repeat("0123456789abcdef\n", maxViewBytes/16)) // just over 1 MB
-	if v := viewOf(t, wt, "big.txt"); !v.TooLarge || v.Size <= maxViewBytes || v.TotalLines == 0 {
+	writeIn(t, wt, "big.txt", strings.Repeat("0123456789abcdef\n", int(maxViewBytes)/16)) // just over the byte limit
+	if v := viewOf(t, wt, "big.txt"); !v.TooLarge || v.Size <= maxViewBytes || v.TotalLines == 0 || v.LimitBytes != maxViewBytes || !v.CanLoadWhole {
 		t.Errorf("over by bytes: %+v", v)
+	}
+	writeIn(t, wt, "huge.txt", strings.Repeat("0123456789abcdef\n", int(maxWholeBytes)/16)) // over the on-demand limit too
+	if v := viewOf(t, wt, "huge.txt"); !v.TooLarge || v.CanLoadWhole {
+		t.Errorf("over the whole limit: %+v", v)
+	}
+}
+
+// A file over the view limits loads whole on demand, up to the higher limits.
+func TestFileViewWholeOnDemand(t *testing.T) {
+	lowerLimits(t, 20, 40, 1000, 2000)
+	repo, wt := newRepo(t)
+	writeIn(t, repo, "tracked.txt", strings.Repeat("a\n", 30))
+	writeIn(t, repo, "gone.txt", strings.Repeat("g\n", 30))
+	commitAll(t, repo, "t")
+	gitIn(t, wt, "merge", "-q", "main")
+	writeIn(t, wt, "tracked.txt", strings.Repeat("a\n", 29)+"b\n")
+	gitIn(t, wt, "rm", "-q", "gone.txt")
+	writeIn(t, wt, "new.txt", strings.Repeat("n\n", 30))
+
+	for _, path := range []string{"tracked.txt", "gone.txt", "new.txt"} {
+		if v := viewOf(t, wt, path); !v.TooLarge {
+			t.Errorf("%s: auto view not too large: %d lines", path, len(v.Lines))
+		}
+	}
+	v := viewIn(t, wt, "tracked.txt", ports.ViewWhole)
+	if v.TooLarge || v.Mode != ports.ViewWhole || fileLines(v.Lines, false) != 30 || marks(v)[29:] != "-+" {
+		t.Errorf("tracked whole: tooLarge=%v mode=%q lines=%d", v.TooLarge, v.Mode, len(v.Lines))
+	}
+	if v := viewIn(t, wt, "gone.txt", ports.ViewWhole); v.TooLarge || !v.Deleted || len(v.Lines) != 30 {
+		t.Errorf("deleted whole: %+v", v)
+	}
+	if v := viewIn(t, wt, "new.txt", ports.ViewWhole); v.TooLarge || len(v.Lines) != 30 {
+		t.Errorf("untracked whole: %+v", v)
+	}
+	writeIn(t, wt, "new.txt", strings.Repeat("n\n", maxWholeLines+1))
+	if v := viewIn(t, wt, "new.txt", ports.ViewWhole); !v.TooLarge || v.LimitLines != maxWholeLines || v.CanLoadWhole || v.CanLoadChanges {
+		t.Errorf("over the whole line limit: %+v", v)
+	}
+}
+
+// A changes-only view holds the changed lines with three lines of context,
+// with a gap line wherever unchanged lines were left out.
+func TestFileViewChangesOnly(t *testing.T) {
+	lowerLimits(t, 20, 40, 1000, 2000)
+	repo, wt := newRepo(t)
+	var base []string
+	for i := 1; i <= 100; i++ {
+		base = append(base, fmt.Sprintf("l%d", i))
+	}
+	writeIn(t, repo, "long.txt", strings.Join(base, "\n")+"\n")
+	commitAll(t, repo, "t")
+	gitIn(t, wt, "merge", "-q", "main")
+	changed := append([]string{}, base...)
+	changed[9] = "ten"     // line 10
+	changed[79] = "eighty" // line 80
+	writeIn(t, wt, "long.txt", strings.Join(changed, "\n")+"\n")
+
+	v := viewIn(t, wt, "long.txt", ports.ViewChanges)
+	if v.TooLarge || v.Mode != ports.ViewChanges {
+		t.Fatalf("%+v", v)
+	}
+	// gap, 3 context, -, +, 3 context, gap, 3 context, -, +, 3 context
+	if got := marks(v); got != "~   -+   ~   -+   " {
+		t.Fatalf("marks %q", got)
+	}
+	if g := v.Lines[0]; g.Old != 7 || g.New != 7 {
+		t.Errorf("first gap %+v", g)
+	}
+	if g := v.Lines[9]; g.Old != 77 || g.New != 77 {
+		t.Errorf("second gap %+v", g)
+	}
+	if l := v.Lines[5]; l.Mark != ports.MarkAdded || l.New != 10 || l.Text != "ten" {
+		t.Errorf("added line %+v", l)
+	}
+
+	// An untracked file has no base: its changes are the whole file. A large
+	// one asked for its changes is too large again, with nothing more offered.
+	writeIn(t, wt, "wide.txt", strings.Repeat("w\n", maxWholeLines+1))
+	if v := viewIn(t, wt, "wide.txt", ports.ViewChanges); !v.TooLarge || v.CanLoadWhole || v.CanLoadChanges {
+		t.Errorf("large untracked changes: %+v", v)
+	}
+	writeIn(t, wt, "fresh.txt", "a\nb\n")
+	if v := viewIn(t, wt, "fresh.txt", ports.ViewChanges); v.Mode != ports.ViewWhole || marks(v) != "++" {
+		t.Errorf("untracked changes: %+v", v)
+	}
+
+	// Over the changes-only output limit: a note, no content.
+	old := maxChangesOutBytes
+	maxChangesOutBytes = 10
+	t.Cleanup(func() { maxChangesOutBytes = old })
+	if v := viewIn(t, wt, "long.txt", ports.ViewChanges); v.Note == "" || len(v.Lines) != 0 {
+		t.Errorf("over the diff limit: %+v", v)
 	}
 }
 
@@ -222,7 +329,7 @@ func TestFileViewDoesNotReadOutsideTheWorktree(t *testing.T) {
 	g := New()
 	for _, path := range []string{"escape/secret", "../secret"} {
 		for _, status := range []string{"?", "M"} {
-			v, err := g.FileView(context.Background(), wt, "main", ports.ChangedFile{Path: path, Status: status, Kind: ports.KindFile})
+			v, err := g.FileView(context.Background(), wt, "main", ports.ChangedFile{Path: path, Status: status, Kind: ports.KindFile}, ports.ViewAuto)
 			if err != nil {
 				t.Fatalf("%s %s: %v", status, path, err)
 			}
@@ -235,7 +342,7 @@ func TestFileViewDoesNotReadOutsideTheWorktree(t *testing.T) {
 
 func TestParseWholeFileNoNewlineMarker(t *testing.T) {
 	out := []byte("diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+c\n\\ No newline at end of file\n")
-	lines := parseWholeFile(out)
+	lines := parseDiff(out, false)
 	if len(lines) != 3 || lines[2].Text != "c" || fmt.Sprint(lines[2].New) != "2" {
 		t.Errorf("%+v", lines)
 	}
