@@ -41,9 +41,12 @@ type FakeJira struct {
 	mu      sync.Mutex
 	Token   string
 	Tickets []ticket.Ticket
-	Down    bool
-	Calls   int
-	Seen    []string // tokens seen by the factory
+	// Mine, when set, is what ListAssigned returns for the viewer's own
+	// tickets (AllAssignees false); Tickets is returned for everyone's.
+	Mine  []ticket.Ticket
+	Down  bool
+	Calls int
+	Seen  []string // tokens seen by the factory
 	// GHLoggedOut makes GitHub clients fail as if the CLI were logged out.
 	GHLoggedOut bool
 	// GetProjects records the projects passed to the last Get.
@@ -109,9 +112,12 @@ func (c *fakeClient) Test(context.Context) (string, error) {
 	}
 	return "Test User", nil
 }
-func (c *fakeClient) ListAssigned(context.Context, ports.TicketQuery) ([]ticket.Ticket, error) {
+func (c *fakeClient) ListAssigned(_ context.Context, q ports.TicketQuery) ([]ticket.Ticket, error) {
 	if err := c.check(); err != nil {
 		return nil, err
+	}
+	if !q.AllAssignees && c.f.Mine != nil {
+		return append([]ticket.Ticket(nil), c.f.Mine...), nil
 	}
 	return append([]ticket.Ticket(nil), c.f.Tickets...), nil
 }
