@@ -75,7 +75,8 @@ func TestAssignedCacheStaleAndBinding(t *testing.T) {
 		t.Error("cache not used")
 	}
 	_ = svc.Assigned(ctx, env, true) // R forces
-	if fj.Calls != calls+1 {
+	// A refresh runs two queries: the viewer's tickets, then everyone's.
+	if fj.Calls != calls+2 {
 		t.Error("force didn't refetch")
 	}
 	fj.Down = true
@@ -184,5 +185,40 @@ func TestGitHubOriginReadFailure(t *testing.T) {
 	_, err := svc.AvailableProjects(context.Background(), environment.Environment{Path: "/repo"}, "github:personal")
 	if err == nil || errors.Is(err, tickets.ErrNoGitHubOrigin) || !strings.Contains(err.Error(), "git: not found") {
 		t.Errorf("want the git error, not ErrNoGitHubOrigin: %v", err)
+	}
+}
+
+// In a large project the "everyone" query is capped; the viewer's own tickets
+// must still be listed, and first.
+func TestAssignedListsMineFirst(t *testing.T) {
+	ctx := context.Background()
+	base := apptest.TempDir(t)
+	home, _ := fsstore.NewHome(filepath.Join(base, ".grimoire"), config.Defaults("rt", nil))
+	_, _ = home.Init()
+	repo := filepath.Join(base, "repo")
+	apptest.GitRepo(t, repo)
+	envs := environments.New(git.New(), home, filepath.Join(base, "wt"), nil)
+	plan, _ := envs.PlanRegister(ctx, repo)
+	env, _ := envs.Register(ctx, plan, false)
+
+	fj := &apptest.FakeJira{Token: "tok",
+		Tickets: []ticket.Ticket{{Key: "ESM-1"}, {Key: "ESM-2"}}, // capped: lacks ESM-9
+		Mine:    []ticket.Ticket{{Key: "ESM-9"}, {Key: "ESM-2"}},
+	}
+	integ := integrations.New(home, filesecrets.New(home.SecretsPath()), fj, nil, nil)
+	if _, err := integ.AddJira(ctx, "work", "acme.atlassian.net", "me@x", "tok"); err != nil {
+		t.Fatal(err)
+	}
+	svc := tickets.New(home, integ, home, git.New(), time.Now)
+	if err := svc.Bind(env, "jira:work", []string{"ESM"}); err != nil {
+		t.Fatal(err)
+	}
+	l := svc.Assigned(ctx, env, true)
+	var keys []string
+	for _, tk := range l.Tickets {
+		keys = append(keys, tk.Key)
+	}
+	if l.Err != nil || strings.Join(keys, ",") != "ESM-9,ESM-2,ESM-1" {
+		t.Fatalf("got %v err %v", keys, l.Err)
 	}
 }

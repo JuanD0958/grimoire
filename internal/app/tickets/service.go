@@ -202,7 +202,7 @@ func (s *Service) Assigned(ctx context.Context, env environment.Environment, for
 	tr, err := s.trackers.Tracker(b.Source)
 	if err == nil {
 		var got []ticket.Ticket
-		got, err = tr.ListAssigned(ctx, ports.TicketQuery{Projects: b.Projects, Extra: b.JQLExtra, Limit: 200, AllAssignees: true})
+		got, err = listMineFirst(ctx, tr, b)
 		if err == nil {
 			open := got[:0]
 			for _, t := range got {
@@ -221,6 +221,39 @@ func (s *Service) Assigned(ctx context.Context, env environment.Environment, for
 		list.Tickets, list.FetchedAt, list.Stale = cached, at, true
 	}
 	return list
+}
+
+// listLimit caps each tracker query.
+const listLimit = 200
+
+// listMineFirst returns the viewer's own unfinished tickets followed by
+// everyone else's. The tracker caps and orders each query, so in a large
+// project a single "all assignees" query can push the viewer's own tickets
+// past the cap; fetching theirs separately guarantees they are listed.
+func listMineFirst(ctx context.Context, tr ports.Tracker, b Binding) ([]ticket.Ticket, error) {
+	q := ports.TicketQuery{Projects: b.Projects, Extra: b.JQLExtra, Limit: listLimit}
+	mine, err := tr.ListAssigned(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	q.AllAssignees = true
+	all, err := tr.ListAssigned(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(mine))
+	out := make([]ticket.Ticket, 0, len(mine)+len(all))
+	for _, t := range mine {
+		seen[t.Key] = true
+		out = append(out, t)
+	}
+	for _, t := range all {
+		if !seen[t.Key] {
+			seen[t.Key] = true
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 // Get fetches one ticket with its description.
