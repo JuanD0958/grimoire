@@ -54,7 +54,7 @@ The **environment switcher** (`e`) is a modal list of registered environments pl
 
 Context, Changes and Activity show the attached session's task, or the selected Tickets-tab row's task. With the workspace focused, Context and Activity: `j/k` scroll, `pgdn/pgup`, `g/G` top/bottom, `r` refresh.
 
-Changes (workspace focus, the explorer): `↑↓`/`j k` select a file or directory, `←→`/`h l`/`enter` collapse or expand a directory, `g/G` first/last row, `pgup/pgdn`/`space` scroll the file a page (`ctrl+u`/`ctrl+d` half a page), `}`/`{` next/previous change, `v` mark the file viewed, `u` next unviewed file, `o`/`c` load a large file whole or only its changes, `r` refresh, `d` finish the task. The prefix key (`ui.prefix_key`, default `Ctrl+]`) or `tab` returns to the sidebar; `esc` still clears a notice. Viewed marks live in memory only.
+Changes (workspace focus, the explorer): `↑↓`/`j k` select a file or directory, `←→`/`h l`/`enter` collapse or expand a directory, `g/G` first/last row, `pgup/pgdn`/`space` scroll the file a page (`ctrl+u`/`ctrl+d` half a page), `}`/`{` next/previous change, `v` mark the file viewed, `u` next unviewed file, `o`/`c` load a large file whole or only its changes, `@` put a reference to the selected file or directory into the task's live session prompt (in the runtime's syntax, followed by a space, not submitted) and switch to the Terminal tab in TERM mode to type the question (with no live session, or for a path whose name the session can't take, such as one with `"`, `#` or control characters, it shows a notice and sends nothing; it never starts a session), `r` refresh, `d` finish the task. The prefix key (`ui.prefix_key`, default `Ctrl+]`) or `tab` returns to the sidebar; `esc` still clears a notice. Viewed marks live in memory only.
 
 If no session is selected, the workspace shows the selected ticket's details and a **Start work** action.
 
@@ -154,7 +154,7 @@ The key tables live in `internal/tui/keys/contexts.go`, one per context. The sta
 | Sessions | Sessions sidebar tab | `↑↓ move · ⏎ open · t terminal · x end · w sessions` |
 | Plan | Plan tab, workspace focus | `↑↓ stage · a approve · r reject · f next stage` |
 | Context / Activity | those tabs, workspace focus | `↑↓ scroll · g/G ends · r refresh · tab focus` |
-| Changes | Changes tab, workspace focus | `↑↓ file · pgup/pgdn scroll · }{ change · v viewed · tab focus` |
+| Changes | Changes tab, workspace focus | `↑↓ file · }{ change · v viewed · @ ask · tab focus` |
 | Workflows | Workflows sidebar tab | `↑↓ move · ⏎ preview · tab focus` |
 | Workflows preview | Workflows tab, workspace focus | `↑↓ stage · pgup/pgdn scroll · tab focus` |
 | Plugins | Plugins sidebar tab | `↑↓ move · a analyze · i install` |

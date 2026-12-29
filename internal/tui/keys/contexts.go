@@ -123,11 +123,12 @@ var tables = [numContexts]Table{
 			{ID: "unviewed", Keys: "u", Help: "next file not marked viewed", Short: "u unviewed", Handles: []string{"u"}},
 			{ID: "large", Keys: "o / c", Help: "large file: load the whole file / only its changes", Handles: []string{"o", "c"}},
 			{ID: "refresh", Keys: "r", Help: "refresh this tab", Short: "r refresh", Handles: []string{"r"}},
+			{ID: "ask", Keys: "@", Help: "put a reference to the file or directory in the task's session prompt (not sent)", Short: "@ ask", Handles: []string{"@"}},
 			// The prefix key (ui.prefix_key, default ctrl+]) is read from the
 			// settings, so it has no Handles entry; tab does the same globally.
 			{ID: "leave", Keys: "prefix key / tab", Help: "back to the sidebar (the prefix key is ctrl+] unless ui.prefix_key says otherwise)"},
 		},
-		Bar: []string{"move", "page", "change", "viewed", "focus"},
+		Bar: []string{"move", "change", "viewed", "ask", "focus"},
 	},
 	Workflows: {
 		Name: "Workflows tab",

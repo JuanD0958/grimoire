@@ -64,6 +64,7 @@ type Sessions interface {
 	Resize(size ports.Size)
 	SendKey(id string, k ports.Key)
 	Paste(id, text string)
+	InsertReference(id, path string, from, to int) bool
 	SendWheel(id string, x, y int, up bool)
 	RenderScrolled(id string, offset int) (string, bool)
 	SetVisible(id string)

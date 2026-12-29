@@ -69,6 +69,11 @@ type SessionRuntime interface {
 	Launch(ctx context.Context, req LaunchRequest) (LaunchSpec, error)
 	// ParseHookEvent turns one recorded hook line into a domain event.
 	ParseHookEvent(hook string, payload []byte) (session.Event, bool)
+	// FileReference is how a prompt refers to path (a file or directory,
+	// relative to the session's cwd), or to its lines from..to when from > 0.
+	// ok is false when path can't be referenced safely: the text would be
+	// ambiguous, or could act as input (control characters).
+	FileReference(path string, from, to int) (ref string, ok bool)
 }
 
 // Process is a running child attached to a PTY.

@@ -2,6 +2,7 @@ package sessions_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,6 +50,13 @@ func (f *fakeRuntime) Launch(_ context.Context, req ports.LaunchRequest) (ports.
 		mode = "resume"
 	}
 	return ports.LaunchSpec{Argv: []string{"/bin/sh", "-c", f.script, "sh", mode}, Env: env, Dir: req.Worktree}, nil
+}
+
+func (f *fakeRuntime) FileReference(path string, from, to int) (string, bool) {
+	if strings.Contains(path, "bad") {
+		return "", false
+	}
+	return fmt.Sprintf("<ref %s %d-%d>", path, from, to), true
 }
 
 func (f *fakeRuntime) ParseHookEvent(hook string, _ []byte) (session.Event, bool) {
@@ -294,6 +302,31 @@ func activityOf(m *sessions.Manager, id string) session.Activity {
 		}
 	}
 	return ""
+}
+
+// The reference lands in the prompt as the runtime formats it, with a space
+// and no Enter: the line is submitted only when the user presses Enter.
+func TestInsertReferenceDoesNotSubmit(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	tk, err := f.tasks.CreateManual(ctx, f.env, "Refs", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := f.m.Open(ctx, f.env, tk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, f.m, id, "READY:new")
+	if f.m.InsertReference(id, "src/bad.go", 0, 0) {
+		t.Error("a path the runtime refuses was inserted")
+	}
+	if !f.m.InsertReference(id, "src/a.go", 3, 5) {
+		t.Fatal("refused a plain path")
+	}
+	typeLine(f.m, id, "why?")
+	// The refused path sent nothing: the line holds only the reference.
+	waitScreen(t, f.m, id, "got:<ref src/a.go 3-5> why?")
 }
 
 func TestRecoverMarksSuspended(t *testing.T) {

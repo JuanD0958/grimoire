@@ -183,7 +183,8 @@ func (f *fakeSessions) Paste(_ string, text string) {
 	f.pastes = append(f.pastes, text)
 	f.mu.Unlock()
 }
-func (f *fakeSessions) SetVisible(string) {}
+func (f *fakeSessions) InsertReference(string, string, int, int) bool { return true }
+func (f *fakeSessions) SetVisible(string)                             {}
 func (f *fakeSessions) Render(id string, force bool) (sessions.Frame, bool) {
 	f.mu.Lock()
 	st := f.scroll
