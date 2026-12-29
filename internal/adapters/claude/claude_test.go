@@ -52,6 +52,37 @@ func TestParseHookEvent(t *testing.T) {
 	}
 }
 
+// Q-22: the range goes inside the quotes, which a path with whitespace needs.
+func TestFileReference(t *testing.T) {
+	r := New("claude")
+	for _, c := range []struct {
+		path     string
+		from, to int
+		want     string
+	}{
+		{"internal/app/x.go", 0, 0, "@internal/app/x.go"},
+		{"internal/app/", 0, 0, "@internal/app/"},
+		{"x.go", 4, 4, "@x.go#L4"},
+		{"x.go", 3, 5, "@x.go#L3-5"},
+		{"my dir/notes file.txt", 0, 0, `@"my dir/notes file.txt"`},
+		{"my dir/notes file.txt", 2, 3, `@"my dir/notes file.txt#L2-3"`},
+	} {
+		if got, ok := r.FileReference(c.path, c.from, c.to); !ok || got != c.want {
+			t.Errorf("FileReference(%q, %d, %d) = %q, %v; want %q", c.path, c.from, c.to, got, ok, c.want)
+		}
+	}
+}
+
+// Paths the CLI can't parse, or that could act as input when pasted, are refused.
+func TestFileReferenceRefusesUnsafePaths(t *testing.T) {
+	r := New("claude")
+	for _, p := range []string{"", "c#notes.md", `a "b".txt`, "x\x1b[201~\rrm -rf.go", "a\nb.go", "a\rb.go", "a\tb.go", "a\x7fb.go"} {
+		if ref, ok := r.FileReference(p, 0, 0); ok {
+			t.Errorf("FileReference(%q) = %q, want refused", p, ref)
+		}
+	}
+}
+
 func TestSystemPromptPointsToFiles(t *testing.T) {
 	p := SystemPrompt(ports.LaunchRequest{TaskKey: "LOCAL-1", TaskTitle: "x", EnvID: "api", Worktree: "/w", Branch: "task/local-1", TaskDir: "/r/.grimoire/tasks/LOCAL-1",
 		MemoryFiles: []string{"/r/.grimoire/memory/conventions.md"}})

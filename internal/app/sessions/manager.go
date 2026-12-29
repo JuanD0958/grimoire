@@ -696,6 +696,20 @@ func (m *Manager) Paste(id, text string) {
 	}
 }
 
+// InsertReference puts the runtime's reference to path (relative to the
+// session's cwd; its lines from..to when from > 0) into id's prompt, followed
+// by a space, without submitting it. It is a paste: typed key by key, the
+// reference could open the runtime's completion popup. It sends nothing and
+// returns false when the runtime can't reference path safely.
+func (m *Manager) InsertReference(id, path string, from, to int) bool {
+	ref, ok := m.d.Runtime.FileReference(path, from, to)
+	if !ok {
+		return false
+	}
+	m.Paste(id, ref+" ")
+	return true
+}
+
 // SetVisible marks id as the session on screen (clears its unseen badge).
 func (m *Manager) SetVisible(id string) {
 	m.mu.Lock()

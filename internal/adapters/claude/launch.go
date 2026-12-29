@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/JuanD0958/grimoire/internal/adapters/fsstore"
 	"github.com/JuanD0958/grimoire/internal/domain/session"
@@ -187,6 +188,29 @@ func SystemPrompt(req ports.LaunchRequest) string {
 		fmt.Fprintf(&b, "- Repo memory (read when relevant): %s\n", strings.Join(req.MemoryFiles, ", "))
 	}
 	return b.String()
+}
+
+// FileReference implements ports.SessionRuntime: @path, @path#L<from> or
+// @path#L<from>-<to>. A path with whitespace is quoted with the range inside
+// the quotes: outside them the CLI drops the range (docs/open-questions.md Q-22).
+// A path with `"` or `#` is refused (the CLI has no escape for them), and so
+// is one with control characters: pasted, an ESC could end the paste and a
+// CR or LF submit the prompt.
+func (r *Runtime) FileReference(path string, from, to int) (string, bool) {
+	if path == "" || strings.ContainsAny(path, `"#`) || strings.ContainsFunc(path, unicode.IsControl) {
+		return "", false
+	}
+	ref := path
+	if from > 0 {
+		ref += fmt.Sprintf("#L%d", from)
+		if to > from {
+			ref += fmt.Sprintf("-%d", to)
+		}
+	}
+	if strings.ContainsFunc(path, unicode.IsSpace) {
+		ref = `"` + ref + `"`
+	}
+	return "@" + ref, true
 }
 
 // ParseHookEvent implements ports.SessionRuntime.

@@ -10,8 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/JuanD0958/grimoire/internal/app/sessions"
 	"github.com/JuanD0958/grimoire/internal/app/tasks"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/ports"
 )
@@ -185,7 +187,7 @@ func TestChangesHintFits(t *testing.T) {
 	if n := ansi.StringWidth(changesHint); n > 80 {
 		t.Errorf("hint is %d columns", n)
 	}
-	for _, want := range []string{"↑↓ file", "pgup/pgdn scroll", "}{ change", "tab back", "? keys"} {
+	for _, want := range []string{"↑↓ file", "pgup/pgdn scroll", "}{ change", "@ ask", "tab back", "? keys"} {
 		if !strings.Contains(changesHint, want) {
 			t.Errorf("hint lacks %q", want)
 		}
@@ -775,6 +777,103 @@ func TestChangesEscClearsNoticeAndStays(t *testing.T) {
 	m.Update(keyMsg(tea.KeyEscape, 0))
 	if m.notice != "" || m.focus != focusWorkspace {
 		t.Errorf("notice %q, focus %v", m.notice, m.focus)
+	}
+}
+
+// ------------------------------------------------------- reference (#116)
+
+// refSessions records what the reference key sends; the embedded interface
+// is nil, so any other call panics and shows up in the test.
+type refSessions struct {
+	Sessions
+	views []sessions.View
+	refs  []string // "path from-to" per InsertReference
+	other []string // anything else typed, pasted or sent as a key
+}
+
+func (f *refSessions) LiveViews() []sessions.View { return f.views }
+func (f *refSessions) SetVisible(string)          {}
+func (f *refSessions) Render(string, bool) (sessions.Frame, bool) {
+	return sessions.Frame{}, false
+}
+func (f *refSessions) InsertReference(_, path string, from, to int) bool {
+	if strings.Contains(path, "#") { // stands in for any path the runtime refuses
+		return false
+	}
+	f.refs = append(f.refs, fmt.Sprintf("%s %d-%d", path, from, to))
+	return true
+}
+func (f *refSessions) TypeText(_, text string) { f.other = append(f.other, "type:"+text) }
+func (f *refSessions) Paste(_, text string)    { f.other = append(f.other, "paste:"+text) }
+func (f *refSessions) SendKey(_ string, k ports.Key) {
+	f.other = append(f.other, fmt.Sprintf("key:%q", k.Code))
+}
+
+// changesWithSession is changesNav with recording sessions; live adds a live
+// session for the task.
+func changesWithSession(live bool, files ...ports.ChangedFile) (*Model, *refSessions) {
+	fs := &refSessions{}
+	if live {
+		fs.views = []sessions.View{{ID: "s-1", TaskKey: "T-1", State: session.Running, Live: true}}
+	}
+	m := changesNav(files...)
+	m.opts.Sessions = fs
+	m.live = fs.views
+	return m, fs
+}
+
+// @ on a file row inserts its reference, sends no Enter and leaves the user
+// in the session's terminal in TERM mode.
+func TestChangesReferenceFile(t *testing.T) {
+	m, fs := changesWithSession(true, cfile("internal/a.go", "M", 1, 0), cfile("internal/b.go", "M", 1, 0))
+	m.revealAndSelect("internal/b.go")
+	m.Update(tea.KeyPressMsg{Code: '@', Text: "@"})
+	if len(fs.refs) != 1 || fs.refs[0] != "internal/b.go 0-0" {
+		t.Errorf("refs %v", fs.refs)
+	}
+	if len(fs.other) != 0 {
+		t.Errorf("something else was sent: %v", fs.other)
+	}
+	if m.current != "s-1" || m.mode != modeTERM || m.workspaceTab != tabTerminal {
+		t.Errorf("current %q, mode %v, tab %d", m.current, m.mode, m.workspaceTab)
+	}
+}
+
+// @ on a directory row references the directory.
+func TestChangesReferenceDirectory(t *testing.T) {
+	m, fs := changesWithSession(true, cfile("internal/a.go", "M", 1, 0), cfile("cmd/main.go", "M", 1, 0))
+	m.selectRow(0)
+	if i := m.changeRowIndex(); i < 0 || !m.ws.chg.rows[i].Dir {
+		t.Fatalf("row 0 is not a directory: %+v", m.ws.chg.rows)
+	}
+	dir := m.ws.chg.sel
+	m.Update(tea.KeyPressMsg{Code: '@', Text: "@"})
+	if len(fs.refs) != 1 || fs.refs[0] != dir+"/ 0-0" {
+		t.Errorf("refs %v", fs.refs)
+	}
+}
+
+// Without a live session, @ explains what to do, sends nothing and stays.
+func TestChangesReferenceWithoutSession(t *testing.T) {
+	m, fs := changesWithSession(false, cfile("a.go", "M", 1, 0))
+	m.Update(tea.KeyPressMsg{Code: '@', Text: "@"})
+	if len(fs.refs) != 0 || len(fs.other) != 0 {
+		t.Errorf("sent refs %v, other %v", fs.refs, fs.other)
+	}
+	if !strings.Contains(m.notice, "No live session for T-1") || m.mode != modeNAV || m.workspaceTab != tabChanges {
+		t.Errorf("notice %q, mode %v, tab %d", m.notice, m.mode, m.workspaceTab)
+	}
+}
+
+// A path the session refuses sends nothing, explains why and stays in the tab.
+func TestChangesReferenceRefused(t *testing.T) {
+	m, fs := changesWithSession(true, cfile("c#notes.md", "M", 1, 0))
+	m.Update(tea.KeyPressMsg{Code: '@', Text: "@"})
+	if len(fs.refs) != 0 || len(fs.other) != 0 {
+		t.Errorf("sent refs %v, other %v", fs.refs, fs.other)
+	}
+	if !strings.Contains(m.notice, "Can't reference c#notes.md") || m.mode != modeNAV || m.workspaceTab != tabChanges {
+		t.Errorf("notice %q, mode %v, tab %d", m.notice, m.mode, m.workspaceTab)
 	}
 }
 

@@ -17,7 +17,7 @@ import (
 
 // changesHint is the Changes tab's hint line; it fits in 80 columns, and the
 // other keys are behind `?`.
-const changesHint = "↑↓ file · pgup/pgdn scroll · }{ change · v viewed · tab back · ? keys"
+const changesHint = "↑↓ file · pgup/pgdn scroll · }{ change · v viewed · @ ask · tab back · ? keys"
 
 // stripBelow is the body height under which the tree is replaced by a
 // one-line strip.
@@ -105,10 +105,37 @@ func (m *Model) onChangesKey(k string) (tea.Model, tea.Cmd, bool) {
 		return m, m.loadLarge(ports.ViewWhole), true
 	case "c":
 		return m, m.loadLarge(ports.ViewChanges), true
+	case "@":
+		return m, m.referenceSelected(), true
 	default:
 		return m, nil, false
 	}
 	return m, nil, true
+}
+
+// referenceSelected puts a reference to the selected file or directory into
+// the task's live session prompt, without submitting it, and moves to the
+// session so the user can type the question. It never starts a session.
+func (m *Model) referenceSelected() tea.Cmd {
+	if m.ws.chg.sel == "" || m.opts.Sessions == nil {
+		return nil
+	}
+	id, ok := m.liveFor(m.ws.key)
+	if !ok {
+		m.setNotice("No live session for "+m.ws.key+"; press enter on the task to start or resume it", false)
+		return nil
+	}
+	ref := m.ws.chg.sel
+	if i := m.changeRowIndex(); i >= 0 && m.ws.chg.rows[i].Dir {
+		ref += "/"
+	}
+	if !m.opts.Sessions.InsertReference(id, ref, 0, 0) {
+		m.setNotice("Can't reference "+sanitize(ref)+": its name has characters the session can't take", false)
+		return nil
+	}
+	m.attach(id)
+	m.mode = modeTERM
+	return m.relayout()
 }
 
 // loadLarge reloads the selected file in mode, when its view is a too-large
