@@ -346,10 +346,14 @@ overrides:
   # Example: require approval after review
   #   review:
   #     approval: after
+  # Example: run a stage on another model (an alias such as haiku, sonnet or opus)
+  #   review:
+  #     model: sonnet
   add_stages: []
   # - after: review
   #   dir: stages/security-review   # stage.yaml + instructions.md
   remove_stages: []
+  # model: sonnet   # default model of the stages that name none
 `, id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err

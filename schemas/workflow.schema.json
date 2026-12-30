@@ -9,6 +9,7 @@
     "name": { "type": "string" },
     "description": { "type": "string" },
     "workflow_version": { "type": "string" },
+    "model": { "type": "string" },
     "stages": { "type": ["array", "null"], "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } },
     "requires_capabilities": { "type": ["array", "null"], "items": { "type": "string" } },
     "protocols": { "type": ["array", "null"], "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } },
@@ -16,6 +17,7 @@
     "overrides": {
       "type": ["object", "null"],
       "properties": {
+        "model": { "type": "string" },
         "stages": {
           "type": ["object", "null"],
           "additionalProperties": {
@@ -25,6 +27,7 @@
               "description": { "type": "string" },
               "approval": { "enum": ["none", "after"] },
               "optional": { "type": "boolean" },
+              "model": { "type": "string" },
               "depends_on": { "$ref": "#/$defs/deps" },
               "inputs": { "type": "array", "items": { "type": "string" } },
               "outputs": { "type": "array", "items": { "type": "string" } },
