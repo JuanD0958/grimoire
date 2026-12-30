@@ -3,6 +3,7 @@ package fsstore
 import (
 	"io/fs"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -119,5 +120,53 @@ func TestBuiltinReviewersNameTheirModel(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// workflowVersion reads workflow_version from an embedded built-in.
+func workflowVersion(t *testing.T, id string) [3]int {
+	t.Helper()
+	b, err := assets.Workflows.ReadFile("workflows/" + id + "/workflow.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^workflow_version:\s*(\d+)\.(\d+)\.(\d+)\s*$`).FindStringSubmatch(string(b))
+	if m == nil {
+		t.Fatalf("%s: no workflow_version", id)
+	}
+	var v [3]int
+	for i := range v {
+		n, err := strconv.Atoi(m[i+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		v[i] = n
+	}
+	return v
+}
+
+func versionAfter(v, prev [3]int) bool {
+	for i := range v {
+		if v[i] != prev[i] {
+			return v[i] > prev[i]
+		}
+	}
+	return false
+}
+
+// R7: the two workflows whose files changed carry a higher workflow_version
+// than the release before this change, and the others are untouched. Existing
+// homes see an update only through `U`, which compares file hashes; the bump
+// is the convention that tells people a new version exists.
+func TestBuiltinVersionsAfterTheModelChange(t *testing.T) {
+	for id, previous := range map[string][3]int{"software-development": {2, 3, 0}, "bug-fix": {2, 2, 0}} {
+		if v := workflowVersion(t, id); !versionAfter(v, previous) {
+			t.Errorf("%s: workflow_version %v must be greater than %v (the release before the per-stage model)", id, v, previous)
+		}
+	}
+	for id, want := range map[string][3]int{"technical-investigation": {2, 0, 0}, "ticket-triage": {1, 1, 0}} {
+		if v := workflowVersion(t, id); v != want {
+			t.Errorf("%s: workflow_version %v changed from %v although its files did not", id, v, want)
+		}
 	}
 }
