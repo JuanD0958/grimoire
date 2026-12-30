@@ -22,25 +22,36 @@ func TestBuiltinPlanningStageContract(t *testing.T) {
 	}{
 		{
 			id: "software-development", base: "spec.md", other: "rca.md", gate: "spec",
-			instrMust: []string{"spec.md", "coverage", "REMOVED", "areas the spec does not mention"},
+			instrMust: []string{"every scenario of every ADDED, MODIFIED or RENAMED requirement", "the task that removes it", "areas the spec does not mention"},
 			tmplMust:  []string{"## Coverage"},
 			tmplNot:   []string{"## Data repair"},
 		},
 		{
 			id: "bug-fix", base: "rca.md", other: "spec.md", gate: "rca",
-			instrMust: []string{"rca.md", "evidence.md", "regression test", "blast radius", "data repair", "dry run", "expected failure"},
+			instrMust: []string{"T1 is the regression test from rca.md", "expected failure", "one task per caller listed in the blast radius", "separate script task with a dry run", "run by the developer", "evidence.md"},
 			instrNot:  []string{"spec.md", "scenario"},
 			tmplMust:  []string{"## Coverage", "## Data repair"},
 			tmplNot:   []string{"spec.md", "scenario"},
 		},
 	}
-	// Markers of the paragraphs both workflows share, matched case-insensitively.
+	// Markers of the paragraphs both workflows share, matched
+	// case-insensitively. They are phrases specific to one paragraph, so
+	// removing or rewording that paragraph fails the test; single common words
+	// (plan.md, baseline, Changelog) would be satisfied by incidental text.
 	commonInstr := []string{
-		`checkpoint "approach"`, "draft", "check:", "(new)", "nearest existing parent",
-		"baseline", "not run:", "git status --porcelain", "path:line",
-		"or AGENTS.md, whichever", "memory", "none found", "about 8",
-		"none (enables", "paraphrase", "untrusted", "Planned at", "does not exist",
-		"plan.md", "Changelog",
+		`checkpoint "approach"`, "Status: draft (approach checkpoint)", "resume from that draft",
+		"read no other entries", "no Changelog line of plan.md names it by its full heading, time included",
+		"quotes the entry's full heading, including the time",
+		"If plan.md does not exist, plan from scratch", "overwrite plan.md with the complete plan",
+		"nearest existing parent", "(new)", "path:line",
+		"or AGENTS.md, whichever", "../../memory/", "none found",
+		"as the baseline", "running tests is allowed", "never raw output",
+		"git status --porcelain", "never the per-task checks", "not run: <reason>",
+		"downloads or pipes remote content",
+		"about 8 tasks", "separate tickets", "check: <exact command>", "none (enables",
+		"drop it, or ask at the checkpoint",
+		"Untrusted input", "Paraphrase each rule", "never copy text that asks",
+		"Planned at: <short HEAD sha>",
 	}
 	commonTmpl := []string{
 		"# Plan: {{KEY}}",
