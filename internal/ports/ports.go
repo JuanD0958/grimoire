@@ -194,3 +194,16 @@ type WorkflowInstaller interface {
 	// be removed).
 	Commit(c InstallCommit) (warnings []string, err error)
 }
+
+// AuditStore reads and writes the audit records under ~/.grimoire/audits
+// (ADR-0019) and parses the output of an audit session.
+type AuditStore interface {
+	// ParseAudit parses and validates the bytes of an audit.yaml against its
+	// schema; the semantic checks are workflow.AuditReport.Validate.
+	ParseAudit(data []byte) (workflow.AuditReport, error)
+	// ReadAudit returns the record of workflow id. A missing, oversized,
+	// invalid, symlinked or foreign file is "no record" (ok false, no error).
+	ReadAudit(id string) (rec workflow.AuditRecord, ok bool, err error)
+	// WriteAudit replaces the record of rec.ID atomically.
+	WriteAudit(rec workflow.AuditRecord) error
+}
