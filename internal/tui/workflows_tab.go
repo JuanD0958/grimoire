@@ -427,7 +427,7 @@ func (m *Model) workflowExplain(w, h int) []string {
 			return ""
 		}
 		var local []string
-		for _, f := range []string{"name", "approval", "optional", "depends_on", "inputs", "outputs", "instructions"} {
+		for _, f := range []string{"name", "approval", "optional", "depends_on", "inputs", "outputs", "model", "instructions"} {
 			if p := prov(f); p != "" {
 				local = append(local, p)
 			}
@@ -441,8 +441,12 @@ func (m *Model) workflowExplain(w, h int) []string {
 		if s.Approval == workflow.ApprovalAfter {
 			appr = theme.Warning.Render(" approval")
 		}
+		mdl := ""
+		if s.Model != "" {
+			mdl = theme.Dim.Render(" model " + s.Model)
+		}
 		lines = append(lines, selectRow(i == m.wft.stageIdx && m.focus == focusWorkspace,
-			fmt.Sprintf("%-15s %s %s%s%s", s.Name, theme.Dim.Render("/grimoire:"+s.Skill), src, appr, extra)))
+			fmt.Sprintf("%-15s %s %s%s%s%s", s.Name, theme.Dim.Render("/grimoire:"+s.Skill), src, appr, mdl, extra)))
 	}
 	lines = append(lines, theme.Dim.Render(strings.Repeat("─", w)))
 	rest := h - len(lines) - 1

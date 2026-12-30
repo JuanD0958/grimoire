@@ -669,6 +669,11 @@ func (m *Model) planLines(w, h int) []string {
 	for i, s := range v.Workflow.Stages {
 		st := v.State.State(s.ID)
 		label := fmt.Sprintf("%s %-15s %s", stateGlyph(st), s.Name, theme.Dim.Render("/grimoire:"+s.Skill))
+		if s.Model != "" {
+			// The model Grimoire asks for, not a promise of what ran; spread
+			// truncates this label before the state on a narrow pane.
+			label += theme.Dim.Render(" · model " + s.Model)
+		}
 		state := theme.Dim.Render(string(st.State))
 		switch {
 		case st.Stale:
