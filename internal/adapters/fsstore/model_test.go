@@ -1,12 +1,14 @@
 package fsstore
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/JuanD0958/grimoire/internal/domain/config"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
+	"github.com/JuanD0958/grimoire/schemas"
 )
 
 // R1.S1, R1.S2, R6.S2: valid models in a stage and in workflow.yaml load and
@@ -125,5 +127,56 @@ func TestEmptyModelIsRejectedBySchema(t *testing.T) {
 	}
 	if _, err := loadWorkflowDir(dir, workflow.Local); err == nil {
 		t.Error("load accepted an empty overrides.model")
+	}
+}
+
+// R8.S3: every `model` property in the schemas is a non-empty string. The
+// name pattern is not in the schema on purpose: a bad non-empty value must be
+// the lint rule `invalid-model`, not a generic `schema` finding (R6.S1).
+func TestSchemasDeclareModelAsNonEmptyString(t *testing.T) {
+	type prop struct {
+		Type      string `json:"type"`
+		MinLength int    `json:"minLength"`
+		Pattern   string `json:"pattern"`
+	}
+	type node struct {
+		Properties           map[string]json.RawMessage `json:"properties"`
+		AdditionalProperties json.RawMessage            `json:"additionalProperties"`
+	}
+	load := func(raw json.RawMessage) node {
+		var n node
+		if err := json.Unmarshal(raw, &n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	root := func(file string) node {
+		b, err := schemas.FS.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return load(b)
+	}
+	wf := root("workflow.schema.json")
+	overrides := load(wf.Properties["overrides"])
+	stageOverride := load(load(overrides.Properties["stages"]).AdditionalProperties)
+	where := map[string]json.RawMessage{
+		"stage.schema.json model":                       root("stage.schema.json").Properties["model"],
+		"workflow.schema.json model":                    wf.Properties["model"],
+		"workflow.schema.json overrides.model":          overrides.Properties["model"],
+		"workflow.schema.json overrides.stages.*.model": stageOverride.Properties["model"],
+	}
+	for name, raw := range where {
+		if raw == nil {
+			t.Errorf("%s: missing", name)
+			continue
+		}
+		var p prop
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Type != "string" || p.MinLength != 1 || p.Pattern != "" {
+			t.Errorf("%s: %+v, want type string, minLength 1 and no pattern", name, p)
+		}
 	}
 }
