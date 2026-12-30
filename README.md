@@ -28,12 +28,12 @@ You stay in control of every decision. Grimoire keeps track of where each ticket
 
 | | |
 |---|---|
-| **Work from your tickets** | Open (not Done or Canceled) Jira Cloud, Linear or GitHub Issues tickets for your selected projects appear in the Tickets tab. `ticket.md` gives the agent the description, the latest comments, linked issues and linked pages (for example Confluence). Manual `LOCAL-n` tasks work offline. |
+| **Work from your tickets** | Open (not Done or Canceled) Jira Cloud, Linear or GitHub Issues tickets for your selected projects appear in the Tickets tab, grouped as In progress, Open and Completed. `ticket.md` gives the agent the description, the latest comments, linked issues and linked pages (for example Confluence). Manual `LOCAL-n` tasks work offline. |
 | **One worktree per ticket** | Each task gets its own git worktree and a branch named from the ticket type (`feat/`, `fix/`, `task/`), so several tickets can be in progress side by side. |
 | **Real Claude Code, embedded** | Sessions run in real terminals inside Grimoire: permission prompts, the `/` menu, paste, and wheel scrolling all work. Switch between sessions without losing anything. Quit and later resume with the full conversation. |
-| **Spec-driven, human-in-the-loop workflows** | Every stage is a `/grimoire:<stage>` skill. The agent stops at checkpoints to ask you, requests data it can't reach (an exact read-only DB query or log search) and waits for your result, and needs your approval before planning and before implementing. |
+| **Spec-driven, human-in-the-loop workflows** | Every stage is a `/grimoire:<stage>` skill. The agent stops at checkpoints to ask you, requests data it can't reach (an exact read-only DB query or log search) and waits for your result, and needs your approval before planning and before implementing. A stage can pin its own model (planning and review run on Opus). |
 | **Two tracks, picked by ticket type** | **Bugs** go through root-cause analysis: reproduce, hypotheses, evidence, then a test-first fix. **Features** get an OpenSpec-style spec: requirements, WHEN/THEN scenarios, edge cases, data-model impact. **Spikes** get an investigation and a report. |
-| **See everything** | Plan (stage states, artifacts, approve/reject), Context (ticket, files, the exact launch command), Changes (a file explorer of what the branch changed against its base, each file shown whole and highlighted from its first change; PR status via `gh`), Activity (timeline of prompts, tools and decisions). |
+| **See everything** | Plan (stage states, artifacts, approve/reject), Context (ticket, files, the exact launch command), Changes (a file explorer of what the branch changed against its base, each file shown whole and highlighted from its first change; the file list can be resized or hidden, and `@` sends a file reference to the session; PR status via `gh`), Activity (timeline of prompts, tools and decisions). |
 | **Customize workflows** | Workflows are YAML + Markdown. Override any stage per repository (`<repo>/.grimoire/workflows/`) without touching the global ones, and see what changed in the effective view. On the Workflows tab, `n` starts the workflow creator for a new workflow and `e` edits a custom one; you approve the install in the Plan tab. |
 | **Plugin recommendations** | Grimoire scans the repo (languages, frameworks, infra, CI, ticket tracker) and recommends official Claude Code plugins, each with its reasons. It inspects hooks and MCP servers without running them, and installs only after your explicit approval. |
 | **Finish cleanly** | `d` marks a task done, stops its session, removes the worktree only if it's clean, and deletes the branch only after warning you about unpushed commits. Artifacts are always kept. |
@@ -109,7 +109,7 @@ Each command is `/grimoire:<name>`; ✋ marks a stage that needs your approval. 
 | `f` | Run the next workflow stage |
 | `a` `r` `s` | Approve / reject (with a note) / skip a stage, in the Plan tab |
 | `d` | Finish a task |
-| `↑↓` `←→` `v` `u` `}` `{` | In the Changes tab: select a file, collapse or expand a directory, mark it viewed, jump to the next unviewed file, next / previous change. `Ctrl+]` or `tab` goes back to the sidebar |
+| `↑↓` `←→` `v` `u` `}` `{` `+` `-` `m` `@` | In the Changes tab: select a file, collapse or expand a directory, mark it viewed, jump to the next unviewed file, next / previous change, make the file list taller / shorter (`+` / `-`), hide or show it (`m`), put a reference to the selected file into the session prompt (`@`). `Ctrl+]` or `tab` goes back to the sidebar |
 | `n` | New manual task (the modal has a Workflow field: `tab` to it, `←`/`→` to choose). On the Workflows tab: new workflow with the creator |
 | `e` | Edit the selected custom workflow with the creator (Workflows tab) |
 | `U` | Update a built-in workflow (Workflows tab) |
