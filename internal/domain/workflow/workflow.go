@@ -44,26 +44,32 @@ type Dependency struct {
 
 // Stage is one step of a workflow; it maps to exactly one skill.
 type Stage struct {
-	ID           string       `yaml:"id" json:"id"`
-	Name         string       `yaml:"name" json:"name"`
-	Skill        string       `yaml:"skill" json:"skill"`
-	Description  string       `yaml:"description" json:"description"`
-	DependsOn    []Dependency `yaml:"depends_on" json:"depends_on"`
-	Inputs       []string     `yaml:"inputs" json:"inputs"`
-	Outputs      []string     `yaml:"outputs" json:"outputs"`
-	Approval     Approval     `yaml:"approval" json:"approval"`
-	Optional     bool         `yaml:"optional" json:"optional"`
-	Instructions string       `yaml:"-" json:"instructions"` // instructions.md
-	Template     string       `yaml:"-" json:"template"`     // template.md (optional)
+	ID          string       `yaml:"id" json:"id"`
+	Name        string       `yaml:"name" json:"name"`
+	Skill       string       `yaml:"skill" json:"skill"`
+	Description string       `yaml:"description" json:"description"`
+	DependsOn   []Dependency `yaml:"depends_on" json:"depends_on"`
+	Inputs      []string     `yaml:"inputs" json:"inputs"`
+	Outputs     []string     `yaml:"outputs" json:"outputs"`
+	Approval    Approval     `yaml:"approval" json:"approval"`
+	Optional    bool         `yaml:"optional" json:"optional"`
+	// Model is the model the stage runs on: its own value from stage.yaml or,
+	// once the workflow is resolved, the workflow default. Empty means the
+	// session's model. It is an opaque token (see ModelPattern).
+	Model        string `yaml:"model,omitempty" json:"model,omitempty"`
+	Instructions string `yaml:"-" json:"instructions"` // instructions.md
+	Template     string `yaml:"-" json:"template"`     // template.md (optional)
 }
 
 // Def is a workflow.yaml as loaded (global or local).
 type Def struct {
-	Version              int      `yaml:"version"`
-	ID                   string   `yaml:"id"`
-	Name                 string   `yaml:"name"`
-	Description          string   `yaml:"description"`
-	WorkflowVersion      string   `yaml:"workflow_version"`
+	Version         int    `yaml:"version"`
+	ID              string `yaml:"id"`
+	Name            string `yaml:"name"`
+	Description     string `yaml:"description"`
+	WorkflowVersion string `yaml:"workflow_version"`
+	// Model is the default model of the stages that declare none.
+	Model                string   `yaml:"model,omitempty"`
 	Stages               []string `yaml:"stages"`
 	RequiresCapabilities []string `yaml:"requires_capabilities"`
 	// Protocols names shared instruction files (…/workflows/_protocols/<name>.md)
@@ -75,6 +81,8 @@ type Def struct {
 
 // Overrides is the overrides section of a local workflow.yaml.
 type Overrides struct {
+	// Model replaces the workflow default model.
+	Model        *string                  `yaml:"model"`
 	Stages       map[string]StageOverride `yaml:"stages"`
 	AddStages    []AddStage               `yaml:"add_stages"`
 	RemoveStages []string                 `yaml:"remove_stages"`
@@ -89,6 +97,7 @@ type StageOverride struct {
 	DependsOn    *[]Dependency         `yaml:"depends_on"`
 	Inputs       *[]string             `yaml:"inputs"`
 	Outputs      *[]string             `yaml:"outputs"`
+	Model        *string               `yaml:"model"`
 	Instructions *InstructionsOverride `yaml:"instructions"`
 }
 
@@ -141,6 +150,7 @@ type Effective struct {
 	Name                 string            `json:"name"`
 	Description          string            `json:"description"`
 	WorkflowVersion      string            `json:"workflow_version"`
+	Model                string            `json:"model,omitempty"` // workflow default
 	Stages               []Stage           `json:"stages"`
 	RequiresCapabilities []string          `json:"requires_capabilities"`
 	Protocols            []Protocol        `json:"protocols,omitempty"`
@@ -182,7 +192,7 @@ func (e Effective) ByOutput(artifact string) []Stage {
 }
 
 // Fields with provenance tracking.
-var trackedFields = []string{"name", "description", "approval", "optional", "depends_on", "inputs", "outputs", "instructions"}
+var trackedFields = []string{"name", "description", "approval", "optional", "depends_on", "inputs", "outputs", "model", "instructions"}
 
 // Resolve merges local onto its base (deterministic, see workflow-engine.md):
 // remove_stages, then overrides.stages, then add_stages; then validates and
@@ -202,6 +212,9 @@ func Resolve(base *Loaded, local *Loaded) (Effective, error) {
 	case local.Def.Extends == "":
 		e = fromLoaded(*local, Local)
 	default:
+		if local.Def.Model != "" {
+			return e, fmt.Errorf("workflow %s: model is not allowed with extends; set overrides.model instead", local.Def.ID)
+		}
 		if !strings.HasPrefix(local.Def.Extends, "global:") {
 			return e, fmt.Errorf("workflow %s: extends %q: only global workflows can be extended", local.Def.ID, local.Def.Extends)
 		}
@@ -220,8 +233,24 @@ func Resolve(base *Loaded, local *Loaded) (Effective, error) {
 	if err := Validate(e); err != nil {
 		return e, err
 	}
+	resolveModels(&e)
 	e.Hash = Hash(e)
 	return e, nil
+}
+
+// resolveModels gives each stage without its own model the workflow default,
+// and records where the value came from. It runs after Validate, so a bad
+// default is reported once and not once per stage.
+func resolveModels(e *Effective) {
+	if e.Model == "" {
+		return
+	}
+	for i := range e.Stages {
+		if e.Stages[i].Model == "" {
+			e.Stages[i].Model = e.Model
+			e.Provenance[e.Stages[i].ID+".model"] = e.Provenance["model"]
+		}
+	}
 }
 
 // resolveProtocols fills e.Protocols from the defining workflow's list; a
@@ -256,7 +285,11 @@ func resolveProtocols(e *Effective, base, local *Loaded) error {
 func fromLoaded(l Loaded, src Source) Effective {
 	e := Effective{
 		ID: l.Def.ID, Name: l.Def.Name, Description: l.Def.Description, WorkflowVersion: l.Def.WorkflowVersion,
+		Model:                l.Def.Model,
 		RequiresCapabilities: l.Def.RequiresCapabilities, Source: src, Provenance: map[string]Source{},
+	}
+	if l.Def.Model != "" {
+		e.Provenance["model"] = src
 	}
 	for _, s := range l.Stages {
 		e.Stages = append(e.Stages, normalize(s))
@@ -291,6 +324,10 @@ func applyOverrides(e *Effective, o *Overrides) error {
 			return fmt.Errorf("remove_stages: unknown stage %q", id)
 		}
 		e.Stages = append(e.Stages[:i], e.Stages[i+1:]...)
+	}
+	if o.Model != nil {
+		e.Model = *o.Model
+		e.Provenance["model"] = Local
 	}
 	// 2. overrides.stages (sorted for determinism)
 	ids := make([]string, 0, len(o.Stages))
@@ -333,6 +370,10 @@ func applyOverrides(e *Effective, o *Overrides) error {
 		if ov.Outputs != nil {
 			s.Outputs = *ov.Outputs
 			set("outputs")
+		}
+		if ov.Model != nil {
+			s.Model = *ov.Model
+			set("model")
 		}
 		if in := ov.Instructions; in != nil {
 			text := strings.TrimRight(in.Text, "\n")
