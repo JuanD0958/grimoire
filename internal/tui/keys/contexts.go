@@ -138,9 +138,10 @@ var tables = [numContexts]Table{
 			{ID: "wf-new", Keys: "n", Help: "new workflow", Short: "n new", Handles: []string{"n"}, Shadows: []string{"n"}},
 			{ID: "wf-edit", Keys: "e", Help: "edit a custom workflow", Short: "e edit", Handles: []string{"e"}, Shadows: []string{"e"}},
 			{ID: "wf-update", Keys: "U", Help: "update a built-in workflow to the shipped version", Short: "U update", Handles: []string{"U"}},
+			{ID: "wf-audit", Keys: "a", Help: "audit the selected workflow against the rubric", Short: "a audit", Handles: []string{"a"}},
 			{ID: "wf-override", Keys: "o", Help: "override a workflow for this repo", Short: "o override", Handles: []string{"o"}},
 		},
-		// n, e, o and U are left off the bar: whether they work depends on the
+		// n, e, a, o and U are left off the bar: whether they work depends on the
 		// creator being configured, the selected row and pending updates, and
 		// the view's own hint line already reflects that (workflow_creator_test,
 		// workflow_pick_test). The help lists them.

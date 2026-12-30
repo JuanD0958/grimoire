@@ -1,0 +1,44 @@
+ ✦ GRIMOIRE · AI Development Command Center                                                                                           esm-api ⎇ main · v0.1.0 ● 
+╭──────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+│Tickets  Sessions  Workflows  Plugins  Settings               ││No session selected                                                              /code/esm-api│
+│──────────────────────────────────────────────────────────────││Terminal  Plan  Context  Changes  Activity                                                    │
+│ bug-fix global                                               ││──────────────────────────────────────────────────────────────────────────────────────────────│
+│ broken global custom                                         ││Software Development · software-development · global                                          │
+│  invalid: bad yaml                                           ││                                                                                              │
+│ fresh-flow global custom audited 86 · Acceptable             ││audit 66 · Needs work · 2026-12-30 · rubric v1 · model some-model                             │
+│▌my-flow global custom audited 66 · Needs work re-audit due   ││goal Pass · inputs Needs work · currency Poor                                                 │
+│ repo-only local                                              ││re-audit due: audited against rubric v1; the current rubric is v2                             │
+│ shadowed override custom                                     ││ Research        /grimoire:research [global]                                                  │
+│ workflow-auditor built-in · protected                        ││ Planning        /grimoire:plan [global] approval                                             │
+│ workflow-creator built-in · protected                        ││ Implementation  /grimoire:implement-plan [global]                                            │
+│                                                              ││──────────────────────────────────────────────────────────────────────────────────────────────│
+│⏎ inspect · o override for this repo · a audit · n new        ││SKILL research                                                                                │
+│workflow · e edit                                             ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│                                                              ││                                                                                              │
+│──────────────────────────────────────────────────────────────││                                                                                              │
+│SESSIONS                                                      ││                                                                                              │
+│No sessions yet                                               ││⏎/tab focus stages · j/k stage · pgdn scroll SKILL.md · o override                            │
+╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+ NAV  ↑↓ move · ⏎ preview · tab focus · ? help · q quit                                                                                                         

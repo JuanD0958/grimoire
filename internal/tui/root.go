@@ -83,6 +83,9 @@ type Options struct {
 	// Creator starts workflow-creator sessions from the Workflows tab (n, e).
 	// Nil disables those keys.
 	Creator Creator
+	// Auditor starts workflow-auditor sessions from the Workflows tab (a).
+	// Nil disables that key.
+	Auditor Auditor
 	Plugins Plugins
 	// SkillPreview renders a stage's generated skill (wired from the runtime adapter).
 	SkillPreview func(workflow.Effective, workflow.Stage) string
@@ -487,6 +490,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case reviewMsg:
 		m.onReviewMsg(msg)
+		return m, nil
+
+	case auditReviewMsg:
+		m.onAuditReviewMsg(msg)
 		return m, nil
 
 	case wfActionMsg:

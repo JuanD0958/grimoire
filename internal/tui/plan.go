@@ -31,6 +31,7 @@ type Workflows interface {
 	ScanArtifacts(ctx context.Context, env environment.Environment, key string) ([]string, error)
 	ApproveStage(ctx context.Context, env environment.Environment, key, stageID string, opts workflows.ApproveOptions) (workflows.ApproveResult, error)
 	ReviewDraft(ctx context.Context, env environment.Environment, key string) (workflows.DraftReview, error)
+	ReviewAudit(ctx context.Context, env environment.Environment, key string) (workflows.AuditReview, error)
 	Reject(ctx context.Context, env environment.Environment, key, stageID, note string) error
 	Skip(ctx context.Context, env environment.Environment, key, stageID string) error
 	Next(ctx context.Context, env environment.Environment, key string) (workflow.Stage, bool, string, error)
@@ -108,6 +109,9 @@ type planState struct {
 	// belongs to), shown above install.md and quoted when approving.
 	review    workflows.DraftReview
 	reviewKey string
+	// audit is the same for the auditor's accept stage.
+	audit    workflows.AuditReview
+	auditKey string
 	// confirm is a pending confirm (a question and the answer keys) for a, s or
 	// A; the next key answers it.
 	confirm *planConfirm
@@ -214,6 +218,9 @@ func (m *Model) planTabCmd() tea.Cmd {
 func (m *Model) artifactCmd(key string, st workflow.Stage) tea.Cmd {
 	if m.isCreatorInstall(st) {
 		return tea.Batch(m.artifactCmd1(key, st), m.reviewCmd(key))
+	}
+	if m.isAuditAccept(st) {
+		return tea.Batch(m.artifactCmd1(key, st), m.auditReviewCmd(key))
 	}
 	return m.artifactCmd1(key, st)
 }
@@ -536,6 +543,13 @@ func (m *Model) approveGate(key string, st workflow.Stage) (workflows.ApproveOpt
 		}
 		opts.DraftHash = m.plan.review.Hash
 	}
+	if m.isAuditAccept(st) {
+		if m.plan.auditKey != key || m.plan.audit.Hash == "" {
+			m.setNotice("The audit can't be accepted yet: "+m.auditBlockers(), true)
+			return opts, m.auditReviewCmd(key), false
+		}
+		opts.DraftHash = m.plan.audit.Hash
+	}
 	return opts, nil, true
 }
 
@@ -686,6 +700,9 @@ func (m *Model) planLines(w, h int) []string {
 	art := strings.Split(m.plan.artifact[m.stageKey()], "\n")
 	if st, ok := m.planStage(); ok && m.isCreatorInstall(st) {
 		art = append(m.reviewLines(w), art...)
+	}
+	if st, ok := m.planStage(); ok && m.isAuditAccept(st) {
+		art = append(m.auditReviewLines(w), art...)
 	}
 	if m.plan.scroll > 0 && m.plan.scroll < len(art) {
 		art = art[m.plan.scroll:]
