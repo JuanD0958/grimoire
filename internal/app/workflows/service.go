@@ -71,6 +71,9 @@ type Summary struct {
 	// defines it (an override or a repo-only workflow).
 	OverridePath string
 	Err          error
+	// Audit is the latest audit of this workflow, nil when it was never
+	// audited (or the record is unreadable).
+	Audit *AuditStatus
 }
 
 // Editable reports whether the workflow creator can edit this workflow:
@@ -143,6 +146,7 @@ func (s *Service) List(ctx context.Context, env environment.Environment) ([]Summ
 				sum.Source = workflow.Local
 			}
 		}
+		sum.Audit = s.auditStatus(sum)
 		out = append(out, sum)
 	}
 	return out, nil
