@@ -20,7 +20,8 @@
     "inputs": { "type": ["array", "null"], "items": { "type": "string" } },
     "outputs": { "type": ["array", "null"], "items": { "type": "string" } },
     "approval": { "enum": ["none", "after"] },
-    "optional": { "type": "boolean" }
+    "optional": { "type": "boolean" },
+    "model": { "type": "string" }
   },
   "additionalProperties": false
 }
