@@ -74,6 +74,10 @@ The creator (`assets/protected/workflow-creator/`, stages `intent`, `structure`,
 
 The `draft` stage text carries the file format, the lint rule ids and the draft limits; `TestCreatorDraftTextMatchesSchemasAndLinter` fails when a schema field, a lint rule or a limit changes without it.
 
+### The workflow auditor's session contract
+
+`workflow-auditor` is the second protected workflow (`workflow.ProtectedIDs()`): stages `scope`, `assess`, `report`, `accept`; only `accept` has an approval. The key `a` on the Workflows tab calls `auditor.Service.Start`, which stages `audit-request.md`, `reference/current/`, `reference/protocols/` and (custom workflows) `reference/history/index.yaml`. Approving `accept` runs `ReviewAudit`/`ApproveStage`, which installs `proposed/` (custom workflow, or a custom copy of a built-in) and stores the audit record under `~/.grimoire/audits/`. See [workflow-audit.md](workflow-audit.md) and [ADR-0019](../decisions/0019-workflow-audit-and-builtin-copies.md).
+
 ## Definition format
 
 ```text
