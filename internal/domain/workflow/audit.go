@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -285,4 +286,30 @@ func ParseAuditRequest(content string) (AuditRequest, error) {
 		return AuditRequest{}, err
 	}
 	return r, nil
+}
+
+// AuditTarget is what the auditor stages for a session: the installed
+// workflow with its shared protocols and, for a custom workflow, its history
+// index.
+type AuditTarget struct {
+	ID        string
+	Kind      string // AuditCustom or AuditBuiltin
+	Snapshot  Snapshot
+	Protocols []Protocol
+	Index     []HistoryEntry
+}
+
+// HistoryIndexYAML renders a history index the way the installed one is
+// written (newest first); an empty history is an empty list.
+func HistoryIndexYAML(entries []HistoryEntry) string {
+	if len(entries) == 0 {
+		return "versions: []\n"
+	}
+	var b strings.Builder
+	b.WriteString("versions:\n")
+	for _, e := range entries {
+		fmt.Fprintf(&b, "  - version: %s\n    date: %s\n    hash: %s\n    note: %s\n",
+			strconv.Quote(e.Version), strconv.Quote(e.Date), strconv.Quote(e.Hash), strconv.Quote(e.Note))
+	}
+	return b.String()
 }
