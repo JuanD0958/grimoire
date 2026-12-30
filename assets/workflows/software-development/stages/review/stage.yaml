@@ -5,7 +5,8 @@ skill: review
 description: "Review the branch against the spec and plan."
 depends_on: 
   - { stage: implementation, requires: done }
-inputs: [ticket.md, spec.md, plan.md, implementation.md]
+  - { stage: verification, requires: done }
+inputs: [ticket.md, context.md, spec.md, plan.md, implementation.md, verification.md]
 outputs: [review.md]
 approval: none
 optional: false
