@@ -96,3 +96,34 @@ func TestScaffoldMentionsModel(t *testing.T) {
 		t.Errorf("scaffold is not valid: %+v", got)
 	}
 }
+
+// An empty model in a plain field cannot be told from an absent key by the
+// shape check, so the schema rejects it (minLength 1): both load and lint.
+func TestEmptyModelIsRejectedBySchema(t *testing.T) {
+	cases := map[string]struct {
+		files map[string]string
+		stage string
+	}{
+		"stage.yaml":    {map[string]string{"stages/two/stage.yaml": stageYAML("two", "two", "model: \"\"\n")}, "two"},
+		"workflow.yaml": {map[string]string{"workflow.yaml": "version: 1\nid: demo\nname: Demo\nmodel: \"\"\nstages: [one, two]\nprotocols: [checkpoints]\n"}, ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := draft(t, c.files)
+			if got := lint(t, dir); find(got, "schema", c.stage) == nil {
+				t.Errorf("lint findings %+v", got)
+			}
+			if _, err := loadWorkflowDir(dir, workflow.Local); err == nil {
+				t.Error("load accepted an empty model")
+			}
+		})
+	}
+	dir := filepath.Join(t.TempDir(), "bug-fix")
+	put(t, dir, map[string]string{"workflow.yaml": "version: 1\nid: bug-fix\nextends: global:bug-fix\noverrides:\n  model: \"\"\n"})
+	if got := lint(t, dir); find(got, "schema", "") == nil && find(got, "invalid-model", "") == nil {
+		t.Errorf("an empty overrides.model passed lint: %+v", got)
+	}
+	if _, err := loadWorkflowDir(dir, workflow.Local); err == nil {
+		t.Error("load accepted an empty overrides.model")
+	}
+}

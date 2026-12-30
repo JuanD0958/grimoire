@@ -144,3 +144,26 @@ func TestOverrideModelUnknownStage(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// An empty override value is refused, so it cannot silently clear a model or
+// be silently refilled from the default; the linter rejects the same values.
+func TestEmptyOverrideModelIsRejected(t *testing.T) {
+	empty := ""
+	cases := map[string]*Overrides{
+		"overrides.model": {Model: &empty},
+		"stage override":  {Stages: map[string]StageOverride{"review": {Model: &empty}}},
+	}
+	for name, o := range cases {
+		t.Run(name, func(t *testing.T) {
+			b := base()
+			b.Def.Model = "sonnet"
+			b.Stages[3].Model = "haiku"
+			if _, err := Resolve(b, extending(o)); err == nil || !strings.Contains(err.Error(), "must not be empty") {
+				t.Errorf("Resolve err = %v", err)
+			}
+			if got := Lint(LintInput{Loaded: *extending(o)}); !hasRule(got, "invalid-model") {
+				t.Errorf("lint findings %+v", got)
+			}
+		})
+	}
+}
