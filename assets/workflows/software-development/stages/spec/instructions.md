@@ -10,10 +10,10 @@ Write a spec for the change, in the spirit of OpenSpec: what must be true when i
    - `Delta: ADDED | MODIFIED | REMOVED | RENAMED`.
    - `Was: <old name>`: only for RENAMED (the heading then holds the new name).
    For MODIFIED and REMOVED the heading name must equal the name of an existing requirement in that capability's living spec, so copy it exactly. A MODIFIED requirement states the **complete new** text, not a patch: restate every scenario that should remain (with its current text) next to the new or changed ones, because the living spec keeps only the scenarios you list. For REMOVED, give a one-line reason instead of scenarios. When there are no living specs, every requirement is ADDED, but still names its capability.
-4. Edge cases: empty and maximum inputs, concurrency, retries/idempotency, permissions, time zones, partial failures, backwards compatibility.
-5. Impacts: the data model (new or changed fields, migrations and backfill), APIs and contracts, configuration, performance, security and privacy, observability.
-6. Open architectural questions: for each, give the options with trade-offs and your recommendation. Use the evidence protocol for data you need (for example, production volumes).
-7. Non-goals and assumptions.
+5. Edge cases: empty and maximum inputs, concurrency, retries/idempotency, permissions, time zones, partial failures, backwards compatibility.
+6. Impacts: the data model (new or changed fields, migrations and backfill), APIs and contracts, configuration, performance, security and privacy, observability.
+7. Open architectural questions: for each, give the options with trade-offs and your recommendation. Use the evidence protocol for data you need (for example, production volumes).
+8. Non-goals and assumptions.
 
 Requirement ids (R1, R2, …) and scenario ids (R1.S1, …) are referenced by plan.md and verification.md, so keep them stable. They belong to this task only; living specs identify requirements by name.
 The spec must have no unresolved "must decide" questions when you ask for approval. The developer approves it in Grimoire before planning can start.
