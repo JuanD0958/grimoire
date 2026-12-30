@@ -19,8 +19,8 @@ const (
 // it equal to the rule ids used in the lint code.
 var lintRules = []string{
 	"bad-approval", "base-skipped", "dependency-cycle", "duplicate-output",
-	"duplicate-skill", "duplicate-stage", "file-too-large", "invalid-name",
-	"missing-stage", "no-human-gate", "no-stages", "path-escape", "schema",
+	"duplicate-skill", "duplicate-stage", "file-too-large", "invalid-model",
+	"invalid-name", "missing-stage", "no-human-gate", "no-stages", "path-escape", "schema",
 	"secret-like", "short-instructions", "stage-id-mismatch", "undeclared-input",
 	"unknown-dependency", "unknown-protocol", "unlisted-stage",
 	"unproduced-input", "unused-approval",
@@ -59,6 +59,9 @@ func structuralFindings(e Effective, known map[string]bool) []Finding {
 	if len(e.Stages) == 0 && len(known) == 0 {
 		out = append(out, errFinding("no-stages", "", "workflow has no stages"))
 	}
+	if e.Model != "" && !modelPattern.MatchString(e.Model) {
+		out = append(out, errFinding("invalid-model", "", "invalid model %q for the workflow (want a lower-case name such as haiku, sonnet or opus)", e.Model))
+	}
 	ids, skills, outputs := map[string]bool{}, map[string]string{}, map[string]string{}
 	for _, s := range e.Stages {
 		if !idPattern.MatchString(s.ID) {
@@ -75,6 +78,9 @@ func structuralFindings(e Effective, known map[string]bool) []Finding {
 			out = append(out, errFinding("duplicate-skill", s.ID, "duplicate skill %q (stages %s and %s)", s.Skill, prev, s.ID))
 		} else {
 			skills[s.Skill] = s.ID
+		}
+		if s.Model != "" && !modelPattern.MatchString(s.Model) {
+			out = append(out, errFinding("invalid-model", s.ID, "stage %s: invalid model %q (want a lower-case name such as haiku, sonnet or opus)", s.ID, s.Model))
 		}
 		if s.Approval != ApprovalNone && s.Approval != ApprovalAfter {
 			out = append(out, errFinding("bad-approval", s.ID, "stage %s: approval %q (want none|after)", s.ID, s.Approval))
