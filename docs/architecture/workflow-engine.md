@@ -15,7 +15,7 @@ Three tracks, plus the manual `ticket-triage` workflow ([ADR-0013](../decisions/
 | 3 | `planning` | `/grimoire:plan` | spec **approved** | `plan.md` (checklist tasks T1… → scenario ids) | **required** |
 | 4 | `implementation` | `/grimoire:implement-plan` | planning **approved** | `implementation.md` + code | — |
 | 5 | `verification` | `/grimoire:verify` | implementation | `verification.md` (every scenario pass/fail) | — |
-| 6 | `review` | `/grimoire:review` | implementation | `review.md` | — |
+| 6 | `review` | `/grimoire:review` | implementation, verification | `review.md` | — |
 | 7 | `feedback` | `/grimoire:address-feedback` | review | `feedback.md` | — (optional) |
 | 8 | `archive` | `/grimoire:archive` | spec **approved**, review done | `archive.md` + `.grimoire/specs/` ([ADR-0015](../decisions/0015-living-specs.md)) | — (optional; the in-stage checkpoint "merge" guards the writes) |
 
