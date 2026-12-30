@@ -70,7 +70,7 @@ func (s *Service) AuditTarget(ctx context.Context, env environment.Environment, 
 	if err != nil {
 		return workflow.AuditTarget{}, fmt.Errorf("%w: %w", ErrNotAuditable, err)
 	}
-	t := workflow.AuditTarget{ID: id, Kind: workflow.AuditBuiltin, Snapshot: inst.Snapshot, Protocols: e.Protocols}
+	t := workflow.AuditTarget{ID: id, Kind: workflow.AuditBuiltin, Base: workflow.ContentHash(inst.Snapshot), Snapshot: inst.Snapshot, Protocols: e.Protocols}
 	if inst.Custom {
 		t.Kind, t.Index = workflow.AuditCustom, inst.Index
 	}

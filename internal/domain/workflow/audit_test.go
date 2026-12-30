@@ -141,26 +141,41 @@ func TestAuditDue(t *testing.T) { // R12.S1-S3
 	}
 }
 
+const testBase = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+
 func TestAuditRequestRoundTrip(t *testing.T) { // R7.S3
-	s, err := AuditRequest{Kind: AuditBuiltin, Workflow: "bug-fix"}.Render()
+	want := AuditRequest{Kind: AuditBuiltin, Workflow: "bug-fix", Base: testBase}
+	s, err := want.Render()
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := ParseAuditRequest(s + "\nkind: custom\nworkflow: evil\n")
-	if err != nil || got.Workflow != "evil" {
-		// later lines win; the point is that only the two keys are read and the result is validated
-		t.Logf("parsed %+v err=%v", got, err)
-	}
-	got, err = ParseAuditRequest(s)
-	if err != nil || got != (AuditRequest{Kind: AuditBuiltin, Workflow: "bug-fix"}) {
+	got, err := ParseAuditRequest(s)
+	if err != nil || got != want {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
-	for _, r := range []AuditRequest{{AuditCustom, CreatorID}, {AuditCustom, AuditorID}, {AuditCustom, "a\nb"}, {"x", "ok"}, {AuditCustom, ""}} {
+	for _, r := range []AuditRequest{
+		{AuditCustom, CreatorID, testBase}, {AuditCustom, AuditorID, testBase}, {AuditCustom, "a\nb", testBase},
+		{"x", "ok", testBase}, {AuditCustom, "", testBase}, {AuditCustom, "ok", ""}, {AuditCustom, "ok", "sha256:zz"},
+	} {
 		if _, err := r.Render(); err == nil {
 			t.Errorf("%+v rendered", r)
 		}
 	}
-	if _, err := ParseAuditRequest("kind: custom\nworkflow: ../x"); err == nil {
+	if _, err := ParseAuditRequest("kind: custom\nworkflow: ../x\nbase: " + testBase); err == nil {
 		t.Error("unsafe id parsed")
+	}
+}
+
+// An extra line can't retarget the audit: a repeated key is refused.
+func TestAuditRequestRejectsRepeatedKeys(t *testing.T) {
+	s, _ := AuditRequest{Kind: AuditCustom, Workflow: "my-flow", Base: testBase}.Render()
+	for _, extra := range []string{"kind: builtin", "workflow: evil", "base: " + testBase} {
+		if _, err := ParseAuditRequest(s + extra + "\n"); err == nil || !strings.Contains(err.Error(), "repeats") {
+			t.Errorf("%q: %v", extra, err)
+		}
+	}
+	// unknown lines are still ignored
+	if _, err := ParseAuditRequest(s + "mode: create\nnote: x\n"); err != nil {
+		t.Errorf("an unknown line was refused: %v", err)
 	}
 }

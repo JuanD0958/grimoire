@@ -24,7 +24,6 @@ import (
 const (
 	auditFile        = "audit.yaml"
 	auditProposed    = "proposed"
-	auditReference   = "reference/current"
 	maintainerDiff   = "maintainer.diff"
 	auditChangeNote  = "edited via workflow-auditor"
 	maintainerPrefix = "assets/workflows/"
@@ -116,7 +115,7 @@ type auditRead struct {
 	report   workflow.AuditReport
 	proposal *workflow.Snapshot // nil when there is no proposal
 	inst     ports.InstalledWorkflow
-	refHash  string // content hash of reference/current
+	refHash  string // content hash of the workflow when the audit started (the request's base)
 	propHash string
 }
 
@@ -174,12 +173,7 @@ func (s *Service) readAudit(ctx context.Context, env environment.Environment, ke
 		s.fillScore(r, rd.report)
 	}
 
-	ref, issues, err := s.installer.ReadDraft(filepath.Join(dir, filepath.FromSlash(auditReference)))
-	if err != nil || len(issues) > 0 {
-		r.Problems = append(r.Problems, "reference/current can't be read: Grimoire did not stage the workflow, or it was changed")
-	} else {
-		rd.refHash = workflow.ContentHash(ref)
-	}
+	rd.refHash = req.Base // the content that was audited, hashed by Grimoire when the audit started
 
 	inst, err := s.installer.Installed(req.Workflow)
 	if err != nil {
@@ -358,7 +352,7 @@ func versionOf(wf []byte) string {
 // auditHash binds an approval to the audit and the proposal that were shown.
 func auditHash(raw []byte, req workflow.AuditRequest, propHash string) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%d\x00", req.Kind, req.Workflow, len(raw))
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\x00", req.Kind, req.Workflow, req.Base, len(raw))
 	h.Write(raw)
 	fmt.Fprintf(h, "\x00%s", propHash)
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
@@ -370,6 +364,10 @@ func auditHash(raw []byte, req workflow.AuditRequest, propHash string) string {
 // it succeeded or had nothing to change. acceptMD is accept.md, where the
 // optional change note is. It returns a one-line summary.
 func (s *Service) approveAudit(ctx context.Context, env environment.Environment, key, acceptMD, hash string) (string, error) {
+	// The base is checked and the install made under one lock, so an install
+	// that lands in between can't be overwritten.
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
 	rd, err := s.readAudit(ctx, env, key)
 	if err != nil {
 		return "", err
@@ -393,10 +391,12 @@ func (s *Service) approveAudit(ctx context.Context, env environment.Environment,
 		if note == "" {
 			note = auditChangeNote
 		}
+		note, err := workflow.CheckNote(note)
+		if err != nil {
+			return "", err
+		}
 		fromBuiltin := rd.req.Kind == workflow.AuditBuiltin
-		s.installMu.Lock()
 		res, err := s.installSnapshotAs(ctx, id, *rd.proposal, note, rd.propHash, fromBuiltin)
-		s.installMu.Unlock()
 		if err != nil {
 			return "", err
 		}

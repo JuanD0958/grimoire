@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JuanD0958/grimoire/internal/app/auditor"
 	"github.com/JuanD0958/grimoire/internal/app/workflows"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
@@ -444,6 +443,43 @@ func TestAcceptBuiltinRecordOnlyKeepsTheDiff(t *testing.T) {
 	}
 }
 
+// installGateFlow installs a custom workflow whose only stage, accept, has an
+// approval, and returns a task using it with accept.md written.
+func (f *fixture) gateTask(t *testing.T) string {
+	t.Helper()
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "draft")
+	writeDraft(t, dir, "gate-flow", "Ship it carefully.", "accept")
+	stageYAML := filepath.Join(dir, "stages", "accept", "stage.yaml")
+	b, _ := os.ReadFile(stageYAML)
+	if err := os.WriteFile(stageYAML, append(b, []byte("approval: after\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.wf.Install(ctx, workflows.InstallRequest{DraftDir: dir, ID: "gate-flow"}); err != nil {
+		t.Fatal(err)
+	}
+	tk, err := f.tasks.CreateManual(ctx, f.env, "Other", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.wf.Select(ctx, f.env, tk.Key, "gate-flow"); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, tk.Key, "accept.md", "# Accept\n")
+	if _, err := f.wf.ScanArtifacts(ctx, f.env, tk.Key); err != nil {
+		t.Fatal(err)
+	}
+	return tk.Key
+}
+
+func poorRecord(id, kind string) workflow.AuditRecord {
+	rep := workflow.AuditReport{RubricVersion: 1, Model: "m"}
+	for _, d := range workflow.AuditDimensions {
+		rep.Levels = append(rep.Levels, workflow.AuditLevel{Dimension: d.ID, Level: 0, Reason: "r"})
+	}
+	return workflow.NewAuditRecord(id, kind, "2020-01-01T00:00:00Z", "sha256:"+strings.Repeat("0", 64), rep)
+}
+
 // R15.S1, R15.S2: a record gates nothing, and no audit means no folder.
 func TestAdvisoryOnly(t *testing.T) {
 	ctx := context.Background()
@@ -452,26 +488,126 @@ func TestAdvisoryOnly(t *testing.T) {
 	if _, err := os.Stat(f.home.AuditsDir()); err == nil {
 		t.Error("an audits folder exists without an audit")
 	}
-	inst, _ := f.home.Installed("my-flow")
-	rep := workflow.AuditReport{RubricVersion: 1, Model: "m"}
-	for _, d := range workflow.AuditDimensions {
-		rep.Levels = append(rep.Levels, workflow.AuditLevel{Dimension: d.ID, Level: 0, Reason: "r"})
-	}
-	if err := f.home.WriteAudit(workflow.NewAuditRecord("my-flow", workflow.AuditCustom, "2020-01-01T00:00:00Z", "sha256:"+strings.Repeat("0", 64), rep)); err != nil {
-		t.Fatal(err)
+	gateKey := f.gateTask(t)
+	for _, id := range []string{"my-flow", "bug-fix", "gate-flow"} {
+		kind := workflow.AuditCustom
+		if id == "bug-fix" {
+			kind = workflow.AuditBuiltin
+		}
+		if err := f.home.WriteAudit(poorRecord(id, kind)); err != nil { // Poor, and due (old rubric hash)
+			t.Fatal(err)
+		}
 	}
 	other := filepath.Join(t.TempDir(), "draft")
 	writeDraft(t, other, "my-flow", "A new version.", "one", "two")
 	if _, err := f.wf.Install(ctx, workflows.InstallRequest{DraftDir: other, ID: "my-flow"}); err != nil {
 		t.Errorf("a Poor, due record blocked an install: %v", err)
 	}
+	if _, err := f.wf.Restore(ctx, workflows.RestoreRequest{ID: "my-flow", Version: "1.0.0"}); err != nil {
+		t.Errorf("a Poor record blocked a restore: %v", err)
+	}
+	if _, err := f.home.UpdateBuiltin("bug-fix"); err != nil {
+		t.Errorf("a Poor record blocked a built-in update: %v", err)
+	}
 	tk, err := f.tasks.CreateManual(ctx, f.env, "t", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.wf.Select(ctx, f.env, tk.Key, "my-flow"); err != nil {
-		t.Errorf("a Poor record blocked Select: %v", err)
+		t.Errorf("a Poor record blocked starting a task: %v", err)
 	}
-	_ = inst
-	_ = auditor.TitlePrefix
+	if err := f.wf.Approve(ctx, f.env, gateKey, "accept"); err != nil {
+		t.Errorf("a Poor record blocked a stage approval: %v", err)
+	}
+}
+
+// F1: stray files in the installed folder (Finder's .DS_Store, a note) do not
+// stop an audit from being accepted. The install replaces the folder and the
+// history keeps the old one, strays included.
+func TestAcceptWithStrayFilesInTheWorkflowFolder(t *testing.T) {
+	f := newFixture(t)
+	f.installCustom(t, "my-flow")
+	for _, name := range []string{".DS_Store", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(f.home.WorkflowsDir(), "my-flow", name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tk, err := f.au.Start(context.Background(), f.env, "my-flow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, tk.Key, "audit.yaml", auditYAML(75))
+	writeDraft(t, filepath.Join(f.taskDir(tk.Key), "proposed"), "my-flow", "Be more careful, and say when done.", "one", "two")
+	f.awaitAccept(t, tk.Key, "none")
+	rv, err := f.wf.ReviewAudit(context.Background(), f.env, tk.Key)
+	if err != nil || rv.Hash == "" || len(rv.Problems) != 0 {
+		t.Fatalf("%+v %v", rv, err)
+	}
+	if _, err := f.approve(tk.Key); err != nil {
+		t.Fatal(err)
+	}
+	inst, _ := f.home.Installed("my-flow")
+	if inst.Version != "1.0.1" {
+		t.Fatalf("not installed: %+v", inst.Index)
+	}
+	hist, err := f.home.HistoryVersion("my-flow", inst.Index[1].Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := hist.File("notes.txt"); !ok {
+		t.Error("the history lost the stray file")
+	}
+}
+
+// F1: a request without a valid base hash can't be accepted.
+func TestAcceptNeedsTheBaseInTheRequest(t *testing.T) {
+	f := newFixture(t)
+	key := f.startCustom(t, 75, true)
+	f.write(t, key, workflow.AuditRequestFile, "kind: custom\nworkflow: my-flow\n")
+	f.awaitAccept(t, key, "none")
+	rv, _ := f.wf.ReviewAudit(context.Background(), f.env, key)
+	if rv.Hash != "" || !strings.Contains(strings.Join(rv.Problems, " "), "base hash") {
+		t.Fatalf("%+v", rv)
+	}
+}
+
+// F3: a base that changes after the review needs a new review.
+func TestAcceptBaseIsPartOfTheApprovedHash(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	key := f.startCustom(t, 75, true)
+	f.awaitAccept(t, key, "none")
+	rv, _ := f.wf.ReviewAudit(ctx, f.env, key)
+	f.write(t, key, workflow.AuditRequestFile, "kind: custom\nworkflow: my-flow\nbase: sha256:"+strings.Repeat("1", 64)+"\n")
+	_, err := f.wf.ApproveStage(ctx, f.env, key, "accept", workflows.ApproveOptions{DraftHash: rv.Hash})
+	if err == nil {
+		t.Fatal("approved with a hash from another base")
+	}
+	if inst, _ := f.home.Installed("my-flow"); inst.Version != "1.0.0" {
+		t.Error("something was installed")
+	}
+}
+
+// F2: the change note is checked like any install's.
+func TestAcceptChecksTheChangeNote(t *testing.T) {
+	for name, note := range map[string]string{"long": strings.Repeat("n", 300), "control": "tuned\x07steps"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			key := f.startCustom(t, 75, true)
+			f.awaitAccept(t, key, note)
+			_, err := f.approve(key)
+			if err == nil || !strings.Contains(err.Error(), "change note") {
+				t.Fatalf("%v", err)
+			}
+			if inst, _ := f.home.Installed("my-flow"); inst.Version != "1.0.0" {
+				t.Error("something was installed")
+			}
+			if _, ok := f.record(t, "my-flow"); ok {
+				t.Error("a record was stored")
+			}
+			if f.stage(t, key) == workflow.Approved {
+				t.Error("approved")
+			}
+		})
+	}
 }

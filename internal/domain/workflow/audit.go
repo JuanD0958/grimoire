@@ -238,11 +238,16 @@ func AuditDue(rec AuditRecord, hash string) (due bool, why string) {
 	return false, ""
 }
 
-// AuditRequest is the content of audit-request.md.
+// AuditRequest is the content of audit-request.md. Base is the content hash
+// of the installed workflow when the audit started: the audit is of that
+// content, and approving checks the workflow still has it.
 type AuditRequest struct {
 	Kind     string
 	Workflow string
+	Base     string
 }
+
+var auditBase = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // Validate checks that the request can be rendered safely.
 func (r AuditRequest) Validate() error {
@@ -251,6 +256,9 @@ func (r AuditRequest) Validate() error {
 	}
 	if !ValidID(r.Workflow) || IsProtected(r.Workflow) {
 		return fmt.Errorf("workflow id %q can't be audited", r.Workflow)
+	}
+	if !auditBase.MatchString(r.Base) {
+		return fmt.Errorf("the audit request has no valid base hash")
 	}
 	return nil
 }
@@ -262,24 +270,36 @@ func (r AuditRequest) Render() (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString("# Audit request\n\nWritten by Grimoire. The auditor confirms it with the developer.\n\n")
-	fmt.Fprintf(&b, "kind: %s\nworkflow: %s\n", r.Kind, r.Workflow)
+	fmt.Fprintf(&b, "kind: %s\nworkflow: %s\nbase: %s\n", r.Kind, r.Workflow, r.Base)
 	return b.String(), nil
 }
 
-// ParseAuditRequest reads a hint file. Only `kind:` and `workflow:` lines
-// count; anything else is ignored. The result is validated.
+// ParseAuditRequest reads a hint file. Only `kind:`, `workflow:` and `base:`
+// lines count, each at most once; anything else is ignored. The result is
+// validated.
 func ParseAuditRequest(content string) (AuditRequest, error) {
 	var r AuditRequest
+	seen := map[string]bool{}
 	for _, line := range strings.Split(content, "\n") {
 		k, v, ok := strings.Cut(strings.TrimSpace(line), ":")
 		if !ok {
 			continue
 		}
-		switch strings.TrimSpace(k) {
+		k = strings.TrimSpace(k)
+		switch k {
+		case "kind", "workflow", "base":
+			if seen[k] {
+				return AuditRequest{}, fmt.Errorf("the audit request repeats %q", k)
+			}
+			seen[k] = true
+		}
+		switch k {
 		case "kind":
 			r.Kind = strings.TrimSpace(v)
 		case "workflow":
 			r.Workflow = strings.TrimSpace(v)
+		case "base":
+			r.Base = strings.TrimSpace(v)
 		}
 	}
 	if err := r.Validate(); err != nil {
@@ -294,6 +314,7 @@ func ParseAuditRequest(content string) (AuditRequest, error) {
 type AuditTarget struct {
 	ID        string
 	Kind      string // AuditCustom or AuditBuiltin
+	Base      string // content hash of the installed workflow
 	Snapshot  Snapshot
 	Protocols []Protocol
 	Index     []HistoryEntry

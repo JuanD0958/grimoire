@@ -61,7 +61,8 @@ func TestStartCustom(t *testing.T) {
 	}
 	dir := f.taskDir(tk.Key)
 	req, err := workflow.ParseAuditRequest(readFile(t, filepath.Join(dir, workflow.AuditRequestFile)))
-	if err != nil || req != (workflow.AuditRequest{Kind: workflow.AuditCustom, Workflow: "my-flow"}) {
+	inst0, _ := f.home.Installed("my-flow")
+	if err != nil || req != (workflow.AuditRequest{Kind: workflow.AuditCustom, Workflow: "my-flow", Base: workflow.ContentHash(inst0.Snapshot)}) {
 		t.Fatalf("request %+v %v", req, err)
 	}
 	inst, _ := f.home.Installed("my-flow")

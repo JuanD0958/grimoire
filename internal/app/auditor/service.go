@@ -54,7 +54,7 @@ func (s *Service) Start(ctx context.Context, env environment.Environment, id str
 	if err != nil {
 		return task.Task{}, err
 	}
-	req := workflow.AuditRequest{Kind: target.Kind, Workflow: target.ID}
+	req := workflow.AuditRequest{Kind: target.Kind, Workflow: target.ID, Base: target.Base}
 	hint, err := req.Render()
 	if err != nil {
 		return task.Task{}, err
