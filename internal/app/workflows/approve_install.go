@@ -39,6 +39,7 @@ func (e draftChangedError) Unwrap() error { return e.cause }
 type ApproveOptions struct {
 	// DraftHash is the content hash of the draft the developer was shown
 	// (DraftReview.Hash). Required to approve the creator's install stage.
+	// For the auditor's accept stage it is AuditReview.Hash.
 	DraftHash string
 }
 

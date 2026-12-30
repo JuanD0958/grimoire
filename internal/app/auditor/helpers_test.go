@@ -68,7 +68,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	ts := tasks.New(tasks.Deps{Git: g, Worktrees: g, Changes: g, Projects: home, Tasks: home, Sessions: home, Runtime: rt{}, Live: noLive{}}, wtRoot)
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
-	wf := workflows.New(home, home, home, "juan", func() time.Time { return now }).WithInstaller(home)
+	wf := workflows.New(home, home, home, "juan", func() time.Time { return now }).WithInstaller(home).WithAuditStore(home)
 	return &fixture{repo: repo, home: home, env: env, tasks: ts, wf: wf, au: auditor.New(ts, wf, home)}
 }
 

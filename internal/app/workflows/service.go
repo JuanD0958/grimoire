@@ -34,6 +34,9 @@ type Service struct {
 	installer ports.WorkflowInstaller
 	installMu sync.Mutex // one install at a time
 
+	audits ports.AuditStore // audit records and audit.yaml parsing (ADR-0019)
+	model  string           // the model new sessions are configured with, "" when unknown
+
 	mu   sync.Mutex
 	seen map[string]string // env/key/artifact → last seen sha
 }
@@ -551,6 +554,16 @@ func (s *Service) ApproveStage(ctx context.Context, env environment.Environment,
 			return false, fmt.Errorf("read %s: %w", stage.Outputs[0], err)
 		}
 		sum := digest(b)
+		if v.Workflow.ID == workflow.AuditorID && stageID == workflow.AuditAcceptStage {
+			probe := st.Clone()
+			if err := probe.Approve(v.Workflow, stageID, s.user, s.now(), sum); err != nil {
+				return false, err
+			}
+			if res.Notice, err = s.approveAudit(ctx, env, key, string(b), opts.DraftHash); err != nil {
+				return false, err
+			}
+			return true, st.Approve(v.Workflow, stageID, s.user, s.now(), sum)
+		}
 		if v.Workflow.ID == workflow.CreatorID && stageID == workflow.CreatorInstallStage {
 			// Check the approval is possible before installing anything.
 			probe := st.Clone()
