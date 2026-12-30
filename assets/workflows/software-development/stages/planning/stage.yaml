@@ -9,3 +9,4 @@ inputs: [ticket.md, context.md, spec.md, plan.md, evidence.md]
 outputs: [plan.md]
 approval: after
 optional: false
+model: opus

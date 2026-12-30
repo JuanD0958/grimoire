@@ -12,11 +12,11 @@ This stage is read-only for code: write only review.md. Do not edit, fix, commit
    - Also read `git status --porcelain`: staged, unstaged and untracked files are part of the change. Count them as `(+N uncommitted)`.
    - Record what you used in the `Reviewed:` line. If HEAD is detached or no default branch can be found, say which base you used or that none was found.
    - An empty diff: say so, verdict `approve`, 0 dropped. A very large diff: review the highest-risk paths first and list the paths you did not cover under verification gaps.
-4. **Launch the reviewers in parallel**, as subagents that start without the implementer's context. Give each one the diff, the relevant inputs, the untrusted-input rule and exactly one brief:
-   - Spec compliance: anything missing or extra against spec.md and plan.md (scope creep), and each acceptance criterion in context.md.
-   - Bugs and edge cases: wrong behavior, unhandled errors and limits, concurrency, data loss.
-   - Security and privacy: injection, secrets, permissions, personal data in logs or prompts.
-   - Conventions and tests: the repository's own guidance files and style, and a missing or weak test for a requirement.
+4. **Launch the reviewers in parallel**, as subagents that start without the implementer's context. Start every reviewer with the model named for it below, passed as the model parameter of the call that starts the subagent: a subagent started without one runs on this stage's model. Give each one the diff, the relevant inputs, the untrusted-input rule and exactly one brief:
+   - Spec compliance (model: `sonnet`): anything missing or extra against spec.md and plan.md (scope creep), and each acceptance criterion in context.md.
+   - Bugs and edge cases (model: `opus`): wrong behavior, unhandled errors and limits, concurrency, data loss.
+   - Security and privacy (model: `haiku`): check only this list and report what you can point to in the diff: secrets or tokens in code, logs or prompts; unsanitized input reaching a command, path or query; widened access or permissions; personal data in logs or prompts.
+   - Conventions and tests (model: `sonnet`): the repository's own guidance files and style, and a missing or weak test for a requirement.
    Each finding must have `file:line`, a severity, a short explanation, a suggested fix and a confidence score from 0 to 100. If subagents are not available, run the same briefs one after another yourself and say so in review.md. If a reviewer fails or returns nothing, list its brief under verification gaps; that alone does not block `approve`.
 5. **Verify every candidate.** Merge and deduplicate the findings. For each one, reproduce it or cite the exact code path that proves it. Drop anything below 80 confidence, anything style-only, and anything you cannot verify. Order the rest by severity and keep at most 10. Count every dropped finding, whatever the reason, including those over the cap.
 6. **Severity.**

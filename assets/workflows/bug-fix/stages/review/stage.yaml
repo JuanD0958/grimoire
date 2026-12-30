@@ -10,3 +10,4 @@ inputs: [ticket.md, context.md, rca.md, plan.md, implementation.md, verification
 outputs: [review.md]
 approval: none
 optional: false
+model: opus
