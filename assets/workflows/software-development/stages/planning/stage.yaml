@@ -5,7 +5,7 @@ skill: plan
 description: "Turn the approved spec into small, verifiable tasks."
 depends_on: 
   - { stage: spec, requires: approved }
-inputs: [ticket.md, context.md, spec.md]
+inputs: [ticket.md, context.md, spec.md, plan.md, evidence.md]
 outputs: [plan.md]
 approval: after
 optional: false
