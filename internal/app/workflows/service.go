@@ -306,6 +306,9 @@ func (s *Service) BuiltinUpdates(ctx context.Context) ([]ports.BuiltinStatus, er
 // UpdateBuiltin replaces a built-in folder with this release's version
 // (the old one is backed up). Tasks using it then show "workflow changed".
 func (s *Service) UpdateBuiltin(ctx context.Context, id string) (string, error) {
+	// Installs and updates change the same folders: one at a time.
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
 	return s.src.UpdateBuiltin(id)
 }
 

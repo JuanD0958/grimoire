@@ -571,20 +571,34 @@ func TestAcceptNeedsTheBaseInTheRequest(t *testing.T) {
 	}
 }
 
-// F3: a base that changes after the review needs a new review.
+// F3: the base is part of the approved hash. After the proposal was installed
+// (the retry state, where the stale check passes whatever the base is), a base
+// that changes needs a new review.
 func TestAcceptBaseIsPartOfTheApprovedHash(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
+	f.wf.WithAuditStore(&failOnce{AuditStore: f.home}) // the install commits, the record fails once
 	key := f.startCustom(t, 75, true)
 	f.awaitAccept(t, key, "none")
 	rv, _ := f.wf.ReviewAudit(ctx, f.env, key)
-	f.write(t, key, workflow.AuditRequestFile, "kind: custom\nworkflow: my-flow\nbase: sha256:"+strings.Repeat("1", 64)+"\n")
-	_, err := f.wf.ApproveStage(ctx, f.env, key, "accept", workflows.ApproveOptions{DraftHash: rv.Hash})
-	if err == nil {
-		t.Fatal("approved with a hash from another base")
+	if _, err := f.wf.ApproveStage(ctx, f.env, key, "accept", workflows.ApproveOptions{DraftHash: rv.Hash}); err == nil {
+		t.Fatal("the first approval should fail at the record")
 	}
-	if inst, _ := f.home.Installed("my-flow"); inst.Version != "1.0.0" {
-		t.Error("something was installed")
+	retry, _ := f.wf.ReviewAudit(ctx, f.env, key)
+	if retry.Hash != rv.Hash || !retry.SameAsInstalled {
+		t.Fatalf("the retry review must keep the hash: %q vs %q", retry.Hash, rv.Hash)
+	}
+	f.write(t, key, workflow.AuditRequestFile, "kind: custom\nworkflow: my-flow\nbase: sha256:"+strings.Repeat("1", 64)+"\n")
+	changed, _ := f.wf.ReviewAudit(ctx, f.env, key)
+	if changed.Hash == "" || changed.Hash == rv.Hash {
+		t.Fatalf("a changed base must change the review hash: %q vs %q", changed.Hash, rv.Hash)
+	}
+	_, err := f.wf.ApproveStage(ctx, f.env, key, "accept", workflows.ApproveOptions{DraftHash: rv.Hash})
+	if !errors.Is(err, workflows.ErrHashMismatch) {
+		t.Fatalf("approved with a hash from another base: %v", err)
+	}
+	if _, ok := f.record(t, "my-flow"); ok {
+		t.Error("a record was stored")
 	}
 }
 

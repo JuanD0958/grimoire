@@ -92,8 +92,9 @@ func TestStartBuiltin(t *testing.T) {
 	}
 	dir := f.taskDir(tk.Key)
 	req, _ := workflow.ParseAuditRequest(readFile(t, filepath.Join(dir, workflow.AuditRequestFile)))
-	if req.Kind != workflow.AuditBuiltin || req.Workflow != "bug-fix" {
-		t.Fatalf("%+v", req)
+	inst, _ := f.home.Installed("bug-fix")
+	if want := (workflow.AuditRequest{Kind: workflow.AuditBuiltin, Workflow: "bug-fix", Base: workflow.ContentHash(inst.Snapshot)}); req != want {
+		t.Fatalf("%+v, want %+v", req, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "reference", "current", "workflow.yaml")); err != nil {
 		t.Error(err)
