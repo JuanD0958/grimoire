@@ -17,6 +17,7 @@ func TestCheckNewID(t *testing.T) {
 		{"bug-fix", false},
 		{"ticket-triage", false},
 		{CreatorID, false},
+		{AuditorID, false},
 		{"", false},
 		{"_protocols", false},
 		{"Hotfix", false},
@@ -31,8 +32,10 @@ func TestCheckNewID(t *testing.T) {
 			t.Errorf("CheckNewID(%q) = %v, want ok=%v", c.id, err, c.ok)
 		}
 	}
-	if CheckNewID(CreatorID, nil) == nil {
-		t.Error("creator id must be refused even without a built-in set")
+	for _, id := range ProtectedIDs() {
+		if CheckNewID(id, nil) == nil {
+			t.Errorf("protected id %s must be refused even without a built-in set", id)
+		}
 	}
 }
 

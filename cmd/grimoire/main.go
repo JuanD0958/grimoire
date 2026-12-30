@@ -35,6 +35,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/adapters/pty"
 	"github.com/JuanD0958/grimoire/internal/adapters/reposcan"
 	"github.com/JuanD0958/grimoire/internal/adapters/vt"
+	"github.com/JuanD0958/grimoire/internal/app/auditor"
 	"github.com/JuanD0958/grimoire/internal/app/creator"
 	"github.com/JuanD0958/grimoire/internal/app/environments"
 	"github.com/JuanD0958/grimoire/internal/app/integrations"
@@ -150,7 +151,7 @@ func runTUI() error {
 	}
 
 	envSvc := environments.New(g, home, worktreeRoot, nil)
-	wfSvc := workflows.New(home, home, home, currentUser(), nil).WithInstaller(home)
+	wfSvc := workflows.New(home, home, home, currentUser(), nil).WithInstaller(home).WithAuditStore(home).WithModel(claude.ConfiguredModel(extra))
 	mgr := sessions.New(sessions.Deps{
 		Runtime: rt, Host: pty.Host{}, Terminals: vt.Factory{},
 		Tasks: home, Sessions: home, Events: home.Events(), Workflows: wfSvc, Memory: home, Specs: home, Log: log,
@@ -176,6 +177,7 @@ func runTUI() error {
 	}, worktreeRoot)
 
 	creatorSvc := creator.New(taskSvc, wfSvc, home, home)
+	auditorSvc := auditor.New(taskSvc, wfSvc, home)
 
 	m := tui.New(tui.Options{
 		Envs:           envSvc,
@@ -186,6 +188,7 @@ func runTUI() error {
 		Integrations:   integSvc,
 		Workflows:      wfSvc,
 		Creator:        creatorSvc,
+		Auditor:        auditorSvc,
 		Plugins:        plugins.New(rt, reposcan.Scanner{}, home, home, nil),
 		SkillPreview:   claude.SkillMarkdown,
 		Cwd:            cwd,

@@ -83,6 +83,9 @@ type Options struct {
 	// Creator starts workflow-creator sessions from the Workflows tab (n, e).
 	// Nil disables those keys.
 	Creator Creator
+	// Auditor starts workflow-auditor sessions from the Workflows tab (a).
+	// Nil disables that key.
+	Auditor Auditor
 	Plugins Plugins
 	// SkillPreview renders a stage's generated skill (wired from the runtime adapter).
 	SkillPreview func(workflow.Effective, workflow.Stage) string
@@ -233,6 +236,7 @@ type Model struct {
 	filterApplied  string
 	groupCollapsed map[ticketGroup]bool // collapse state of the Tickets groups, for the session
 	cursorMoved    bool                 // false until the user moves the cursor: data that arrives later keeps it on the first item
+	autoRun        map[string]bool      // re-score tasks whose first stage starts when the session is ready
 	details        map[string]ticket.Ticket
 	detailErr      map[string]string
 	detailSeq      int
@@ -420,6 +424,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modal = modalNone
 		m.attach(msg.id)
 		m.mode = modeTERM
+		if msg.autoRunKey != "" {
+			if m.autoRun == nil {
+				m.autoRun = map[string]bool{}
+			}
+			m.autoRun[msg.autoRunKey] = true
+		}
 		return m, tea.Batch(m.tasksCmd(), m.ensurePolling(), m.resizeCmd(true), m.planTabCmd())
 
 	case resizedMsg:
@@ -436,9 +446,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pollMsg:
 		return m, m.pollCmd()
 
+	case autoRunMsg:
+		m.onAutoRunMsg(msg)
+		return m, nil
+
 	case polledMsg:
 		m.refreshLive()
-		evCmd := m.onEvents(msg.events)
+		evCmd := tea.Batch(m.onEvents(msg.events), m.autoRunTick())
 		if m.opts.Sessions.LiveCount() == 0 {
 			m.polling = false
 			return m, evCmd
@@ -488,6 +502,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case reviewMsg:
 		m.onReviewMsg(msg)
+		return m, nil
+
+	case auditReviewMsg:
+		m.onAuditReviewMsg(msg)
 		return m, nil
 
 	case wfActionMsg:

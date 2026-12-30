@@ -174,7 +174,12 @@ func (m *Model) onWorkflowsKey(k string) (tea.Model, tea.Cmd, bool) {
 	if (k == "n" || k == "e") && (m.opts.Creator == nil || m.focus == focusWorkspace || !m.hasEnv) {
 		return m, nil, false // keep the global meaning of the key
 	}
+	if k == "a" && (m.opts.Auditor == nil || m.focus == focusWorkspace || !m.hasEnv) {
+		return m, nil, false
+	}
 	switch k {
+	case "a":
+		return m.onAuditKey()
 	case "n":
 		return m, m.startCreatorCmd(workflow.CreatorRequest{Mode: workflow.CreatorCreate}), true
 	case "e":
@@ -276,6 +281,9 @@ func (m *Model) workflowList(w int) []string {
 		if u, ok := m.wft.updates[s.ID]; ok {
 			tag += " " + updateTag(u)
 		}
+		if s.Audit != nil {
+			tag += " " + auditTag(s.Audit)
+		}
 		out = append(out, selectRow(i == m.wft.idx, theme.Text.Render(name)+" "+tag))
 		if s.Notice != "" {
 			for _, l := range wrap(theme.Warning.Render(s.Notice), max(w-2, 1)) {
@@ -318,6 +326,9 @@ func (m *Model) workflowHint() string {
 		}
 		if _, ok := m.wft.updates[s.ID]; ok {
 			hint += " · U update"
+		}
+		if ok, _ := s.Auditable(); ok && m.opts.Auditor != nil {
+			hint += " · a audit"
 		}
 	default:
 		hint = "⏎ inspect"
@@ -417,6 +428,9 @@ func (m *Model) workflowExplain(w, h int) []string {
 	if m.wft.idx < len(m.wft.list) {
 		if s := m.wft.list[m.wft.idx]; s.ID == m.wft.effID && s.Overridden && s.OverridePath != "" {
 			lines = append(lines, wrap(theme.Info.Render("override: "+s.OverridePath), w)...)
+		}
+		if s := m.wft.list[m.wft.idx]; s.ID == m.wft.effID {
+			lines = append(lines, auditLines(s, w, m.opts.Auditor != nil)...)
 		}
 	}
 	for i, s := range e.Stages {

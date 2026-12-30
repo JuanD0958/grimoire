@@ -135,7 +135,7 @@ func TestOverrideChangesTaskWorkflow(t *testing.T) {
 	_ = os.WriteFile(p, []byte(strings.Replace(string(b), "  stages: {}", "  stages:\n    implementation:\n      instructions: { mode: append, file: stages/implementation/extra.md }", 1)), 0o644)
 
 	list, _ := svc.List(ctx, env)
-	if len(list) != 5 || !list[1].Overridden || list[1].ID != "software-development" || !list[1].Default {
+	if len(list) != 6 || !list[1].Overridden || list[1].ID != "software-development" || !list[1].Default {
 		t.Errorf("list %+v", list)
 	}
 	v2, _ := svc.ForTask(ctx, env, "ESM-1")
@@ -192,7 +192,7 @@ func TestWorkflowByTypeSuggestSelect(t *testing.T) {
 	}
 
 	c := svc.Suggest(ctx, env, "ESM-2", "Bug")
-	if c.Suggested != "bug-fix" || c.Locked || len(c.Options) != 5 { // four built-ins plus the protected creator
+	if c.Suggested != "bug-fix" || c.Locked || len(c.Options) != 6 { // four built-ins plus the two protected workflows
 		t.Errorf("suggest %+v", c)
 	}
 	if !slices.Contains(c.Options, "ticket-triage") {

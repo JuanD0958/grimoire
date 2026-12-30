@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -72,6 +73,13 @@ func (h *Home) Installed(id string) (ports.InstalledWorkflow, error) {
 	out.Custom = isCustom(dir)
 	if out.Snapshot, err = readFolder(dir, CustomMarker); err != nil {
 		return out, err
+	}
+	// The built-in manifest belongs to the seeding, not to the workflow: it
+	// is not part of what is audited, hashed or kept in the history.
+	if i := slices.IndexFunc(out.Snapshot.Files, func(f workflow.File) bool { return f.Path == BuiltinManifest }); i >= 0 {
+		out.Builtin = !out.Custom
+		files := slices.Delete(slices.Clone(out.Snapshot.Files), i, i+1)
+		out.Snapshot = workflow.NewSnapshot(files)
 	}
 	out.Version, out.Stages = workflowMeta(out.Snapshot)
 	out.Index, out.HasIndex, err = h.readIndex(id)

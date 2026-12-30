@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
@@ -146,20 +144,5 @@ func (r *reference) write(f Files, repo, key string) error {
 			}
 		}
 	}
-	return f.WriteArtifact(repo, key, "reference/history/index.yaml", renderIndex(r.index))
-}
-
-// renderIndex writes the history index in the format of the installed one
-// (newest first); an empty history is an empty list.
-func renderIndex(entries []workflow.HistoryEntry) string {
-	if len(entries) == 0 {
-		return "versions: []\n"
-	}
-	var b strings.Builder
-	b.WriteString("versions:\n")
-	for _, e := range entries {
-		fmt.Fprintf(&b, "  - version: %s\n    date: %s\n    hash: %s\n    note: %s\n",
-			strconv.Quote(e.Version), strconv.Quote(e.Date), strconv.Quote(e.Hash), strconv.Quote(e.Note))
-	}
-	return b.String()
+	return f.WriteArtifact(repo, key, "reference/history/index.yaml", workflow.HistoryIndexYAML(r.index))
 }

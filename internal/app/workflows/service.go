@@ -34,6 +34,9 @@ type Service struct {
 	installer ports.WorkflowInstaller
 	installMu sync.Mutex // one install at a time
 
+	audits ports.AuditStore // audit records and audit.yaml parsing (ADR-0019)
+	model  string           // the model new sessions are configured with, "" when unknown
+
 	mu   sync.Mutex
 	seen map[string]string // env/key/artifact → last seen sha
 }
@@ -68,6 +71,9 @@ type Summary struct {
 	// defines it (an override or a repo-only workflow).
 	OverridePath string
 	Err          error
+	// Audit is the latest audit of this workflow, nil when it was never
+	// audited (or the record is unreadable).
+	Audit *AuditStatus
 }
 
 // Editable reports whether the workflow creator can edit this workflow:
@@ -140,6 +146,7 @@ func (s *Service) List(ctx context.Context, env environment.Environment) ([]Summ
 				sum.Source = workflow.Local
 			}
 		}
+		sum.Audit = s.auditStatus(sum)
 		out = append(out, sum)
 	}
 	return out, nil
@@ -299,6 +306,9 @@ func (s *Service) BuiltinUpdates(ctx context.Context) ([]ports.BuiltinStatus, er
 // UpdateBuiltin replaces a built-in folder with this release's version
 // (the old one is backed up). Tasks using it then show "workflow changed".
 func (s *Service) UpdateBuiltin(ctx context.Context, id string) (string, error) {
+	// Installs and updates change the same folders: one at a time.
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
 	return s.src.UpdateBuiltin(id)
 }
 
@@ -492,7 +502,11 @@ func digest(b []byte) string {
 // appeared or changed since the last scan. Returns the stages that changed.
 func (s *Service) ScanArtifacts(ctx context.Context, env environment.Environment, key string) ([]string, error) {
 	var changed []string
+	auditAwaiting := false
 	err := s.update(ctx, env, key, "", func(v TaskView, st *workflow.TaskState) (bool, error) {
+		defer func() {
+			auditAwaiting = v.Workflow.ID == workflow.AuditorID && st.State(workflow.AuditAcceptStage).State == workflow.AwaitingApproval
+		}()
 		for _, stage := range v.Workflow.Stages {
 			for _, out := range stage.Outputs {
 				b, err := s.tasks.ReadArtifact(env.Path, key, out)
@@ -516,7 +530,32 @@ func (s *Service) ScanArtifacts(ctx context.Context, env environment.Environment
 		}
 		return len(changed) > 0, nil
 	})
+	if err == nil && auditAwaiting {
+		// A re-score has no checkpoint and no approval: once its report is
+		// written Grimoire stores it itself (the audit still needs its hash-free
+		// checks to pass; otherwise the stage stays awaiting approval).
+		if stored, _ := s.autoAcceptRescore(ctx, env, key); stored {
+			changed = append(changed, workflow.AuditAcceptStage)
+		}
+	}
 	return changed, err
+}
+
+// autoAcceptRescore approves the accept stage of a re-score audit task. It
+// reports whether it stored the record; any problem leaves the stage awaiting
+// approval (the Plan tab then shows the review with its problems).
+func (s *Service) autoAcceptRescore(ctx context.Context, env environment.Environment, key string) (bool, error) {
+	if s.audits == nil || s.installer == nil {
+		return false, nil
+	}
+	req, err := s.auditRequest(env, key)
+	if err != nil || req.Mode != workflow.AuditModeRescore {
+		return false, nil
+	}
+	if _, err := s.ApproveStage(ctx, env, key, workflow.AuditAcceptStage, ApproveOptions{Auto: true}); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Approve approves a stage, recording the SHA-256 of its output artifact. The
@@ -532,6 +571,9 @@ type ApproveResult struct {
 	// Notice is a line for the developer; the install summary for the
 	// creator's install stage, empty otherwise.
 	Notice string
+	// OfferRescore is the id of a workflow whose edit the audit just
+	// installed: the new version has no score yet, so the UI offers a re-score.
+	OfferRescore string
 }
 
 // ApproveStage approves a stage like Approve and returns what the approval
@@ -551,6 +593,16 @@ func (s *Service) ApproveStage(ctx context.Context, env environment.Environment,
 			return false, fmt.Errorf("read %s: %w", stage.Outputs[0], err)
 		}
 		sum := digest(b)
+		if v.Workflow.ID == workflow.AuditorID && stageID == workflow.AuditAcceptStage {
+			probe := st.Clone()
+			if err := probe.Approve(v.Workflow, stageID, s.user, s.now(), sum); err != nil {
+				return false, err
+			}
+			if res.Notice, res.OfferRescore, err = s.approveAudit(ctx, env, key, string(b), opts); err != nil {
+				return false, err
+			}
+			return true, st.Approve(v.Workflow, stageID, s.user, s.now(), sum)
+		}
 		if v.Workflow.ID == workflow.CreatorID && stageID == workflow.CreatorInstallStage {
 			// Check the approval is possible before installing anything.
 			probe := st.Clone()

@@ -59,6 +59,9 @@ type openedMsg struct {
 	// new-task modal can stay open for a retry. When false, an error came
 	// after the task was created and the modal closes (see root.go).
 	notCreated bool
+	// autoRunKey is the re-score task whose first stage should be typed into
+	// its session when it is ready.
+	autoRunKey string
 }
 
 type (

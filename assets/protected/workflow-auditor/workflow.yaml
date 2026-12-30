@@ -1,0 +1,8 @@
+version: 1
+id: workflow-auditor
+name: Workflow auditor
+description: "Protected built-in that audits an installed workflow against a versioned rubric of good instruction practice. It writes a score, findings and a proposed edit in the task folder; Grimoire stores the record and installs the edit only after your approval. Advisory only. Loaded from the release, never editable."
+workflow_version: 1.0.0
+stages: [scope, assess, report, accept]
+protocols: [checkpoints, audit-rubric]
+requires_capabilities: []

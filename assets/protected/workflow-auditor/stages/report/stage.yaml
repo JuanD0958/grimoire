@@ -1,0 +1,11 @@
+version: 1
+id: report
+name: Report
+skill: report
+description: "Write audit.yaml, the readable report and the proposed edit, and lint the proposal."
+depends_on:
+  - { stage: assess, requires: done }
+inputs: [scope.md, assessment.md]
+outputs: [audit.md]
+approval: none
+optional: false

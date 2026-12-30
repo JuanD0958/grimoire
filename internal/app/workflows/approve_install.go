@@ -39,7 +39,12 @@ func (e draftChangedError) Unwrap() error { return e.cause }
 type ApproveOptions struct {
 	// DraftHash is the content hash of the draft the developer was shown
 	// (DraftReview.Hash). Required to approve the creator's install stage.
+	// For the auditor's accept stage it is AuditReview.Hash.
 	DraftHash string
+	// Auto approves the auditor's accept stage of a re-score without a review
+	// (nothing is installed and no hash was shown). It is refused for any other
+	// stage and for an audit that isn't a re-score.
+	Auto bool
 }
 
 // DraftReview is what Grimoire read from a creator task's draft folder, for

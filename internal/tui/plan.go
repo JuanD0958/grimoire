@@ -31,6 +31,7 @@ type Workflows interface {
 	ScanArtifacts(ctx context.Context, env environment.Environment, key string) ([]string, error)
 	ApproveStage(ctx context.Context, env environment.Environment, key, stageID string, opts workflows.ApproveOptions) (workflows.ApproveResult, error)
 	ReviewDraft(ctx context.Context, env environment.Environment, key string) (workflows.DraftReview, error)
+	ReviewAudit(ctx context.Context, env environment.Environment, key string) (workflows.AuditReview, error)
 	Reject(ctx context.Context, env environment.Environment, key, stageID, note string) error
 	Skip(ctx context.Context, env environment.Environment, key, stageID string) error
 	Next(ctx context.Context, env environment.Environment, key string) (workflow.Stage, bool, string, error)
@@ -108,6 +109,9 @@ type planState struct {
 	// belongs to), shown above install.md and quoted when approving.
 	review    workflows.DraftReview
 	reviewKey string
+	// audit is the same for the auditor's accept stage.
+	audit    workflows.AuditReview
+	auditKey string
 	// confirm is a pending confirm (a question and the answer keys) for a, s or
 	// A; the next key answers it.
 	confirm *planConfirm
@@ -119,6 +123,7 @@ const (
 	confirmApprove planConfirmKind = iota + 1
 	confirmSkip
 	confirmAdopt
+	confirmRescore
 )
 
 // planConfirm is what the next key in the Plan tab confirms (y) or cancels.
@@ -130,6 +135,8 @@ type planConfirm struct {
 	// opts are the approve options fixed when asked, so a draft that changes
 	// before y is refused by the service instead of installed unseen.
 	opts workflows.ApproveOptions
+	// workflow is the workflow to re-score (confirmRescore).
+	workflow string
 }
 
 // text is the question; the answer keys are on a second line so a narrow
@@ -140,6 +147,8 @@ func (c planConfirm) text() string {
 		return fmt.Sprintf("Approve %s with %d evidence request(s) still open? They are skipped and it can't be undone.", c.stage.Name, c.open)
 	case confirmSkip:
 		return fmt.Sprintf("Skip %s? It can't be undone.", c.stage.Name)
+	case confirmRescore:
+		return fmt.Sprintf("Re-audit %s now to score the new version? A new audit session opens and starts by itself; the score is stored without a review.", c.workflow)
 	}
 	return "Adopt the updated workflow? It regenerates the skills and can't be undone."
 }
@@ -190,6 +199,9 @@ type wfActionMsg struct {
 	err    error
 	key    string
 	send   string // text to type into the session (f / reject follow-up)
+	// offerRescore is the workflow whose edit an audit just installed: the
+	// Plan tab asks whether to re-score the new version.
+	offerRescore string
 }
 
 type scannedMsg struct {
@@ -214,6 +226,9 @@ func (m *Model) planTabCmd() tea.Cmd {
 func (m *Model) artifactCmd(key string, st workflow.Stage) tea.Cmd {
 	if m.isCreatorInstall(st) {
 		return tea.Batch(m.artifactCmd1(key, st), m.reviewCmd(key))
+	}
+	if m.isAuditAccept(st) {
+		return tea.Batch(m.artifactCmd1(key, st), m.auditReviewCmd(key))
 	}
 	return m.artifactCmd1(key, st)
 }
@@ -425,6 +440,9 @@ func (m *Model) onWfAction(msg wfActionMsg) tea.Cmd {
 	case msg.notice != "":
 		m.setNotice(msg.notice, false)
 	}
+	if msg.err == nil && msg.offerRescore != "" && m.opts.Auditor != nil {
+		m.plan.confirm = &planConfirm{kind: confirmRescore, key: msg.key, workflow: msg.offerRescore}
+	}
 	if msg.send != "" {
 		if id, ok := m.liveFor(msg.key); ok {
 			m.opts.Sessions.TypeText(id, msg.send)
@@ -536,18 +554,25 @@ func (m *Model) approveGate(key string, st workflow.Stage) (workflows.ApproveOpt
 		}
 		opts.DraftHash = m.plan.review.Hash
 	}
+	if m.isAuditAccept(st) {
+		if m.plan.auditKey != key || m.plan.audit.Hash == "" {
+			m.setNotice("The audit can't be accepted yet: "+m.auditBlockers(), true)
+			return opts, m.auditReviewCmd(key), false
+		}
+		opts.DraftHash = m.plan.audit.Hash
+	}
 	return opts, nil, true
 }
 
 func (m *Model) approveCmd(key string, st workflow.Stage, opts workflows.ApproveOptions) tea.Cmd {
-	wf, ctx, env := m.opts.Workflows, m.ctx, m.env
-	return m.wfAction("Approving…", func() (string, string, error) {
+	wf, env := m.opts.Workflows, m.env
+	return m.runBusy("Approving…", false, func(ctx context.Context) tea.Msg {
 		res, err := wf.ApproveStage(ctx, env, key, st.ID, opts)
 		notice := st.Name + " approved"
 		if res.Notice != "" {
 			notice += " · " + res.Notice
 		}
-		return notice, "", err
+		return wfActionMsg{notice: notice, err: err, key: key, offerRescore: res.OfferRescore}
 	})
 }
 
@@ -563,6 +588,8 @@ func (m *Model) runConfirm(c planConfirm) tea.Cmd {
 			return nil
 		}
 		return m.approveCmd(key, st, c.opts)
+	case confirmRescore:
+		return m.startRescoreCmd(c.workflow)
 	case confirmSkip:
 		st, ok := m.stageByID(c.stage.ID)
 		if !ok || !st.Optional {
@@ -691,6 +718,9 @@ func (m *Model) planLines(w, h int) []string {
 	art := strings.Split(m.plan.artifact[m.stageKey()], "\n")
 	if st, ok := m.planStage(); ok && m.isCreatorInstall(st) {
 		art = append(m.reviewLines(w), art...)
+	}
+	if st, ok := m.planStage(); ok && m.isAuditAccept(st) {
+		art = append(m.auditReviewLines(w), art...)
 	}
 	if m.plan.scroll > 0 && m.plan.scroll < len(art) {
 		art = art[m.plan.scroll:]

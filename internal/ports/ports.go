@@ -140,6 +140,9 @@ type InstalledWorkflow struct {
 	Exists bool
 	// Custom is true when the folder carries a valid custom marker.
 	Custom bool
+	// Builtin is true for a seeded built-in folder: it has the built-in
+	// manifest and no custom marker. The manifest is not part of Snapshot.
+	Builtin bool
 	// Snapshot holds the folder's files without the marker.
 	Snapshot workflow.Snapshot
 	// Version is workflow_version as written (may be empty or not semver).
@@ -168,6 +171,10 @@ type InstallCommit struct {
 	Index []workflow.HistoryEntry
 	// Prune lists history folder names to remove once the install is done.
 	Prune []string
+	// FromBuiltin says the installed folder is a seeded built-in that this
+	// install turns into a custom copy: Commit also moves a full copy of it
+	// to workflows/.backup/ and keeps its manifest out of the history.
+	FromBuiltin bool
 }
 
 // WorkflowInstaller is the disk side of installing a draft as a custom
@@ -193,4 +200,17 @@ type WorkflowInstaller interface {
 	// problems after the commit (for example a pruned folder that could not
 	// be removed).
 	Commit(c InstallCommit) (warnings []string, err error)
+}
+
+// AuditStore reads and writes the audit records under ~/.grimoire/audits
+// (ADR-0019) and parses the output of an audit session.
+type AuditStore interface {
+	// ParseAudit parses and validates the bytes of an audit.yaml against its
+	// schema; the semantic checks are workflow.AuditReport.Validate.
+	ParseAudit(data []byte) (workflow.AuditReport, error)
+	// ReadAudit returns the record of workflow id. A missing, oversized,
+	// invalid, symlinked or foreign file is "no record" (ok false, no error).
+	ReadAudit(id string) (rec workflow.AuditRecord, ok bool, err error)
+	// WriteAudit replaces the record of rec.ID atomically.
+	WriteAudit(rec workflow.AuditRecord) error
 }
