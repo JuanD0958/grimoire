@@ -376,3 +376,48 @@ func TestCommitKeepsThePreviousVersionWhenRollbackFails(t *testing.T) {
 		t.Errorf("a retry must not erase the history copy: %v", rerr)
 	}
 }
+
+// R9.S8: a failure at any step of a built-in copy leaves the built-in folder,
+// the history and the backups exactly as they were; a retry then works.
+func TestCommitFromBuiltinIsAtomic(t *testing.T) {
+	for _, step := range []string{stepStage, stepHistory, stepSwap, stepIndex} {
+		h := initHome(t)
+		inst, err := h.Installed("bug-fix")
+		if err != nil || !inst.Builtin {
+			t.Fatal(err)
+		}
+		files := inst.Snapshot.With(workflow.WorkflowFile, workflow.StampVersion(mustFile(t, inst.Snapshot, workflow.WorkflowFile), "9.9.9"))
+		c := ports.InstallCommit{
+			ID: "bug-fix", Files: files, Version: "9.9.9", PreviousDir: workflow.HistoryDirName(inst.Version, workflow.ContentHash(inst.Snapshot)),
+			Index: []workflow.HistoryEntry{entry("9.9.9", "copy"), entry(workflow.HistoryDirName(inst.Version, workflow.ContentHash(inst.Snapshot)), "before")}, FromBuiltin: true,
+		}
+		before := tree(t, h.WorkflowsDir())
+		boom := errors.New("disk full")
+		h.faultAt = func(s string) error {
+			if s == step {
+				return boom
+			}
+			return nil
+		}
+		if _, err := h.Commit(c); !errors.Is(err, boom) {
+			t.Fatalf("step %s: %v", step, err)
+		}
+		sameTree(t, before, tree(t, h.WorkflowsDir()))
+		h.faultAt = nil
+		if _, err := h.Commit(c); err != nil {
+			t.Errorf("step %s: retry: %v", step, err)
+		}
+		if !isCustom(filepath.Join(h.WorkflowsDir(), "bug-fix")) {
+			t.Errorf("step %s: not custom after the retry", step)
+		}
+	}
+}
+
+func mustFile(t *testing.T, s workflow.Snapshot, name string) []byte {
+	t.Helper()
+	b, ok := s.File(name)
+	if !ok {
+		t.Fatalf("no %s", name)
+	}
+	return b
+}

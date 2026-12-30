@@ -28,6 +28,12 @@ var (
 	ErrHashMismatch = errors.New("the content changed after it was approved")
 	// ErrUnknownVersion means the version is not in the workflow's history.
 	ErrUnknownVersion = errors.New("version not found in the history")
+	// ErrNotBuiltin means a built-in copy was asked for an id that is not a
+	// seeded built-in folder of this release.
+	ErrNotBuiltin = errors.New("not a seeded built-in workflow")
+	// ErrAlreadyCustom means the folder is already a custom workflow, so the
+	// normal install applies, not the built-in copy.
+	ErrAlreadyCustom = errors.New("the workflow is already custom")
 	// ErrTamperedHistory means a stored version no longer matches its index entry.
 	ErrTamperedHistory = errors.New("stored version does not match its history entry")
 )
@@ -215,6 +221,13 @@ func (s *Service) Restore(ctx context.Context, req RestoreRequest) (InstallResul
 // installSnapshot is the shared pipeline: checks, lint, no-op detection,
 // version and index, commit, then the in-flight scan.
 func (s *Service) installSnapshot(ctx context.Context, id string, snap workflow.Snapshot, note, expected string) (InstallResult, error) {
+	return s.installSnapshotAs(ctx, id, snap, note, expected, false)
+}
+
+// installSnapshotAs is installSnapshot with the option to turn a seeded
+// built-in folder into a custom copy (fromBuiltin, ADR-0019): the id may then
+// be a built-in's and the existing folder may be unmarked.
+func (s *Service) installSnapshotAs(ctx context.Context, id string, snap workflow.Snapshot, note, expected string, fromBuiltin bool) (InstallResult, error) {
 	draftID, newStages, issues := s.installer.DraftInfo(snap)
 	if len(issues) > 0 {
 		return InstallResult{}, &DraftError{Issues: issues}
@@ -226,7 +239,11 @@ func (s *Service) installSnapshot(ctx context.Context, id string, snap workflow.
 	if err != nil {
 		return InstallResult{}, err
 	}
-	if inst.Exists && !inst.Custom {
+	if fromBuiltin {
+		if err := s.checkBuiltinCopy(id, inst); err != nil {
+			return InstallResult{}, err
+		}
+	} else if inst.Exists && !inst.Custom {
 		return InstallResult{}, fmt.Errorf("%w: %s (it has no custom marker; Grimoire won't overwrite it)", ErrNotCustom, id)
 	}
 	if !inst.Exists {
@@ -252,6 +269,9 @@ func (s *Service) installSnapshot(ctx context.Context, id string, snap workflow.
 	if inst.Exists {
 		prevDir := workflow.HistoryDirName(inst.Version, instHash)
 		cur := workflow.HistoryEntry{Version: prevDir, Date: now, Hash: instHash, Note: "installed before history"}
+		if fromBuiltin {
+			cur.Note = "built-in version before the custom copy"
+		}
 		if inst.HasIndex && len(inst.Index) > 0 {
 			// The index is the source of truth for history: the replaced
 			// folder keeps the head entry's name (even if workflow_version was
@@ -300,7 +320,7 @@ func (s *Service) installSnapshot(ctx context.Context, id string, snap workflow.
 
 	newEntry := workflow.HistoryEntry{Version: version, Date: now, Hash: hash, Note: note}
 	kept, dropped := workflow.PlanRetention(append([]workflow.HistoryEntry{newEntry}, entries...))
-	commit.Files, commit.Version, commit.Index = stamped, version, kept
+	commit.Files, commit.Version, commit.Index, commit.FromBuiltin = stamped, version, kept, fromBuiltin
 	for _, d := range dropped {
 		commit.Prune = append(commit.Prune, d.Version)
 		res.Pruned = append(res.Pruned, d.Version)
@@ -370,4 +390,51 @@ func safeFindings(in []workflow.Finding) []workflow.Finding {
 		out[i] = f
 	}
 	return out
+}
+
+// checkBuiltinCopy says whether the installed folder can become a custom copy:
+// a seeded built-in of this release that is not custom yet.
+func (s *Service) checkBuiltinCopy(id string, inst ports.InstalledWorkflow) error {
+	if workflow.IsProtected(id) {
+		return workflow.ProtectedError(id)
+	}
+	if inst.Custom {
+		return fmt.Errorf("%w: %s", ErrAlreadyCustom, id)
+	}
+	builtins, err := s.installer.BuiltinIDs()
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(builtins, id) || !inst.Exists || !inst.Builtin {
+		return fmt.Errorf("%w: %s", ErrNotBuiltin, id)
+	}
+	return nil
+}
+
+// InstallBuiltinCopy installs a draft as the custom copy of the seeded
+// built-in req.ID (ADR-0019): the built-in folder is backed up and replaced by
+// the draft as a custom workflow with the same id, and its content stays in
+// the history. It refuses ids that are not seeded built-ins of this release,
+// protected ids and folders that are already custom.
+func (s *Service) InstallBuiltinCopy(ctx context.Context, req InstallRequest) (InstallResult, error) {
+	if s.installer == nil {
+		return InstallResult{}, ErrNoInstaller
+	}
+	if workflow.IsProtected(req.ID) {
+		return InstallResult{}, workflow.ProtectedError(req.ID)
+	}
+	note, err := workflow.CheckNote(req.Note)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
+	snap, issues, err := s.installer.ReadDraft(req.DraftDir)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	if len(issues) > 0 {
+		return InstallResult{}, &DraftError{Issues: issues}
+	}
+	return s.installSnapshotAs(ctx, req.ID, snap, note, req.ExpectedHash, true)
 }

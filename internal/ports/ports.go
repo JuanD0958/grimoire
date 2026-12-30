@@ -140,6 +140,9 @@ type InstalledWorkflow struct {
 	Exists bool
 	// Custom is true when the folder carries a valid custom marker.
 	Custom bool
+	// Builtin is true for a seeded built-in folder: it has the built-in
+	// manifest and no custom marker. The manifest is not part of Snapshot.
+	Builtin bool
 	// Snapshot holds the folder's files without the marker.
 	Snapshot workflow.Snapshot
 	// Version is workflow_version as written (may be empty or not semver).
@@ -168,6 +171,10 @@ type InstallCommit struct {
 	Index []workflow.HistoryEntry
 	// Prune lists history folder names to remove once the install is done.
 	Prune []string
+	// FromBuiltin says the installed folder is a seeded built-in that this
+	// install turns into a custom copy: Commit also moves a full copy of it
+	// to workflows/.backup/ and keeps its manifest out of the history.
+	FromBuiltin bool
 }
 
 // WorkflowInstaller is the disk side of installing a draft as a custom

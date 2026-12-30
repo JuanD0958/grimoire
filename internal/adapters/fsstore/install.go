@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/ports"
@@ -112,6 +113,7 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 		return nil, fmt.Errorf("install of %s: installed folder and previous version disagree", c.ID)
 	}
 	histCreated := false
+	backupDest := ""
 	if hadInstalled {
 		if err := h.fault(stepHistory); err != nil {
 			return nil, err
@@ -129,10 +131,42 @@ func (h *Home) Commit(c ports.InstallCommit) (warnings []string, err error) {
 		histCreated = true
 	}
 	undoHistory := func() {
+		if backupDest != "" {
+			_ = os.RemoveAll(backupDest)
+			_ = os.Remove(filepath.Dir(backupDest)) // only when empty
+		}
 		if histCreated {
 			_ = os.RemoveAll(prevDest)
 		}
 		h.removeEmptyHistory(c.ID)
+	}
+
+	if c.FromBuiltin {
+		// A seeded built-in becomes a custom copy: the whole old folder is
+		// kept in .backup/ (like UpdateBuiltin does) before anything is
+		// replaced, and its manifest stays out of the history.
+		if !hadInstalled {
+			return nil, fmt.Errorf("%s is not installed, so there is no built-in to copy", c.ID)
+		}
+		if _, err := os.Stat(filepath.Join(target, BuiltinManifest)); err != nil {
+			undoHistory()
+			return nil, fmt.Errorf("%s is not a seeded built-in folder", c.ID)
+		}
+		var berr error
+		if backupDest, berr = SafeJoin(root, ".backup", c.ID+"-"+time.Now().Format("20060102-150405")); berr == nil {
+			if berr = os.MkdirAll(filepath.Dir(backupDest), 0o755); berr == nil {
+				berr = copyFolder(target, backupDest, "")
+			}
+		}
+		if berr == nil {
+			if berr = os.Remove(filepath.Join(prevDest, BuiltinManifest)); berr != nil {
+				berr = fmt.Errorf("prepare the history copy: %w", berr)
+			}
+		}
+		if berr != nil {
+			undoHistory()
+			return nil, fmt.Errorf("back up the built-in folder: %w", berr)
+		}
 	}
 
 	// 3. Swap: the installed folder moves aside, the staged one takes its
