@@ -326,6 +326,11 @@ func applyOverrides(e *Effective, o *Overrides) error {
 		e.Stages = append(e.Stages[:i], e.Stages[i+1:]...)
 	}
 	if o.Model != nil {
+		if *o.Model == "" {
+			// An empty value would silently clear the base default, and the
+			// linter rejects it, so refuse it here too.
+			return errors.New("overrides.model must not be empty (use a name such as haiku, sonnet or opus)")
+		}
 		e.Model = *o.Model
 		e.Provenance["model"] = Local
 	}
@@ -372,6 +377,9 @@ func applyOverrides(e *Effective, o *Overrides) error {
 			set("outputs")
 		}
 		if ov.Model != nil {
+			if *ov.Model == "" {
+				return fmt.Errorf("overrides.stages.%s.model must not be empty (use a name such as haiku, sonnet or opus)", id)
+			}
 			s.Model = *ov.Model
 			set("model")
 		}
