@@ -1,0 +1,10 @@
+version: 1
+id: scope
+name: Scope
+skill: scope
+description: "Confirm which workflow is audited and read the staged copy and the rubric."
+depends_on: []
+inputs: []
+outputs: [scope.md]
+approval: none
+optional: false

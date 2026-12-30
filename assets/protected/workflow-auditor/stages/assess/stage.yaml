@@ -1,0 +1,11 @@
+version: 1
+id: assess
+name: Assess
+skill: assess
+description: "Rate each rubric dimension from the anchors, with a reason that cites the file, and confirm the ratings at a checkpoint."
+depends_on:
+  - { stage: scope, requires: done }
+inputs: [scope.md]
+outputs: [assessment.md]
+approval: none
+optional: false

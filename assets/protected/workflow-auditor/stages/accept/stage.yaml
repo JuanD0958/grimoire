@@ -1,0 +1,11 @@
+version: 1
+id: accept
+name: Accept
+skill: accept
+description: "Review the score, the findings and the proposed edit and approve; Grimoire stores the record and installs the edit after approval."
+depends_on:
+  - { stage: report, requires: done }
+inputs: [scope.md, assessment.md, audit.md]
+outputs: [accept.md]
+approval: after
+optional: false
