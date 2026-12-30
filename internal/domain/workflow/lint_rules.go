@@ -54,6 +54,7 @@ func lintLoaded(in LintInput) []Finding {
 	if l.Def.Extends != "" {
 		out = append(out, warnFinding("base-skipped", "", "this workflow extends %s: rules that depend on the base workflow were not checked", l.Def.Extends))
 		out = append(out, lintOverrideSecrets(l)...)
+		out = append(out, lintOverrideModels(l)...)
 		return out
 	}
 
@@ -277,5 +278,40 @@ func finalize(fs []Finding, order []string) []Finding {
 		}
 		return a.Message < b.Message
 	})
+	return out
+}
+
+// lintOverrideModels checks the model values of a workflow that extends
+// another one: overrides.model, each overrides.stages.<id>.model and the model
+// of each added stage. A top-level model is an error there, because it would
+// be ignored. The shape rule is the one Validate applies.
+func lintOverrideModels(l Loaded) []Finding {
+	var out []Finding
+	const hint = "(want a lower-case name such as haiku, sonnet or opus)"
+	if l.Def.Model != "" {
+		out = append(out, errFinding("invalid-model", "", "model is not allowed in a workflow that extends another: set overrides.model instead"))
+	}
+	o := l.Def.Overrides
+	if o == nil {
+		return out
+	}
+	if o.Model != nil && !modelPattern.MatchString(*o.Model) {
+		out = append(out, errFinding("invalid-model", "", "invalid overrides.model %q %s", *o.Model, hint))
+	}
+	ids := make([]string, 0, len(o.Stages))
+	for id := range o.Stages {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if m := o.Stages[id].Model; m != nil && !modelPattern.MatchString(*m) {
+			out = append(out, errFinding("invalid-model", id, "stage %s: invalid model %q %s", id, *m, hint))
+		}
+	}
+	for _, a := range o.AddStages {
+		if a.Stage.Model != "" && !modelPattern.MatchString(a.Stage.Model) {
+			out = append(out, errFinding("invalid-model", a.Stage.ID, "stage %s: invalid model %q %s", a.Stage.ID, a.Stage.Model, hint))
+		}
+	}
 	return out
 }

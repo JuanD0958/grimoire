@@ -55,7 +55,7 @@ type Stage struct {
 	Optional    bool         `yaml:"optional" json:"optional"`
 	// Model is the model the stage runs on: its own value from stage.yaml or,
 	// once the workflow is resolved, the workflow default. Empty means the
-	// session's model. It is an opaque token (see ModelPattern).
+	// session's model. It is an opaque token (see modelPattern).
 	Model        string `yaml:"model,omitempty" json:"model,omitempty"`
 	Instructions string `yaml:"-" json:"instructions"` // instructions.md
 	Template     string `yaml:"-" json:"template"`     // template.md (optional)
@@ -420,6 +420,10 @@ var (
 	skillPattern    = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	idPattern       = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	artifactPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*\.md$`)
+	// modelPattern is the shape of a model name: an alias such as "opus" or an
+	// id such as "claude-opus-5-5" or "opus[1m]". Only the shape is checked;
+	// whether the model exists is the runtime's business.
+	modelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._\[\]-]{0,63}$`)
 )
 
 // Validate checks the merged workflow: ids and skills well-formed and unique,
