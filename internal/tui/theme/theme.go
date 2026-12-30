@@ -18,6 +18,9 @@ var (
 	// Row backgrounds of added and removed lines in the Changes file view.
 	AddedBG   = lipgloss.Color("#10281D")
 	RemovedBG = lipgloss.Color("#2D1418")
+	// Background of the Changes tab's separator, the bar between the file list
+	// and the file view (lighter than Selected, so the two stay apart).
+	BandBG = lipgloss.Color("#272538")
 )
 
 // Glyphs.

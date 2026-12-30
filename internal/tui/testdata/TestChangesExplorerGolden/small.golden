@@ -8,12 +8,12 @@
 │ ▾ api/                                                          1 files +1 −1│
 │▌  M retry.go                                                            +1 −1│
 │ ? notes.txt                                                             +3 −0│
+│                                                                              │
 │─ api/retry.go +1 −1 · change 1/1 ────────────────────────────────────────────│
+│                                                                              │
 │1   package api                                                               │
 │2 + // Retry retries.                                                         │
 │2 − old line                                                                  │
-│                                                                              │
-│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │

@@ -8,12 +8,12 @@
 │   ESM-123 Add retry policy                           ││ ▾ api/                                                              1 files +1 −1│
 │    In Progress · High · api                          ││▌  M retry.go                                                                +1 −1│
 │   ESM-130 Fix pagination bug                         ││ ? notes.txt                                                                 +3 −0│
-│    To Do · Medium                                    ││─ api/retry.go +1 −1 · change 1/1 ────────────────────────────────────────────────│
-│▌◇ LOCAL-1 First task                                 ││1   package api                                                                   │
-│    local task · task/local-1-first-task              ││2 + // Retry retries.                                                             │
-│ ▸ COMPLETED (0)                                      ││2 − old line                                                                      │
-│ + New manual task (n)                                ││                                                                                  │
-│                                                      ││                                                                                  │
+│    To Do · Medium                                    ││                                                                                  │
+│▌◇ LOCAL-1 First task                                 ││─ api/retry.go +1 −1 · change 1/1 ────────────────────────────────────────────────│
+│    local task · task/local-1-first-task              ││                                                                                  │
+│ ▸ COMPLETED (0)                                      ││1   package api                                                                   │
+│ + New manual task (n)                                ││2 + // Retry retries.                                                             │
+│                                                      ││2 − old line                                                                      │
 │                                                      ││                                                                                  │
 │                                                      ││                                                                                  │
 │                                                      ││                                                                                  │

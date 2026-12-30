@@ -23,6 +23,51 @@ const changesHint = "↑↓ file · pgup/pgdn scroll · }{ change · v viewed ·
 // one-line strip.
 const stripBelow = 14
 
+// Tree sizing: the default share of the body, the step of + and -, and the
+// fewest rows the tree and the file view keep.
+const (
+	treeDefaultPct = 35
+	treeStepPct    = 10
+	treeMinRows    = 3
+	viewMinRows    = 5
+)
+
+// bandRows is the separator's height: the label line with a row of its
+// background above and below. A short pane gets the label line only.
+const bandRows = 3
+
+// changesLayout is how the Changes tab splits the pane between the tree and the
+// file view. It is kept across tasks, in memory only.
+type changesLayout struct {
+	pct    int  // the tree's share of the body in percent (0 = treeDefaultPct)
+	hidden bool // the strip stands in for the tree
+	sized  bool // the last render had room for the tree (files, and not a short pane)
+	body   int  // body height at the last render, to bound pct on a key
+	room   int  // rows for the tree and the file view at the last render
+}
+
+// treePct is the tree's share of the body in percent.
+func (l changesLayout) treePct() int {
+	if l.pct == 0 {
+		return treeDefaultPct
+	}
+	return l.pct
+}
+
+// resize grows (dir 1) or shrinks (dir -1) the tree one step and shows it. The
+// share stays within what the last render could use, so every press counts.
+// With no tree to size (no files, or a short pane) it does nothing, so the
+// chosen share is not bent to bounds that don't apply.
+func (l *changesLayout) resize(dir int) {
+	if !l.sized {
+		return
+	}
+	l.hidden = false
+	lo := treeMinRows * 100 / l.body
+	hi := ((l.room-viewMinRows)*100 + l.body - 1) / l.body // rounded up, to reach the last row
+	l.pct = max(min(l.treePct()+dir*treeStepPct, hi, 100), lo, 1)
+}
+
 // viewedMark remembers that a file was marked viewed, and what its changes
 // looked like then.
 type viewedMark struct {
@@ -107,6 +152,12 @@ func (m *Model) onChangesKey(k string) (tea.Model, tea.Cmd, bool) {
 		return m, m.loadLarge(ports.ViewChanges), true
 	case "@":
 		return m, m.referenceSelected(), true
+	case "+", "=":
+		m.chgLayout.resize(1)
+	case "-":
+		m.chgLayout.resize(-1)
+	case "m":
+		m.chgLayout.hidden = !m.chgLayout.hidden
 	default:
 		return m, nil, false
 	}
@@ -400,6 +451,7 @@ func (m *Model) selectedChange() (ports.ChangedFile, bool) {
 // request line, tree (or strip), separator and file view.
 func (m *Model) changesLines(w, body int) []string {
 	c := m.ws.changes
+	m.chgLayout.sized = false // set below once there is a tree to size
 	head := []string{m.changesHeader(w)}
 	if pr := m.prSummary(w); pr != "" {
 		head = append(head, pr)
@@ -419,22 +471,34 @@ func (m *Model) changesLines(w, body int) []string {
 	}
 	var tree []string
 	treeH := 0 // 0: the strip stands in for the tree
-	if body < stripBelow {
+	lay := &m.chgLayout
+	short := body < stripBelow
+	sep := make([]string, bandRows)
+	if short {
+		sep = sep[:1]
+	}
+	lay.body, lay.room = body, body-len(head)-len(sep)
+	lay.sized = !short
+	if short || lay.hidden {
 		tree = []string{m.changesStrip(w)}
 	} else {
-		treeH = treeHeight(len(m.ws.chg.rows), body)
+		treeH = treeHeight(len(m.ws.chg.rows), body, lay.room, lay.treePct())
 		tree = m.treeLines(w, treeH)
 	}
-	out := slices.Concat(head, tree)
-	out = append(out, m.changesSeparator(w, treeH))
+	for i := range sep {
+		sep[i] = onBand("", w)
+	}
+	sep[len(sep)/2] = m.changesSeparator(w, treeH)
+	out := slices.Concat(head, tree, sep)
 	viewH := max(body-len(out), 0)
 	return fitRows(append(out, m.fileLines(w, viewH)...), body)
 }
 
-// treeHeight sizes the tree: at most about 35% of the body, at least 3 rows,
+// treeHeight sizes the tree: pct percent of the body, leaving the file view at
+// least viewMinRows of room (the rows below the header), at least treeMinRows,
 // and no more than the rows there are.
-func treeHeight(rows, body int) int {
-	return max(1, min(rows, max(3, body*35/100)))
+func treeHeight(rows, body, room, pct int) int {
+	return max(1, min(rows, max(treeMinRows, min(body*pct/100, room-viewMinRows))))
 }
 
 func (m *Model) changesHeader(w int) string {
@@ -578,7 +642,8 @@ func (m *Model) treeRow(r tasks.TreeRow, selected bool, w int) string {
 	return line
 }
 
-// changesStrip is the one line that stands in for the tree on a short pane.
+// changesStrip is the one line that stands in for the tree on a short pane, or
+// when the user hid the tree.
 func (m *Model) changesStrip(w int) string {
 	st := m.ws.chg
 	files := 0
@@ -633,5 +698,14 @@ func (m *Model) changesSeparator(w, treeH int) string {
 		right = " " + right
 	}
 	fill := max(w-ansi.StringWidth(left)-ansi.StringWidth(right), 0)
-	return ansi.Truncate(left+theme.Dim.Render(strings.Repeat("─", fill))+right, w, "…")
+	return onBand(ansi.Truncate(left+theme.Dim.Render(strings.Repeat("─", fill))+right, w, "…"), w)
+}
+
+// onBand puts a styled line on the separator's background across w columns.
+// Each styled piece ends with a reset, which also clears the background, so the
+// background is set again after every reset.
+func onBand(line string, w int) string {
+	bg := ansi.Style{}.BackgroundColor(theme.BandBG).String()
+	pad := strings.Repeat(" ", max(w-ansi.StringWidth(line), 0))
+	return bg + strings.ReplaceAll(line, ansi.ResetStyle, ansi.ResetStyle+bg) + pad + ansi.ResetStyle
 }
