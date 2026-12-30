@@ -5,7 +5,7 @@ skill: plan
 description: "Plan the fix, the regression test and any data repair."
 depends_on: 
   - { stage: rca, requires: approved }
-inputs: [ticket.md, context.md, rca.md]
+inputs: [ticket.md, context.md, rca.md, plan.md, evidence.md]
 outputs: [plan.md]
 approval: after
 optional: false
