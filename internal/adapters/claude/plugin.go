@@ -79,8 +79,15 @@ func SkillMarkdown(e workflow.Effective, s workflow.Stage) string {
 		desc = s.Name
 	}
 	outputs := strings.Join(s.Outputs, ", ")
-	fmt.Fprintf(&b, "---\nname: %s\ndescription: %s\n---\n", s.Skill,
+	fmt.Fprintf(&b, "---\nname: %s\ndescription: %s\n", s.Skill,
 		oneLine(fmt.Sprintf("Grimoire stage %q of workflow %s. %s Writes %s to the task folder.", s.ID, e.ID, desc, outputs)))
+	if s.Model != "" {
+		// The domain validated the shape (one token, no space, quote or colon),
+		// so the value cannot add a line or a key to the frontmatter. The
+		// runtime applies it to the turn that starts with this skill's command.
+		fmt.Fprintf(&b, "model: %s\n", s.Model)
+	}
+	b.WriteString("---\n")
 	fmt.Fprintf(&b, "# Stage: %s\n\n", s.Name)
 	b.WriteString("The **task folder** is the one named in your \"Grimoire task context\" (appended system prompt). All artifact paths below are relative to it.\n\n")
 
