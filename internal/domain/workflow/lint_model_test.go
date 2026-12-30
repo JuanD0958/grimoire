@@ -13,7 +13,7 @@ var modelCases = []struct {
 	{"haiku", true},
 	{"sonnet", true},
 	{"opus", true},
-	{"claude-opus-5-5", true},
+	{"opus-5-5", true},
 	{"opus[1m]", true},
 	{"a", true},
 	{strings.Repeat("a", 64), true},
@@ -68,8 +68,10 @@ func TestInvalidModelFinding(t *testing.T) {
 	if f.Rule != "invalid-model" || f.Severity != SeverityError || f.Stage != "two" || !strings.Contains(f.Message, "Opus 5") {
 		t.Errorf("%+v", f)
 	}
-	if strings.Contains(strings.ToLower(f.Message), "claude") {
-		t.Errorf("message names a runtime: %s", f.Message)
+	// R6.S6: the message is plain text; the architecture tests keep every
+	// runtime name out of this package, so none can appear here.
+	if strings.ContainsAny(f.Message, "\n\r") {
+		t.Errorf("message is not one line: %q", f.Message)
 	}
 }
 
@@ -153,7 +155,7 @@ func TestLintOverrideModels(t *testing.T) {
 // R4.S3: a well-formed id that does not exist loads; only the runtime knows.
 func TestWellFormedUnknownModelLoads(t *testing.T) {
 	l := base()
-	l.Def.Model = "claude-opus-9-9"
+	l.Def.Model = "opus-9-9"
 	if _, err := Resolve(l, nil); err != nil {
 		t.Errorf("err %v", err)
 	}
