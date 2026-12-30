@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -245,7 +246,7 @@ func TestAdoptingArchiveStageKeepsStates(t *testing.T) {
 	wfPath := filepath.Join(dir, "workflow.yaml")
 	b, _ := os.ReadFile(wfPath)
 	old := strings.Replace(string(b), ", feedback, archive]", ", feedback]", 1)
-	old = strings.Replace(old, "workflow_version: 2.1.0", "workflow_version: 2.0.0", 1)
+	old = regexp.MustCompile(`workflow_version: \S+`).ReplaceAllString(old, "workflow_version: 2.0.0")
 	if old == string(b) {
 		t.Fatal("fixture did not change the workflow")
 	}
