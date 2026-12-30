@@ -334,3 +334,140 @@ func HistoryIndexYAML(entries []HistoryEntry) string {
 	}
 	return b.String()
 }
+
+// BandGlyph is the one-character mark of a band: ✓ Pass, ◐ Acceptable,
+// ▲ Needs work, ✗ Poor. It is the same in the terminal UI and in the text the
+// agent shows, and does not depend on colour.
+func BandGlyph(band string) string {
+	switch band {
+	case BandPass:
+		return "✓"
+	case BandAcceptable:
+		return "◐"
+	case BandNeedsWork:
+		return "▲"
+	}
+	return "✗"
+}
+
+// SeverityGlyph is the mark of a finding's severity.
+func SeverityGlyph(sev Severity) string {
+	if sev == SeverityError {
+		return "✗"
+	}
+	return "▲"
+}
+
+// AuditDimensionRow is one dimension of a report as a table row.
+type AuditDimensionRow struct {
+	ID     string
+	Name   string
+	Weight int
+	Level  int
+	Band   string
+	Reason string
+}
+
+// DimensionRows lists the dimensions worst first: lowest level, then highest
+// weight (what costs the most score), then rubric order.
+func (r AuditReport) DimensionRows() []AuditDimensionRow {
+	var rows []AuditDimensionRow
+	for _, d := range AuditDimensions {
+		reason := ""
+		for _, l := range r.Levels {
+			if l.Dimension == d.ID {
+				reason = l.Reason
+				break
+			}
+		}
+		lv := r.LevelOf(d.ID)
+		rows = append(rows, AuditDimensionRow{ID: d.ID, Name: d.Name, Weight: d.Weight, Level: lv, Band: Band(lv), Reason: reason})
+	}
+	slices.SortStableFunc(rows, func(a, b AuditDimensionRow) int {
+		if a.Level != b.Level {
+			return a.Level - b.Level
+		}
+		return b.Weight - a.Weight
+	})
+	return rows
+}
+
+// RankedFindings lists the findings by severity (errors first), then by the
+// weight of their dimension (heaviest first), then by rule id and message.
+func (r AuditReport) RankedFindings() []AuditFinding {
+	weight := func(dim string) int {
+		for _, d := range AuditDimensions {
+			if d.ID == dim {
+				return d.Weight
+			}
+		}
+		return 0
+	}
+	out := slices.Clone(r.Findings)
+	slices.SortStableFunc(out, func(a, b AuditFinding) int {
+		switch {
+		case a.Severity != b.Severity:
+			if a.Severity == SeverityError {
+				return -1
+			}
+			return 1
+		case weight(a.Dimension) != weight(b.Dimension):
+			return weight(b.Dimension) - weight(a.Dimension)
+		case a.Rule != b.Rule:
+			return strings.Compare(a.Rule, b.Rule)
+		}
+		return strings.Compare(a.Message, b.Message)
+	})
+	return out
+}
+
+// Report is the record's levels and findings as a report, so the same
+// ordering and tables serve a stored audit.
+func (r AuditRecord) Report() AuditReport {
+	return AuditReport{RubricVersion: r.RubricVersion, Model: r.Model, Levels: r.Levels, Findings: r.Findings}
+}
+
+func cut(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	rs := []rune(s)
+	return string(rs[:max(n-1, 0)]) + "…"
+}
+
+// PlainSummary is the audit as plain text: the score Grimoire computes, the
+// dimensions worst first and the findings ranked, marked with glyphs and band
+// words only (no colour). It is what `grimoire workflow audit-show` prints, so
+// the agent can show the developer exactly what Grimoire will compute. The
+// report should be Sanitized first.
+func (r AuditReport) PlainSummary() string {
+	var b strings.Builder
+	total := r.Score()
+	fmt.Fprintf(&b, "Score: %d · %s %s   (computed by Grimoire from the levels, rubric v%d)\n", total, BandGlyph(Band(total)), Band(total), r.RubricVersion)
+	fmt.Fprintf(&b, "Model reported: %s\n\nDimensions, worst first\n", r.Model)
+	for _, d := range r.DimensionRows() {
+		fmt.Fprintf(&b, "  %s %-10s  %-11s  %3d  weight %-2d  %s\n", BandGlyph(d.Band), d.Band, d.ID, d.Level, d.Weight, cut(d.Reason, 72))
+	}
+	errs := 0
+	for _, f := range r.Findings {
+		if f.Severity == SeverityError {
+			errs++
+		}
+	}
+	fmt.Fprintf(&b, "\nFindings, most important first (%d: %d error, %d warning)\n", len(r.Findings), errs, len(r.Findings)-errs)
+	if len(r.Findings) == 0 {
+		b.WriteString("  none\n")
+	}
+	for _, f := range r.RankedFindings() {
+		where := f.Dimension
+		if f.Stage != "" {
+			where = f.Stage + " · " + f.Dimension
+		}
+		fmt.Fprintf(&b, "  %s %-7s %-10s %-24s %s\n", SeverityGlyph(f.Severity), f.Severity, f.Rule, cut(where, 24), cut(f.Message, 80))
+		if f.Suggestion != "" {
+			first, _, _ := strings.Cut(f.Suggestion, "\n")
+			fmt.Fprintf(&b, "      → %s\n", cut(first, 100))
+		}
+	}
+	return b.String()
+}

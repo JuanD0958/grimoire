@@ -14,8 +14,9 @@ type AuditStatus struct {
 	Band          string
 	Date          string // RFC 3339, UTC
 	RubricVersion int
-	Model         string // as reported by the audit session
-	Dimensions    []AuditDimensionReview
+	Model         string                  // as reported by the audit session
+	Dimensions    []AuditDimensionReview  // worst first
+	Findings      []workflow.AuditFinding // most important first
 	// Due says a re-audit is due; Why is the reason, in a plain sentence.
 	Due bool
 	Why string
@@ -46,13 +47,11 @@ func (s *Service) auditStatus(sum Summary) *AuditStatus {
 		RubricVersion: rec.RubricVersion, Model: rec.Model,
 	}
 	st.Due, st.Why = workflow.AuditDue(rec, workflow.ContentHash(inst.Snapshot))
-	for _, d := range workflow.AuditDimensions {
-		for _, l := range rec.Levels {
-			if l.Dimension == d.ID {
-				st.Dimensions = append(st.Dimensions, AuditDimensionReview{ID: d.ID, Name: d.Name, Weight: d.Weight, Level: l.Level, Band: workflow.Band(l.Level), Reason: l.Reason})
-			}
-		}
+	rep := rec.Report()
+	for _, d := range rep.DimensionRows() {
+		st.Dimensions = append(st.Dimensions, AuditDimensionReview{ID: d.ID, Name: d.Name, Weight: d.Weight, Level: d.Level, Band: d.Band, Reason: d.Reason})
 	}
+	st.Findings = rep.RankedFindings()
 	if s.model != "" && rec.Model != "" && rec.Model != "unknown" && rec.Model != s.model {
 		st.ModelNote = fmt.Sprintf("audited with %s; new sessions are configured with %s", rec.Model, s.model)
 	}

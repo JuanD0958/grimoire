@@ -18,7 +18,15 @@ func audited(total int, band string, due bool, why string) *workflows.AuditStatu
 	return &workflows.AuditStatus{
 		Kind: workflow.AuditCustom, Total: total, Band: band, Date: "2026-12-30T10:00:00Z", RubricVersion: 1, Model: "some-model",
 		Due: due, Why: why,
-		Dimensions: []workflows.AuditDimensionReview{{ID: "goal", Band: "Pass"}, {ID: "inputs", Band: "Needs work"}, {ID: "currency", Band: "Poor"}},
+		Dimensions: []workflows.AuditDimensionReview{
+			{ID: "currency", Name: "Runtime and model currency", Weight: 10, Level: 25, Band: "Poor", Reason: "old workarounds remain"},
+			{ID: "inputs", Name: "Inputs", Weight: 10, Level: 75, Band: "Needs work", Reason: "inputs declared, no fallback"},
+			{ID: "goal", Name: "Goal and scope clarity", Weight: 15, Level: 100, Band: "Pass", Reason: "clear"},
+		},
+		Findings: []workflow.AuditFinding{
+			{Rule: "CUR-1", Severity: workflow.SeverityError, Stage: "spec", Dimension: "currency", Message: "shouting and forced steps"},
+			{Rule: "INP-2", Severity: workflow.SeverityWarning, Dimension: "inputs", Message: "no fallback when an input is missing"},
+		},
 	}
 }
 
@@ -205,12 +213,17 @@ func TestHelpMentionsAuditKey(t *testing.T) {
 // R12.S1-S6, R12.S8: tags, pane lines and the golden.
 func TestWorkflowsTabAuditGolden(t *testing.T) {
 	tm, _, _ := auditorModel(t, auditorListFake())
-	waitAll(t, tm, "audited 86 · Acceptable", "audited 66 · Needs work", "re-audit due")
+	waitAll(t, tm, "score: 86", "score: 66", "(outdated)")
 	tm.Type("jjj") // my-flow
-	waitAll(t, tm, "audit 66 · Needs work", "rubric v1", "model some-model", "goal Pass", "re-audit due: audited against rubric v1; the current rubric is v2")
+	waitAll(t, tm, "Needs work · 2026-12-30 · rubric v1 · model some-model", "dimensions, worst first",
+		"✗ Poor", "currency", "✓ Pass", "findings, most important first (2)", "CUR-1", "spec·currency", "shouting and forced steps",
+		"outdated: audited against rubric v1; the current rubric is v2 · audit again to rescore")
 	frame := finalFrame(t, tm)
-	if strings.Count(frame, "re-audit due") < 2 {
+	if strings.Count(frame, "outdated") < 2 {
 		t.Errorf("the tag and the pane both say it:\n%s", frame)
+	}
+	if strings.Contains(frame, "re-audit due") || strings.Contains(frame, "audited 86") {
+		t.Errorf("old wording:\n%s", frame)
 	}
 	for _, line := range strings.Split(frame, "\n") { // S6: no tag on protected rows
 		if i := strings.Index(line, "workflow-auditor "); i >= 0 {
@@ -254,12 +267,17 @@ func TestPlanShowsAuditReviewAndApprovesItsHash(t *testing.T) {
 		ID: "my-flow", Kind: workflow.AuditBuiltin, Hash: "sha256:0123456789abcdef", Total: 70, Band: "Needs work", Model: "some-model",
 		Dimensions:    []workflows.AuditDimensionReview{{ID: "goal", Band: "Pass", Level: 100, Weight: 15}, {ID: "currency", Band: "Poor", Level: 25, Weight: 10}},
 		FindingErrors: 1, FindingWarnings: 2, HasProposal: true, Replaces: "1.2.0",
+		Findings: []workflow.AuditFinding{
+			{Rule: "CUR-1", Severity: workflow.SeverityError, Stage: "spec", Dimension: "currency", Message: "shouting and forced steps"},
+			{Rule: "INP-2", Severity: workflow.SeverityWarning, Dimension: "inputs", Message: "no fallback"},
+		},
 		Diff:         "--- a/stages/one/instructions.md\n+++ b/stages/one/instructions.md\n@@ -1 +1,2 @@\n old line\n+new line\n",
 		LintWarnings: []workflow.Finding{{Rule: "short-instructions", Severity: workflow.SeverityWarning, Message: "too short"}},
 	}
 	wf.approveNotice = "my-flow audited: 70 (Needs work)"
 	tm := openPlanTab(t, wf)
-	waitAll(t, tm, "Audit review", "my-flow", "70 · Needs work", "makes a custom copy of the built-in my-flow", "stops receiving built-in", "1 error(s) · 2 warning(s)", "short-instructions", "+new line", "sha256:01234")
+	waitAll(t, tm, "Audit review", "my-flow", "score: 70", "Needs work · model reported: some-model", "dimensions, worst first", "✗ Poor", "findings, most important first (1 error, 2 warning)", "CUR-1", "spec·currency",
+		"makes a custom copy of the built-in my-flow", "stops receiving built-in", "short-instructions", "+new line", "sha256:01234")
 	tm.Type("a")
 	waitAll(t, tm, "my-flow audited: 70 (Needs work)")
 	_ = finalFrame(t, tm)

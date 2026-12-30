@@ -80,7 +80,7 @@ type AuditReview struct {
 	Total int
 	Band  string
 	Model string
-	// Dimensions are in rubric order.
+	// Dimensions are worst first, Findings most important first.
 	Dimensions      []AuditDimensionReview
 	FindingErrors   int
 	FindingWarnings int
@@ -232,7 +232,7 @@ func (s *Service) readAudit(ctx context.Context, env environment.Environment, ke
 
 func (s *Service) fillScore(r *AuditReview, rep workflow.AuditReport) {
 	r.Total, r.Band, r.Model = rep.Score(), workflow.Band(rep.Score()), rep.Model
-	r.Findings = rep.Findings
+	r.Findings = rep.RankedFindings()
 	for _, f := range rep.Findings {
 		if f.Severity == workflow.SeverityError {
 			r.FindingErrors++
@@ -240,15 +240,8 @@ func (s *Service) fillScore(r *AuditReview, rep workflow.AuditReport) {
 			r.FindingWarnings++
 		}
 	}
-	for _, d := range workflow.AuditDimensions {
-		l := rep.LevelOf(d.ID)
-		reason := ""
-		for _, lv := range rep.Levels {
-			if lv.Dimension == d.ID {
-				reason = lv.Reason
-			}
-		}
-		r.Dimensions = append(r.Dimensions, AuditDimensionReview{ID: d.ID, Name: d.Name, Weight: d.Weight, Level: l, Band: workflow.Band(l), Reason: reason})
+	for _, d := range rep.DimensionRows() { // worst first
+		r.Dimensions = append(r.Dimensions, AuditDimensionReview{ID: d.ID, Name: d.Name, Weight: d.Weight, Level: d.Level, Band: d.Band, Reason: d.Reason})
 	}
 }
 

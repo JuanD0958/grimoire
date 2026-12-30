@@ -68,7 +68,11 @@ func (a auditYAML) report() workflow.AuditReport {
 }
 
 // ParseAudit implements ports.AuditStore.
-func (h *Home) ParseAudit(data []byte) (workflow.AuditReport, error) {
+func (h *Home) ParseAudit(data []byte) (workflow.AuditReport, error) { return ParseAuditYAML(data) }
+
+// ParseAuditYAML parses and schema-validates the bytes of an audit.yaml (the
+// semantic checks are workflow.AuditReport.Validate). It needs no home.
+func ParseAuditYAML(data []byte) (workflow.AuditReport, error) {
 	if len(data) > workflow.MaxAuditFileBytes {
 		return workflow.AuditReport{}, fmt.Errorf("audit.yaml is larger than %d KiB", workflow.MaxAuditFileBytes>>10)
 	}

@@ -179,3 +179,70 @@ func TestAuditRequestRejectsRepeatedKeys(t *testing.T) {
 		t.Errorf("an unknown line was refused: %v", err)
 	}
 }
+
+func TestAuditTablesAreRanked(t *testing.T) {
+	r := validReport() // goal 100, inputs 75, outputs 75, checkpoints 50, specificity 50, protocols 100, currency 25, safety 100
+	rows := r.DimensionRows()
+	if len(rows) != 8 || rows[0].ID != "currency" || rows[0].Band != BandPoor {
+		t.Fatalf("worst first: %+v", rows[:2])
+	}
+	// equal levels: the heavier dimension first (specificity 20 before checkpoints 15)
+	if rows[1].ID != "specificity" || rows[2].ID != "checkpoints" {
+		t.Errorf("ties by weight: %s, %s", rows[1].ID, rows[2].ID)
+	}
+	if last := rows[len(rows)-1]; last.Level != 100 {
+		t.Errorf("best last: %+v", last)
+	}
+	r.Findings = []AuditFinding{
+		{Rule: "B", Severity: SeverityWarning, Message: "w low", Dimension: "inputs"},
+		{Rule: "A", Severity: SeverityWarning, Message: "w heavy", Dimension: "specificity"},
+		{Rule: "C", Severity: SeverityError, Message: "e low", Dimension: "safety"},
+		{Rule: "D", Severity: SeverityError, Message: "e heavy", Dimension: "goal"},
+	}
+	got := ""
+	for _, f := range r.RankedFindings() {
+		got += f.Rule
+	}
+	if got != "DCAB" { // errors first, heavier dimension first
+		t.Errorf("ranking %q, want DCAB", got)
+	}
+	if r.Findings[0].Rule != "B" {
+		t.Error("ranking changed the report's own order")
+	}
+}
+
+func TestBandGlyphs(t *testing.T) {
+	want := map[string]string{BandPass: "✓", BandAcceptable: "◐", BandNeedsWork: "▲", BandPoor: "✗"}
+	for band, g := range want {
+		if BandGlyph(band) != g {
+			t.Errorf("%s: %s", band, BandGlyph(band))
+		}
+	}
+	if SeverityGlyph(SeverityError) != "✗" || SeverityGlyph(SeverityWarning) != "▲" {
+		t.Error("severity glyphs")
+	}
+}
+
+func TestPlainSummary(t *testing.T) {
+	r := validReport()
+	r.Model = "some-model"
+	r.Findings = []AuditFinding{{Rule: "CUR-1", Severity: SeverityError, Stage: "spec", Message: "shouting", Dimension: "currency", Suggestion: "say it plainly\nsecond line"}}
+	out := r.Sanitized().PlainSummary()
+	for _, want := range []string{
+		"Score: 70 · ▲ Needs work", "computed by Grimoire", "Model reported: some-model", "Dimensions, worst first",
+		"✗ Poor", "currency", "weight 10", "Findings, most important first (1: 1 error, 0 warning)", "✗ error", "CUR-1", "spec · currency", "shouting", "→ say it plainly",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "second line") {
+		t.Error("only the first line of a suggestion is shown")
+	}
+	if strings.Index(out, "currency") > strings.Index(out, "goal") {
+		t.Error("worst dimension is not first")
+	}
+	if !strings.Contains(AuditReport{RubricVersion: 1, Model: "m"}.PlainSummary(), "  none\n") {
+		t.Error("no findings should say none")
+	}
+}

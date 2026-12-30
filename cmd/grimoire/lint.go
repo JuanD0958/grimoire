@@ -10,16 +10,22 @@ import (
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 )
 
-const lintUsage = "usage: grimoire workflow lint <dir> [--json]"
+const lintUsage = "usage: grimoire workflow lint <dir> [--json]\n       grimoire workflow audit-show <audit.yaml>"
 
-// runWorkflow is the hidden `grimoire workflow …` command group. Today it has
-// one verb, `lint`, used by the workflow creator, the install step and CI.
+// runWorkflow is the hidden `grimoire workflow …` command group: `lint`
+// (used by the workflow creator, the install step and CI) and `audit-show`
+// (used by the workflow auditor).
 func runWorkflow(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "lint" {
-		fmt.Fprintln(stderr, lintUsage)
-		return 2
+	if len(args) > 0 {
+		switch args[0] {
+		case "lint":
+			return runLint(args[1:], stdout, stderr)
+		case "audit-show":
+			return runAuditShow(args[1:], stdout, stderr)
+		}
 	}
-	return runLint(args[1:], stdout, stderr)
+	fmt.Fprintln(stderr, lintUsage)
+	return 2
 }
 
 // runLint lints one workflow folder. It writes nothing, creates no home and

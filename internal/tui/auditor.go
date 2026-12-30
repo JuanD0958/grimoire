@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -51,17 +52,70 @@ func (m *Model) onAuditKey() (tea.Model, tea.Cmd, bool) {
 	return m, m.startAuditorCmd(s.ID), true
 }
 
-// auditTag is the row tag of an audited workflow.
+// bandRender colours s by band: green for Pass and Acceptable, amber for
+// Needs work, red for Poor. The band word and glyph always travel with it, so
+// colour is never the only signal.
+func bandRender(band, s string) string {
+	switch band {
+	case workflow.BandPass, workflow.BandAcceptable:
+		return theme.Good.Render(s)
+	case workflow.BandNeedsWork:
+		return theme.Warning.Render(s)
+	}
+	return theme.Bad.Render(s)
+}
+
+// scoreText is "score: 58" with the number coloured by band.
+func scoreText(total int, band string) string {
+	return theme.Dim.Render("score: ") + bandRender(band, fmt.Sprint(total))
+}
+
+// auditTag is the row tag of an audited workflow: the score, coloured by band,
+// and "(outdated)" when the workflow changed (or the rubric did) since.
 func auditTag(a *workflows.AuditStatus) string {
-	tag := theme.Info.Render(fmt.Sprintf("audited %d · %s", a.Total, a.Band))
+	tag := scoreText(a.Total, a.Band)
 	if a.Due {
-		tag += " " + theme.Warning.Render("re-audit due")
+		tag += " " + theme.Dim.Render("(outdated)")
 	}
 	return tag
 }
 
+// dimLine is one row of the dimension table: glyph, band, id, level, weight
+// and, when there is room, the reason.
+func dimLine(d workflows.AuditDimensionReview, w int) string {
+	head := fmt.Sprintf("%-10s %-11s %3d w%-2d", d.Band, d.ID, d.Level, d.Weight)
+	line := bandRender(d.Band, workflow.BandGlyph(d.Band)+" "+head)
+	if room := w - 2 - utf8.RuneCountInString(head) - 2; room > 12 && d.Reason != "" {
+		line += "  " + theme.Dim.Render(truncRight(workflow.SafeText(d.Reason), room))
+	}
+	return line
+}
+
+// findingLine is one row of the findings table: severity glyph, rule, where
+// (stage and dimension) and the message.
+func findingLine(f workflow.AuditFinding, w int) string {
+	where := f.Dimension
+	if f.Stage != "" {
+		where = f.Stage + "·" + f.Dimension
+	}
+	rule := truncRight(f.Rule, 10)
+	where = truncRight(where, 20)
+	head := fmt.Sprintf("%s %-7s %-10s %-20s ", workflow.SeverityGlyph(f.Severity), f.Severity, rule, where)
+	style := theme.Warning
+	if f.Severity == workflow.SeverityError {
+		style = theme.Bad
+	}
+	line := style.Render(head)
+	if room := w - utf8.RuneCountInString(head); room > 8 {
+		line += theme.Text.Render(truncRight(workflow.SafeText(f.Message), room))
+	}
+	return line
+}
+
 // auditLines is the audit section of a workflow's detail pane: nil for rows
 // that are not audited at all (protected, repository workflows, invalid ones).
+// An audited row shows the score, the dimensions worst first and the most
+// important findings, read from the stored record.
 func auditLines(s workflows.Summary, w int, canAudit bool) []string {
 	if ok, _ := s.Auditable(); !ok {
 		return nil
@@ -81,19 +135,30 @@ func auditLines(s workflows.Summary, w int, canAudit bool) []string {
 	if model == "" {
 		model = "unknown"
 	}
-	out := wrap(theme.Text.Render(fmt.Sprintf("audit %d · %s", a.Total, a.Band))+theme.Dim.Render(fmt.Sprintf(" · %s · rubric v%d · model %s", date, a.RubricVersion, model)), w)
-	var dims []string
-	for _, d := range a.Dimensions {
-		dims = append(dims, d.ID+" "+d.Band)
-	}
-	out = append(out, wrap(theme.Dim.Render(strings.Join(dims, " · ")), w)...)
+	head := scoreText(a.Total, a.Band) + theme.Dim.Render(fmt.Sprintf(" · %s · %s · rubric v%d · model %s", a.Band, date, a.RubricVersion, model))
+	out := wrap(head, w)
 	if a.Due {
-		out = append(out, wrap(theme.Warning.Render("re-audit due: "+a.Why), w)...)
+		out = append(out, wrap(theme.Warning.Render("outdated: "+a.Why+" · audit again to rescore"), w)...)
 	}
 	if a.ModelNote != "" {
 		out = append(out, wrap(theme.Dim.Render(a.ModelNote), w)...)
 	}
-	return out
+	out = append(out, theme.Dim.Render("dimensions, worst first"))
+	for _, d := range a.Dimensions {
+		out = append(out, "  "+dimLine(d, w-2))
+	}
+	const maxFindings = 5
+	if len(a.Findings) > 0 {
+		out = append(out, theme.Dim.Render(fmt.Sprintf("findings, most important first (%d)", len(a.Findings))))
+	}
+	for i, f := range a.Findings {
+		if i == maxFindings {
+			out = append(out, theme.Dim.Render(fmt.Sprintf("  … %d more", len(a.Findings)-maxFindings)))
+			break
+		}
+		out = append(out, "  "+findingLine(f, w-2))
+	}
+	return append(out, "")
 }
 
 // ---------------------------------------------------------------- accept review
@@ -139,7 +204,9 @@ func (m *Model) auditBlockers() string {
 	return "no review yet"
 }
 
-// auditReviewLines renders the audit review shown above accept.md.
+// auditReviewLines renders the audit review shown above accept.md: the score
+// Grimoire computed, the dimensions worst first, the findings ranked, and what
+// approving does.
 func (m *Model) auditReviewLines(w int) []string {
 	r := m.plan.audit
 	if m.plan.auditKey != m.plan.key {
@@ -151,11 +218,15 @@ func (m *Model) auditReviewLines(w int) []string {
 		add(theme.Dim.Render("workflow ") + theme.Text.Render(r.ID) + theme.Dim.Render(" · "+r.Kind))
 	}
 	if len(r.Dimensions) > 0 {
-		add(theme.Dim.Render("score    ") + theme.Text.Render(fmt.Sprintf("%d · %s", r.Total, r.Band)) + theme.Dim.Render(" · model reported: "+r.Model))
+		add(scoreText(r.Total, r.Band) + theme.Dim.Render(" · "+r.Band+" · model reported: "+r.Model))
+		out = append(out, theme.Dim.Render("dimensions, worst first"))
 		for _, d := range r.Dimensions {
-			add(theme.Dim.Render(fmt.Sprintf("  %-12s %-10s %3d (weight %d)", d.ID, d.Band, d.Level, d.Weight)))
+			out = append(out, "  "+dimLine(d, w-3))
 		}
-		add(theme.Dim.Render(fmt.Sprintf("findings %d error(s) · %d warning(s)", r.FindingErrors, r.FindingWarnings)))
+		out = append(out, theme.Dim.Render(fmt.Sprintf("findings, most important first (%d error, %d warning)", r.FindingErrors, r.FindingWarnings)))
+		for _, f := range r.Findings {
+			out = append(out, "  "+findingLine(f, w-3))
+		}
 	}
 	switch {
 	case !r.HasProposal:

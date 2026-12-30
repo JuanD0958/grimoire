@@ -5,21 +5,21 @@
 │ bug-fix global                                               ││──────────────────────────────────────────────────────────────────────────────────────────────│
 │ broken global custom                                         ││Software Development · software-development · global                                          │
 │  invalid: bad yaml                                           ││                                                                                              │
-│ fresh-flow global custom audited 86 · Acceptable             ││audit 66 · Needs work · 2026-12-30 · rubric v1 · model some-model                             │
-│▌my-flow global custom audited 66 · Needs work re-audit due   ││goal Pass · inputs Needs work · currency Poor                                                 │
-│ repo-only local                                              ││re-audit due: audited against rubric v1; the current rubric is v2                             │
-│ shadowed override custom                                     ││ Research        /grimoire:research [global]                                                  │
-│ workflow-auditor built-in · protected                        ││ Planning        /grimoire:plan [global] approval                                             │
-│ workflow-creator built-in · protected                        ││ Implementation  /grimoire:implement-plan [global]                                            │
+│ fresh-flow global custom score: 86                           ││score: 66 · Needs work · 2026-12-30 · rubric v1 · model some-model                            │
+│▌my-flow global custom score: 66 (outdated)                   ││outdated: audited against rubric v1; the current rubric is v2 · audit again to rescore        │
+│ repo-only local                                              ││dimensions, worst first                                                                       │
+│ shadowed override custom                                     ││  ✗ Poor       currency     25 w10  old workarounds remain                                    │
+│ workflow-auditor built-in · protected                        ││  ▲ Needs work inputs       75 w10  inputs declared, no fallback                              │
+│ workflow-creator built-in · protected                        ││  ✓ Pass       goal        100 w15  clear                                                     │
+│                                                              ││findings, most important first (2)                                                            │
+│⏎ inspect · o override for this repo · a audit · n new        ││  ✗ error   CUR-1      spec·currency        shouting and forced steps                         │
+│workflow · e edit                                             ││  ▲ warning INP-2      inputs               no fallback when an input is missing              │
+│                                                              ││                                                                                              │
+│                                                              ││ Research        /grimoire:research [global]                                                  │
+│                                                              ││ Planning        /grimoire:plan [global] approval                                             │
+│                                                              ││ Implementation  /grimoire:implement-plan [global]                                            │
 │                                                              ││──────────────────────────────────────────────────────────────────────────────────────────────│
-│⏎ inspect · o override for this repo · a audit · n new        ││SKILL research                                                                                │
-│workflow · e edit                                             ││                                                                                              │
-│                                                              ││                                                                                              │
-│                                                              ││                                                                                              │
-│                                                              ││                                                                                              │
-│                                                              ││                                                                                              │
-│                                                              ││                                                                                              │
-│                                                              ││                                                                                              │
+│                                                              ││SKILL research                                                                                │
 │                                                              ││                                                                                              │
 │                                                              ││                                                                                              │
 │                                                              ││                                                                                              │
