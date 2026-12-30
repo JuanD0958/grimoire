@@ -24,7 +24,7 @@ var modelCases = []struct {
 	{`opus"`, false},
 	{"opus\nmodel: x", false},
 	{"-opus", false},
-	{"opus​", false},
+	{"opus\u200b", false},
 }
 
 func hasRule(fs []Finding, rule string) bool {
