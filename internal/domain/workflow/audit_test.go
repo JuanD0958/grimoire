@@ -111,10 +111,10 @@ func TestAuditSanitized(t *testing.T) { // R3.S7
 	r := validReport()
 	r.Model = "m\x1b[31m"
 	r.Levels[0].Reason = "a\nb"
-	r.Findings = []AuditFinding{{Rule: "X", Severity: SeverityWarning, Stage: "s‮", Message: "x\ny", Dimension: "goal", Suggestion: "ok\nline\x1b[2J"}}
+	r.Findings = []AuditFinding{{Rule: "X", Severity: SeverityWarning, Stage: "s\u202e", Message: "x\ny", Dimension: "goal", Suggestion: "ok\nline\x1b[2J"}}
 	s := r.Sanitized()
 	all := s.Model + s.Levels[0].Reason + s.Findings[0].Stage + s.Findings[0].Message + s.Findings[0].Suggestion
-	for _, bad := range []string{"\x1b", "‮"} {
+	for _, bad := range []string{"\x1b", "\u202e"} {
 		if strings.Contains(all, bad) {
 			t.Errorf("sanitized text still has %q", bad)
 		}

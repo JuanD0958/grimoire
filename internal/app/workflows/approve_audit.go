@@ -206,7 +206,7 @@ func (s *Service) readAudit(ctx context.Context, env environment.Environment, ke
 	// the proposal that was already installed).
 	if inst.Exists && rd.refHash != "" {
 		instHash := workflow.ContentHash(inst.Snapshot)
-		if instHash != rd.refHash && !(rd.proposal != nil && instHash == rd.propHash) {
+		if instHash != rd.refHash && (rd.proposal == nil || instHash != rd.propHash) {
 			r.Problems = append(r.Problems, "the workflow changed since the audit started: run a new audit")
 		}
 	}
@@ -220,7 +220,7 @@ func (s *Service) readAudit(ctx context.Context, env environment.Environment, ke
 		}
 	case workflow.AuditBuiltin:
 		same := rd.proposal != nil && workflow.ContentHash(inst.Snapshot) == rd.propHash
-		if inst.Exists && !inst.Builtin && !(inst.Custom && same) {
+		if inst.Exists && !inst.Builtin && (!inst.Custom || !same) {
 			r.Problems = append(r.Problems, fmt.Sprintf("%q is no longer the seeded built-in", req.Workflow))
 		}
 	}
