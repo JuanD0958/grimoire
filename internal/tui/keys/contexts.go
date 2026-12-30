@@ -121,6 +121,8 @@ var tables = [numContexts]Table{
 			{ID: "change", Keys: "} / {", Help: "next / previous change in the file", Short: "}{ change", Handles: []string{"}", "{"}},
 			{ID: "viewed", Keys: "v", Help: "mark the file viewed (again to unmark)", Short: "v viewed", Handles: []string{"v"}},
 			{ID: "unviewed", Keys: "u", Help: "next file not marked viewed", Short: "u unviewed", Handles: []string{"u"}},
+			{ID: "tree-size", Keys: "+ / -", Help: "make the file list taller / shorter (= works as +)", Handles: []string{"+", "=", "-"}},
+			{ID: "tree-hide", Keys: "m", Help: "hide the file list to give the file more room (again to show it)", Handles: []string{"m"}},
 			{ID: "large", Keys: "o / c", Help: "large file: load the whole file / only its changes", Handles: []string{"o", "c"}},
 			{ID: "refresh", Keys: "r", Help: "refresh this tab", Short: "r refresh", Handles: []string{"r"}},
 			{ID: "ask", Keys: "@", Help: "put a reference to the file or directory in the task's session prompt (not sent)", Short: "@ ask", Handles: []string{"@"}},

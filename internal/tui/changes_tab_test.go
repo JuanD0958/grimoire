@@ -16,6 +16,7 @@ import (
 	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/ports"
+	"github.com/JuanD0958/grimoire/internal/tui/theme"
 )
 
 func cfile(path, status string, added, removed int) ports.ChangedFile {
@@ -90,17 +91,20 @@ func TestChangesCompactChain(t *testing.T) {
 
 // R7.S1: the tree takes about 35% of the body and the view the rest.
 func TestChangesTreeHeight(t *testing.T) {
-	if got := treeHeight(40, 30); got != 10 {
+	if got := treeHeight(40, 30, 27, 35); got != 10 {
 		t.Errorf("treeHeight(40, 30) = %d, want 10", got)
 	}
-	if got := treeHeight(40, 14); got != 4 {
+	if got := treeHeight(40, 14, 11, 35); got != 4 {
 		t.Errorf("treeHeight(40, 14) = %d, want 4", got)
 	}
-	if got := treeHeight(40, 6); got != 3 {
+	if got := treeHeight(40, 6, 3, 35); got != 3 {
 		t.Errorf("floor: %d", got)
 	}
-	if got := treeHeight(2, 30); got != 2 {
+	if got := treeHeight(2, 30, 27, 35); got != 2 {
 		t.Errorf("fewer rows than the cap: %d", got)
+	}
+	if got := treeHeight(40, 30, 27, 90); got != 22 {
+		t.Errorf("the file view keeps %d rows: got %d", viewMinRows, got)
 	}
 	m := changesModel(manyFiles(40)...)
 	lines := m.changesLines(100, 30)
@@ -131,6 +135,133 @@ func TestChangesTreeScrollsAndCounts(t *testing.T) {
 	}
 	if strings.Contains(plain(changesModel(cfile("a.go", "M", 1, 0)).changesLines(100, 30)), "↑") {
 		t.Error("counts shown without overflow")
+	}
+}
+
+// treeRows renders the Changes tab in body rows and counts the tree's file rows.
+func treeRows(t *testing.T, m *Model, body int) int {
+	t.Helper()
+	lines := m.changesLines(100, body)
+	if len(lines) != body {
+		t.Fatalf("%d lines, want exactly %d", len(lines), body)
+	}
+	n := 0
+	for _, l := range lines {
+		if strings.Contains(ansi.Strip(l), "M file") {
+			n++
+		}
+	}
+	return n
+}
+
+// + (or =) and - resize the tree one step at a time, within the bounds.
+func TestChangesTreeResize(t *testing.T) {
+	m := changesModel(manyFiles(40)...)
+	steps := []struct {
+		keys []string
+		want int
+	}{
+		{nil, 10},                // 35% of 30
+		{[]string{"+"}, 13},      // 45%
+		{[]string{"="}, 16},      // 55%
+		{[]string{"-", "-"}, 10}, // back to 35%
+		{repeat("+", 10), 20},    // the file view keeps its 5 rows (30 - 2 head - 3 separator - 5)
+		{[]string{"-"}, 17},      // one press counts at once from the top
+		{repeat("-", 10), 3},     // the tree keeps 3 rows
+		{[]string{"+"}, 6},       // and one press counts at once from the bottom
+	}
+	for _, s := range steps {
+		press(m, s.keys...)
+		if got := treeRows(t, m, 30); got != s.want {
+			t.Errorf("after %v: %d tree rows, want %d", s.keys, got, s.want)
+		}
+	}
+}
+
+func repeat(k string, n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = k
+	}
+	return out
+}
+
+// m swaps the tree for the strip and back, at the tree's last size; the
+// selection and page keys keep working while it is hidden.
+func TestChangesTreeHide(t *testing.T) {
+	m := changesModel(manyFiles(40)...)
+	treeRows(t, m, 30) // keys size the tree the last render showed
+	press(m, "+")
+	if got := treeRows(t, m, 30); got != 13 {
+		t.Fatalf("start: %d tree rows", got)
+	}
+	press(m, "m", "j")
+	out := plain(m.changesLines(100, 30))
+	if !strings.Contains(out, "file 2/40 file01.go") {
+		t.Errorf("no strip after m j:\n%s", out)
+	}
+	if got := treeRows(t, m, 30); got != 0 {
+		t.Errorf("%d tree rows while hidden", got)
+	}
+	if want := 30 - 2 - 1 - bandRows; m.ws.chg.viewH != want { // header, PR line, strip, separator
+		t.Errorf("file view %d rows, want %d", m.ws.chg.viewH, want)
+	}
+	press(m, "m")
+	if got := treeRows(t, m, 30); got != 13 {
+		t.Errorf("after m again: %d tree rows, want 13", got)
+	}
+	press(m, "m", "-") // resizing shows the tree again
+	if got := treeRows(t, m, 30); got != 10 {
+		t.Errorf("after m -: %d tree rows, want 10", got)
+	}
+}
+
+// The tree keeps its share when the pane is resized, and its size and hidden
+// state when the task changes.
+func TestChangesTreeLayoutKept(t *testing.T) {
+	m := changesModel(manyFiles(40)...)
+	treeRows(t, m, 30)
+	press(m, "+") // 45%
+	if got := treeRows(t, m, 60); got != 27 {
+		t.Errorf("taller pane: %d tree rows, want 27", got)
+	}
+	if got := treeRows(t, m, 20); got != 9 {
+		t.Errorf("shorter pane: %d tree rows, want 9", got)
+	}
+	press(m, "m")
+	m.ws = newWsState("T-2")
+	m.ws.changes = tasks.Changes{Base: "origin/main", Files: manyFiles(40), Totals: tasks.TotalsOf(manyFiles(40))}
+	m.syncChanges()
+	if got := treeRows(t, m, 30); got != 0 {
+		t.Errorf("T-2 shows the tree: %d rows", got)
+	}
+	press(m, "m")
+	if got := treeRows(t, m, 30); got != 13 {
+		t.Errorf("T-2 tree: %d rows, want 13", got)
+	}
+}
+
+// + and - do nothing without a tree to size, so the chosen share survives a
+// short pane or a task with no changes.
+func TestChangesTreeResizeNeedsTree(t *testing.T) {
+	m := changesModel(manyFiles(40)...)
+	treeRows(t, m, 30)
+	press(m, "+", "m") // 45%, hidden
+	m.changesLines(100, 12)
+	press(m, "+", "+")
+	if m.chgLayout.pct != 45 || !m.chgLayout.hidden {
+		t.Errorf("short pane changed the layout: %+v", m.chgLayout)
+	}
+	empty := changesModel()
+	press(empty, repeat("+", 8)...) // before any render, then with nothing to show
+	empty.changesLines(100, 30)
+	press(empty, repeat("+", 8)...)
+	if empty.chgLayout.pct != 0 {
+		t.Errorf("no files changed the share: %d", empty.chgLayout.pct)
+	}
+	press(m, "m")
+	if got := treeRows(t, m, 30); got != 13 {
+		t.Errorf("after the short pane: %d tree rows, want 13", got)
 	}
 }
 
@@ -1239,5 +1370,20 @@ func TestChangesLargeFileKeepsViewedMark(t *testing.T) {
 	load(t, m, m.loadSelectedNow())
 	if m.isViewed(m.ws.changes.Files[0]) {
 		t.Error("a real change in the same mode kept the mark")
+	}
+}
+
+// The separator sits on its own background across the whole width, kept
+// through the styled pieces inside it.
+func TestChangesSeparatorBand(t *testing.T) {
+	m := changesModel(cfile("a.go", "M", 3, 1))
+	bg := ansi.Style{}.BackgroundColor(theme.BandBG).String()
+	sep := m.changesSeparator(80, 1)
+	if got := ansi.StringWidth(sep); got != 80 {
+		t.Errorf("separator is %d columns, want 80", got)
+	}
+	body := strings.TrimSuffix(sep, ansi.ResetStyle)
+	if !strings.HasPrefix(sep, bg) || strings.Count(body, ansi.ResetStyle) != strings.Count(body, ansi.ResetStyle+bg) {
+		t.Errorf("background not kept across the separator: %q", sep)
 	}
 }

@@ -252,6 +252,7 @@ type Model struct {
 	wft            wfTabState
 	ws             wsState
 	changesViewed  map[string]map[string]viewedMark      // task key -> path -> mark; in memory only
+	chgLayout      changesLayout                         // the Changes tab's tree size, kept across tasks; in memory only
 	hl             *hlCache                              // highlighted files of the Changes tab
 	waiting        map[string][]workflow.EvidenceRequest // open evidence requests by task
 	waitingSeeded  bool
