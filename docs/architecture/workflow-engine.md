@@ -112,6 +112,7 @@ inputs:  [ticket.md, research.md]
 outputs: [plan.md]
 approval: after                                # none | after
 optional: false
+model: opus                                    # optional: model of the turn that starts this stage (see "Models")
 ```
 
 ## Repository overrides
@@ -151,6 +152,22 @@ overrides:
 
 Global files are never written to by override logic.
 
+## Models
+
+A stage may run on a chosen model; see [ADR-0019](../decisions/0019-per-stage-model.md).
+
+- `stage.yaml` takes an optional `model`, `workflow.yaml` an optional default `model`, and a repo override sets them with `overrides.stages.<id>.model` and `overrides.model`. A top-level `model` in a workflow that uses `extends` is an error (use `overrides.model`).
+- **Precedence:** stage model, else workflow default, else the user's `extra_args --model`, else the runtime default. Provenance is tracked per stage as `<stage>.model` and shown in the Workflows tab.
+- A model is one token of at most 64 characters (lowercase letters, digits, `.`, `_`, `-`, `[`, `]`): an alias such as `haiku`, `sonnet` or `opus`, or an id. Grimoire checks only the shape (lint rule `invalid-model`); it does not check that the model exists.
+- The generated skill of a stage with a model carries one frontmatter line, `model: <value>`. A workflow without models generates exactly the same files and has the same hash as before.
+
+Limits:
+- The model applies to the turn started by typing the stage command; replies in the same stage return to the session model.
+- It is ignored if the agent runs the skill itself.
+- A subagent started without a model inherits the model of the turn that launched it, so a stage that starts subagents names a model for each.
+- An unknown id may be rejected or silently replaced by the runtime. Use aliases.
+- To check which model ran, read `message.model` in the session transcript and in the files under the session's `subagents/` folder.
+
 ## Linting
 
 `grimoire workflow lint <dir> [--json]` is a hidden command that checks one workflow folder (the folder that holds `workflow.yaml`), installed or not. It reads only: it never creates the home, takes the lock or writes. The workflow creator, the install step and CI use it.
@@ -171,6 +188,7 @@ Rule ids are a stable contract. Text from the draft (folder names, ids) is print
 | `stage-id-mismatch` | error | `stage.yaml` id differs from its folder |
 | `no-stages`, `invalid-name`, `duplicate-stage`, `duplicate-skill`, `duplicate-output` | error | structure (shared with load-time validation) |
 | `unknown-dependency`, `dependency-cycle` | error | `depends_on` names a missing stage, or loops |
+| `invalid-model` | error | a `model` that is not one token of lowercase letters, digits, `.`, `_`, `-`, `[`, `]` (at most 64), or a top-level `model` next to `extends` |
 | `bad-approval` | error | approval without an output, or `requires: approved` on a stage with no approval |
 | `unknown-protocol` | error | a protocol name that does not resolve |
 | `path-escape` | error | a file, folder or symlink that resolves outside the workflow folder |
