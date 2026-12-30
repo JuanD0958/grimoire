@@ -62,7 +62,7 @@ func TestStartCustom(t *testing.T) {
 	dir := f.taskDir(tk.Key)
 	req, err := workflow.ParseAuditRequest(readFile(t, filepath.Join(dir, workflow.AuditRequestFile)))
 	inst0, _ := f.home.Installed("my-flow")
-	if err != nil || req != (workflow.AuditRequest{Kind: workflow.AuditCustom, Workflow: "my-flow", Base: workflow.ContentHash(inst0.Snapshot)}) {
+	if err != nil || req != (workflow.AuditRequest{Kind: workflow.AuditCustom, Workflow: "my-flow", Base: workflow.ContentHash(inst0.Snapshot), Mode: workflow.AuditModeAudit}) {
 		t.Fatalf("request %+v %v", req, err)
 	}
 	inst, _ := f.home.Installed("my-flow")
@@ -93,7 +93,7 @@ func TestStartBuiltin(t *testing.T) {
 	dir := f.taskDir(tk.Key)
 	req, _ := workflow.ParseAuditRequest(readFile(t, filepath.Join(dir, workflow.AuditRequestFile)))
 	inst, _ := f.home.Installed("bug-fix")
-	if want := (workflow.AuditRequest{Kind: workflow.AuditBuiltin, Workflow: "bug-fix", Base: workflow.ContentHash(inst.Snapshot)}); req != want {
+	if want := (workflow.AuditRequest{Kind: workflow.AuditBuiltin, Workflow: "bug-fix", Base: workflow.ContentHash(inst.Snapshot), Mode: workflow.AuditModeAudit}); req != want {
 		t.Fatalf("%+v, want %+v", req, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "reference", "current", "workflow.yaml")); err != nil {

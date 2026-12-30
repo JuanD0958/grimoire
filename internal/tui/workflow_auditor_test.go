@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/golden"
@@ -302,4 +303,115 @@ func TestPlanAuditWithProblemsIsNotApproved(t *testing.T) {
 	if len(wf.approved) != 0 {
 		t.Errorf("approved %v", wf.approved)
 	}
+}
+
+func auditorPlanModel(t *testing.T, wf *fakeWorkflows) (*teatest.TestModel, *fakeAuditor, *fakeSessions) {
+	t.Helper()
+	fs := newFakeSessions()
+	au := &fakeAuditor{tasks: fakeTasks{fs}}
+	m := tui.New(tui.Options{Envs: registered(), Onboarding: fakeOnboarding{}, Sessions: fs, Tasks: fakeTasks{fs}, Tickets: newFakeTickets(), Integrations: &fakeIntegrations{},
+		Workflows: wf, Auditor: au,
+		SkillPreview: func(e workflow.Effective, st workflow.Stage) string { return "SKILL " + st.Skill },
+		Cwd:          "/code/esm-api", Version: "v0.1.0", PrefixKey: "ctrl+]", Mouse: true, SelectModifier: "⌥"})
+	tm := teatest.NewTestModel(t, m, teatest.WithInitialTermSize(140, 44))
+	waitFor(t, tm, "ESM-123")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "Start ESM-123")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "TERM")
+	tm.Send(tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+	tm.Type("P")
+	return tm, au, fs
+}
+
+func approvableAudit() *fakeWorkflows {
+	wf := auditPlanFake()
+	wf.auditReview = workflows.AuditReview{ID: "my-flow", Kind: workflow.AuditCustom, Mode: workflow.AuditModeAudit, Hash: "sha256:0123456789abcdef", Total: 58, Band: "Needs work", HasProposal: true, Replaces: "1.0.0"}
+	wf.approveNotice = "my-flow audited: 58 (Needs work) · my-flow installed as version 1.0.1"
+	return wf
+}
+
+// After an audit installed an edit, the Plan tab offers a re-score; y starts it
+// and its first stage is typed into the new session without a key from the developer.
+func TestPlanOffersARescoreAndStartsItOnY(t *testing.T) {
+	wf := approvableAudit()
+	wf.approveOffer = "my-flow"
+	tm, au, fs := auditorPlanModel(t, wf)
+	waitAll(t, tm, "Audit review", "awaiting approval")
+	tm.Type("a")
+	waitAll(t, tm, "my-flow audited: 58", "Re-audit my-flow now to score the new version?", "y confirm")
+	tm.Type("y")
+	waitFor(t, tm, "TERM")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		fs.mu.Lock()
+		typed := append([]string(nil), fs.typedTexts...)
+		fs.mu.Unlock()
+		if len(typed) > 0 {
+			if typed[len(typed)-1] != "/grimoire:scope" {
+				t.Fatalf("typed %v", typed)
+			}
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	_ = finalFrame(t, tm)
+	if got := au.rescoreStarted(); len(got) != 1 || got[0] != "my-flow" {
+		t.Fatalf("rescored %v", got)
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if len(fs.typedTexts) != 1 || fs.typedTexts[0] != "/grimoire:scope" {
+		t.Errorf("typed %v", fs.typedTexts)
+	}
+	if title := fs.tasks[len(fs.tasks)-1].Title; title != "Re-score workflow: my-flow" {
+		t.Errorf("title %q", title)
+	}
+}
+
+// Any other key declines the offer: nothing starts.
+func TestPlanRescoreOfferCanBeDeclined(t *testing.T) {
+	wf := approvableAudit()
+	wf.approveOffer = "my-flow"
+	tm, au, _ := auditorPlanModel(t, wf)
+	waitAll(t, tm, "Audit review", "awaiting approval")
+	tm.Type("a")
+	waitAll(t, tm, "Re-audit my-flow now")
+	tm.Type("n")
+	_ = finalFrame(t, tm)
+	if got := au.rescoreStarted(); len(got) != 0 {
+		t.Errorf("rescored %v", got)
+	}
+}
+
+// No install, no offer.
+func TestPlanNoRescoreOfferWithoutAnInstall(t *testing.T) {
+	wf := approvableAudit()
+	tm, au, _ := auditorPlanModel(t, wf)
+	waitAll(t, tm, "Audit review", "awaiting approval")
+	tm.Type("a")
+	waitAll(t, tm, "my-flow audited: 58")
+	frame := finalFrame(t, tm)
+	if strings.Contains(frame, "Re-audit my-flow now") {
+		t.Errorf("offer without an install:\n%s", frame)
+	}
+	if got := au.rescoreStarted(); len(got) != 0 {
+		t.Errorf("rescored %v", got)
+	}
+}
+
+// The pane shows the previous score and that a re-score was not reviewed.
+func TestWorkflowsPaneShowsAutoScoredAndPrevious(t *testing.T) {
+	wf := auditorListFake()
+	prev := 58
+	for i := range wf.list {
+		if wf.list[i].ID == "my-flow" {
+			wf.list[i].Audit.Previous, wf.list[i].Audit.Unreviewed = &prev, true
+		}
+	}
+	tm, _, _ := auditorModel(t, wf)
+	waitAll(t, tm, "bug-fix")
+	tm.Type("jjj")
+	waitAll(t, tm, "Needs work · was 58 · auto-scored")
+	_ = finalFrame(t, tm)
 }

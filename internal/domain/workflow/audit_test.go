@@ -144,7 +144,7 @@ func TestAuditDue(t *testing.T) { // R12.S1-S3
 const testBase = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 func TestAuditRequestRoundTrip(t *testing.T) { // R7.S3
-	want := AuditRequest{Kind: AuditBuiltin, Workflow: "bug-fix", Base: testBase}
+	want := AuditRequest{Kind: AuditBuiltin, Workflow: "bug-fix", Base: testBase, Mode: AuditModeRescore}
 	s, err := want.Render()
 	if err != nil {
 		t.Fatal(err)
@@ -154,8 +154,9 @@ func TestAuditRequestRoundTrip(t *testing.T) { // R7.S3
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
 	for _, r := range []AuditRequest{
-		{AuditCustom, CreatorID, testBase}, {AuditCustom, AuditorID, testBase}, {AuditCustom, "a\nb", testBase},
-		{"x", "ok", testBase}, {AuditCustom, "", testBase}, {AuditCustom, "ok", ""}, {AuditCustom, "ok", "sha256:zz"},
+		{AuditCustom, CreatorID, testBase, AuditModeAudit}, {AuditCustom, AuditorID, testBase, AuditModeAudit}, {AuditCustom, "a\nb", testBase, AuditModeAudit},
+		{"x", "ok", testBase, AuditModeAudit}, {AuditCustom, "", testBase, AuditModeAudit}, {AuditCustom, "ok", "", AuditModeAudit}, {AuditCustom, "ok", "sha256:zz", AuditModeAudit},
+		{AuditCustom, "ok", testBase, ""}, {AuditCustom, "ok", testBase, "auto"},
 	} {
 		if _, err := r.Render(); err == nil {
 			t.Errorf("%+v rendered", r)
@@ -164,18 +165,23 @@ func TestAuditRequestRoundTrip(t *testing.T) { // R7.S3
 	if _, err := ParseAuditRequest("kind: custom\nworkflow: ../x\nbase: " + testBase); err == nil {
 		t.Error("unsafe id parsed")
 	}
+	// no mode line means a normal audit
+	got, err = ParseAuditRequest("kind: custom\nworkflow: my-flow\nbase: " + testBase)
+	if err != nil || got.Mode != AuditModeAudit {
+		t.Errorf("default mode: %+v %v", got, err)
+	}
 }
 
 // An extra line can't retarget the audit: a repeated key is refused.
 func TestAuditRequestRejectsRepeatedKeys(t *testing.T) {
-	s, _ := AuditRequest{Kind: AuditCustom, Workflow: "my-flow", Base: testBase}.Render()
-	for _, extra := range []string{"kind: builtin", "workflow: evil", "base: " + testBase} {
+	s, _ := AuditRequest{Kind: AuditCustom, Workflow: "my-flow", Base: testBase, Mode: AuditModeAudit}.Render()
+	for _, extra := range []string{"mode: rescore", "kind: builtin", "workflow: evil", "base: " + testBase} {
 		if _, err := ParseAuditRequest(s + extra + "\n"); err == nil || !strings.Contains(err.Error(), "repeats") {
 			t.Errorf("%q: %v", extra, err)
 		}
 	}
 	// unknown lines are still ignored
-	if _, err := ParseAuditRequest(s + "mode: create\nnote: x\n"); err != nil {
+	if _, err := ParseAuditRequest(s + "action: create\nnote: x\n"); err != nil {
 		t.Errorf("an unknown line was refused: %v", err)
 	}
 }

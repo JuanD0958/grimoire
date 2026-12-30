@@ -17,6 +17,12 @@ The Plan tab shows, above `accept.md`, a review Grimoire computes from one read 
 - The installed workflow must still have the `base` hash (or be the `proposed/` content, for a retry); otherwise a new audit is needed. `base` is part of the approval hash, and the check and the install run under one lock. `reference/current/` is only a read-only copy for the agent: Grimoire never reads it back, so stray files in a workflow folder (such as `.DS_Store`) don't matter.
 - The install runs first; the record is stored only after it succeeded or changed nothing.
 
+## Re-score after an accepted edit
+An audit that installed an edit leaves the new version without a score of its own, so the Plan tab then asks "Re-audit <id> now to score the new version?" (`y`; any other key declines). On `y` Grimoire starts a fresh audit session with `mode: rescore` in `audit-request.md` (a new agent, not the one that wrote the edit) and types its first stage into it as soon as the session is idle.
+- A re-score has no checkpoint, proposes nothing and has no approval. The agent does the whole audit in the `scope` stage and writes every output, `accept.md` last.
+- When `accept.md` exists, `ScanArtifacts` approves the stage itself (`ApproveOptions.Auto`), under the same checks as any audit: valid `audit.yaml`, no `proposed/`, the installed workflow still has the request's `base`. Any failure leaves the stage awaiting approval. Only a `mode: rescore` task is ever approved this way.
+- The record is marked `unreviewed` (the pane says "auto-scored") and keeps `previous_total` (the pane says "was 58").
+
 ## Scoring
 Five anchored levels per dimension (0, 25, 50, 75, 100). Total = weighted sum / 100, rounded half up. Bands: 90-100 Pass, 80-89 Acceptable, 40-79 Needs work, below 40 Poor. Weights and ids are code constants (`internal/domain/workflow/audit.go`); a test keeps the rubric text and the constants in agreement.
 

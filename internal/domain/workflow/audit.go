@@ -213,6 +213,11 @@ type AuditRecord struct {
 	Total         int
 	Levels        []AuditLevel
 	Findings      []AuditFinding
+	// Unreviewed says the developer did not review this audit: a re-score
+	// stored by Grimoire without a checkpoint or an approval.
+	Unreviewed bool
+	// Previous is the total of the record this one replaced, when there was one.
+	Previous *int
 }
 
 // NewAuditRecord builds the record of an accepted report.
@@ -238,6 +243,14 @@ func AuditDue(rec AuditRecord, hash string) (due bool, why string) {
 	return false, ""
 }
 
+// Audit modes. An audit has a human checkpoint and an approval; a re-score
+// only scores the installed workflow (nothing is proposed or installed), runs
+// without a checkpoint and is stored by Grimoire when the report is done.
+const (
+	AuditModeAudit   = "audit"
+	AuditModeRescore = "rescore"
+)
+
 // AuditRequest is the content of audit-request.md. Base is the content hash
 // of the installed workflow when the audit started: the audit is of that
 // content, and approving checks the workflow still has it.
@@ -245,6 +258,7 @@ type AuditRequest struct {
 	Kind     string
 	Workflow string
 	Base     string
+	Mode     string // AuditModeAudit or AuditModeRescore
 }
 
 var auditBase = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -260,6 +274,9 @@ func (r AuditRequest) Validate() error {
 	if !auditBase.MatchString(r.Base) {
 		return fmt.Errorf("the audit request has no valid base hash")
 	}
+	if r.Mode != AuditModeAudit && r.Mode != AuditModeRescore {
+		return fmt.Errorf("unknown audit mode %q", r.Mode)
+	}
 	return nil
 }
 
@@ -270,15 +287,15 @@ func (r AuditRequest) Render() (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString("# Audit request\n\nWritten by Grimoire. The auditor confirms it with the developer.\n\n")
-	fmt.Fprintf(&b, "kind: %s\nworkflow: %s\nbase: %s\n", r.Kind, r.Workflow, r.Base)
+	fmt.Fprintf(&b, "mode: %s\nkind: %s\nworkflow: %s\nbase: %s\n", r.Mode, r.Kind, r.Workflow, r.Base)
 	return b.String(), nil
 }
 
-// ParseAuditRequest reads a hint file. Only `kind:`, `workflow:` and `base:`
-// lines count, each at most once; anything else is ignored. The result is
-// validated.
+// ParseAuditRequest reads a hint file. Only `mode:`, `kind:`, `workflow:` and
+// `base:` lines count, each at most once (no `mode:` means audit); anything
+// else is ignored. The result is validated.
 func ParseAuditRequest(content string) (AuditRequest, error) {
-	var r AuditRequest
+	r := AuditRequest{Mode: AuditModeAudit}
 	seen := map[string]bool{}
 	for _, line := range strings.Split(content, "\n") {
 		k, v, ok := strings.Cut(strings.TrimSpace(line), ":")
@@ -287,13 +304,15 @@ func ParseAuditRequest(content string) (AuditRequest, error) {
 		}
 		k = strings.TrimSpace(k)
 		switch k {
-		case "kind", "workflow", "base":
+		case "mode", "kind", "workflow", "base":
 			if seen[k] {
 				return AuditRequest{}, fmt.Errorf("the audit request repeats %q", k)
 			}
 			seen[k] = true
 		}
 		switch k {
+		case "mode":
+			r.Mode = strings.TrimSpace(v)
 		case "kind":
 			r.Kind = strings.TrimSpace(v)
 		case "workflow":

@@ -502,7 +502,11 @@ func digest(b []byte) string {
 // appeared or changed since the last scan. Returns the stages that changed.
 func (s *Service) ScanArtifacts(ctx context.Context, env environment.Environment, key string) ([]string, error) {
 	var changed []string
+	auditAwaiting := false
 	err := s.update(ctx, env, key, "", func(v TaskView, st *workflow.TaskState) (bool, error) {
+		defer func() {
+			auditAwaiting = v.Workflow.ID == workflow.AuditorID && st.State(workflow.AuditAcceptStage).State == workflow.AwaitingApproval
+		}()
 		for _, stage := range v.Workflow.Stages {
 			for _, out := range stage.Outputs {
 				b, err := s.tasks.ReadArtifact(env.Path, key, out)
@@ -526,7 +530,32 @@ func (s *Service) ScanArtifacts(ctx context.Context, env environment.Environment
 		}
 		return len(changed) > 0, nil
 	})
+	if err == nil && auditAwaiting {
+		// A re-score has no checkpoint and no approval: once its report is
+		// written Grimoire stores it itself (the audit still needs its hash-free
+		// checks to pass; otherwise the stage stays awaiting approval).
+		if stored, _ := s.autoAcceptRescore(ctx, env, key); stored {
+			changed = append(changed, workflow.AuditAcceptStage)
+		}
+	}
 	return changed, err
+}
+
+// autoAcceptRescore approves the accept stage of a re-score audit task. It
+// reports whether it stored the record; any problem leaves the stage awaiting
+// approval (the Plan tab then shows the review with its problems).
+func (s *Service) autoAcceptRescore(ctx context.Context, env environment.Environment, key string) (bool, error) {
+	if s.audits == nil || s.installer == nil {
+		return false, nil
+	}
+	req, err := s.auditRequest(env, key)
+	if err != nil || req.Mode != workflow.AuditModeRescore {
+		return false, nil
+	}
+	if _, err := s.ApproveStage(ctx, env, key, workflow.AuditAcceptStage, ApproveOptions{Auto: true}); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Approve approves a stage, recording the SHA-256 of its output artifact. The
@@ -542,6 +571,9 @@ type ApproveResult struct {
 	// Notice is a line for the developer; the install summary for the
 	// creator's install stage, empty otherwise.
 	Notice string
+	// OfferRescore is the id of a workflow whose edit the audit just
+	// installed: the new version has no score yet, so the UI offers a re-score.
+	OfferRescore string
 }
 
 // ApproveStage approves a stage like Approve and returns what the approval
@@ -566,7 +598,7 @@ func (s *Service) ApproveStage(ctx context.Context, env environment.Environment,
 			if err := probe.Approve(v.Workflow, stageID, s.user, s.now(), sum); err != nil {
 				return false, err
 			}
-			if res.Notice, err = s.approveAudit(ctx, env, key, string(b), opts.DraftHash); err != nil {
+			if res.Notice, res.OfferRescore, err = s.approveAudit(ctx, env, key, string(b), opts); err != nil {
 				return false, err
 			}
 			return true, st.Approve(v.Workflow, stageID, s.user, s.now(), sum)

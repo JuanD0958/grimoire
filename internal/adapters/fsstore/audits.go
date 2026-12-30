@@ -49,6 +49,8 @@ type auditYAML struct {
 	Hash          string             `yaml:"hash,omitempty"`
 	Total         *int               `yaml:"total,omitempty"`
 	Band          string             `yaml:"band,omitempty"`
+	Unreviewed    bool               `yaml:"unreviewed,omitempty"`
+	Previous      *int               `yaml:"previous_total,omitempty"`
 	Levels        []auditLevelYAML   `yaml:"levels"`
 	Findings      []auditFindingYAML `yaml:"findings,omitempty"`
 }
@@ -111,7 +113,7 @@ func (h *Home) ReadAudit(id string) (workflow.AuditRecord, bool, error) {
 	r := a.report()
 	return workflow.AuditRecord{
 		ID: a.ID, Kind: a.Kind, RubricVersion: a.RubricVersion, Model: a.Model, Date: a.Date, Hash: a.Hash,
-		Total: *a.Total, Levels: r.Levels, Findings: r.Findings,
+		Total: *a.Total, Levels: r.Levels, Findings: r.Findings, Unreviewed: a.Unreviewed, Previous: a.Previous,
 	}, true, nil
 }
 
@@ -127,7 +129,7 @@ func (h *Home) WriteAudit(rec workflow.AuditRecord) error {
 	total := rec.Total
 	a := auditYAML{
 		ID: rec.ID, Kind: rec.Kind, RubricVersion: rec.RubricVersion, Model: rec.Model, Date: rec.Date, Hash: rec.Hash,
-		Total: &total, Band: workflow.Band(total),
+		Total: &total, Band: workflow.Band(total), Unreviewed: rec.Unreviewed, Previous: rec.Previous,
 	}
 	for _, l := range rec.Levels {
 		a.Levels = append(a.Levels, auditLevelYAML{Dimension: l.Dimension, Level: l.Level, Band: workflow.Band(l.Level), Reason: l.Reason})

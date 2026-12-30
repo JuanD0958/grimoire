@@ -553,6 +553,7 @@ type fakeWorkflows struct {
 	auditReview   workflows.AuditReview
 	staleOnce     *workflows.DraftReview // set: the next ApproveStage fails with ErrHashMismatch and review becomes this
 	approveNotice string
+	approveOffer  string              // workflows.ApproveResult.OfferRescore
 	list          []workflows.Summary // overrides the default List result
 	selectErr     error               // Select fails with it
 	skipped       []string            // stage ids passed to Skip
@@ -697,7 +698,7 @@ func (f *fakeWorkflows) ApproveStage(_ context.Context, _ environment.Environmen
 	if f.approveErr != nil {
 		return workflows.ApproveResult{}, f.approveErr
 	}
-	return workflows.ApproveResult{Notice: f.approveNotice}, f.st(key).Approve(f.eff, stage, "me", time.Now(), "sha")
+	return workflows.ApproveResult{Notice: f.approveNotice, OfferRescore: f.approveOffer}, f.st(key).Approve(f.eff, stage, "me", time.Now(), "sha")
 }
 func (f *fakeWorkflows) Reject(context.Context, environment.Environment, string, string, string) error {
 	return nil
@@ -753,10 +754,28 @@ func (f *fakeWorkflows) Artifact(_ context.Context, _ environment.Environment, _
 
 // fakeAuditor records audit starts and makes a task like the real service.
 type fakeAuditor struct {
-	tasks fakeTasks
-	mu    sync.Mutex
-	ids   []string
-	err   error
+	tasks    fakeTasks
+	mu       sync.Mutex
+	ids      []string
+	rescored []string
+	err      error
+}
+
+func (f *fakeAuditor) Rescore(ctx context.Context, env environment.Environment, id string) (task.Task, error) {
+	f.mu.Lock()
+	f.rescored = append(f.rescored, id)
+	err := f.err
+	f.mu.Unlock()
+	if err != nil {
+		return task.Task{}, err
+	}
+	return f.tasks.CreateManual(ctx, env, "Re-score workflow: "+id, "")
+}
+
+func (f *fakeAuditor) rescoreStarted() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.rescored...)
 }
 
 func (f *fakeAuditor) Start(ctx context.Context, env environment.Environment, id string) (task.Task, error) {

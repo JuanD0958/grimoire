@@ -16,6 +16,8 @@ The linter checks structure, not whether a workflow's instructions are good or s
 6. **A built-in's accepted edit becomes a custom copy with the same id.** This relaxes decision 6 of ADR-0016 for exactly one path: install normally refuses built-in ids and unmarked folders. The copy path accepts a seeded built-in folder of this release's id set, moves it to `~/.grimoire/workflows/.backup/`, records it as the first history entry, writes the custom marker and stamps the next patch version. From then on the existing rules apply: the clash notice shows, `U` and seeding skip it, and the original is restorable from the history. Creating a new workflow with a built-in id is still refused.
 7. **Maintainers get a diff file.** For a built-in target Grimoire writes `maintainer.diff` (paths under `assets/workflows/<id>/`) into the task folder; the maintainer applies it by hand and bumps `workflow_version`. Grimoire never writes to a repository for this.
 
+8. **Re-score after an accepted edit, stored without a review.** An audit that installs an edit offers a re-score (a fresh audit session, `mode: rescore`). It proposes nothing and installs nothing, so Grimoire stores its record itself once the report is written, without a checkpoint or an approval; the approval exists to bind what is installed, and nothing is. The record is flagged `unreviewed` and keeps the previous total. The advisory-only rule is why this is acceptable: a wrong score costs one more audit.
+
 ## Alternatives considered
 - **A new id for the copy** (`<id>-custom`): needs no install change, but the audited workflow would not be the one that runs.
 - **The record inside the workflow folder:** changes the hash, collides with the allowlist and `.history/`, and can't live in an embedded built-in.

@@ -20,6 +20,10 @@ type AuditStatus struct {
 	// Due says a re-audit is due; Why is the reason, in a plain sentence.
 	Due bool
 	Why string
+	// Unreviewed says a re-score stored by Grimoire without a review; Previous
+	// is the score this record replaced, nil when there was none.
+	Unreviewed bool
+	Previous   *int
 	// ModelNote is information only: the audit's model differs from the one
 	// new sessions are configured with. Empty when it doesn't or is unknown.
 	ModelNote string
@@ -44,7 +48,7 @@ func (s *Service) auditStatus(sum Summary) *AuditStatus {
 	}
 	st := &AuditStatus{
 		Kind: rec.Kind, Total: rec.Total, Band: workflow.Band(rec.Total), Date: rec.Date,
-		RubricVersion: rec.RubricVersion, Model: rec.Model,
+		RubricVersion: rec.RubricVersion, Model: rec.Model, Unreviewed: rec.Unreviewed, Previous: rec.Previous,
 	}
 	st.Due, st.Why = workflow.AuditDue(rec, workflow.ContentHash(inst.Snapshot))
 	rep := rec.Report()

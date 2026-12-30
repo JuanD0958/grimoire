@@ -16,6 +16,9 @@ import (
 // as audits and not as tickets.
 const TitlePrefix = "Audit workflow: "
 
+// RescoreTitlePrefix starts the title of re-score tasks.
+const RescoreTitlePrefix = "Re-score workflow: "
+
 // Tasks creates the ticketless task (the tasks service).
 type Tasks interface {
 	CreateManual(ctx context.Context, env environment.Environment, title, description string) (task.Task, error)
@@ -50,16 +53,27 @@ func New(t Tasks, w Workflows, f Files) *Service {
 // anything is created, so a workflow that vanished or can't be audited leaves
 // nothing on disk.
 func (s *Service) Start(ctx context.Context, env environment.Environment, id string) (task.Task, error) {
+	return s.start(ctx, env, id, workflow.AuditModeAudit, TitlePrefix)
+}
+
+// Rescore creates a re-score task: an audit that only scores the installed
+// workflow. It has no checkpoint and no approval; Grimoire stores the record
+// when the report is written.
+func (s *Service) Rescore(ctx context.Context, env environment.Environment, id string) (task.Task, error) {
+	return s.start(ctx, env, id, workflow.AuditModeRescore, RescoreTitlePrefix)
+}
+
+func (s *Service) start(ctx context.Context, env environment.Environment, id, mode, titlePrefix string) (task.Task, error) {
 	target, err := s.workflows.AuditTarget(ctx, env, id)
 	if err != nil {
 		return task.Task{}, err
 	}
-	req := workflow.AuditRequest{Kind: target.Kind, Workflow: target.ID, Base: target.Base}
+	req := workflow.AuditRequest{Kind: target.Kind, Workflow: target.ID, Base: target.Base, Mode: mode}
 	hint, err := req.Render()
 	if err != nil {
 		return task.Task{}, err
 	}
-	t, err := s.tasks.CreateManual(ctx, env, TitlePrefix+target.ID, "")
+	t, err := s.tasks.CreateManual(ctx, env, titlePrefix+target.ID, "")
 	if err != nil {
 		return task.Task{}, err
 	}

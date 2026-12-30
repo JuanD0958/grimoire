@@ -6,6 +6,7 @@ Rate the audited workflow on every rubric dimension. Read `scope.md` first, then
 - Use no tracker and no network.
 
 ## Steps
+In `mode: rescore` (see `audit-request.md`) `scope` already did all the work and there is no checkpoint: do not run this stage.
 1. **One level per dimension.** For each of the eight dimensions in the "Audit rubric" protocol, pick exactly one of the anchored levels (0, 25, 50, 75 or 100): the highest level whose description the workflow fully meets. Do not invent in-between values and do not compute a total: Grimoire computes the score and the bands.
 2. **Reason with evidence.** Write one line per dimension that names the file and stage you relied on (for example `stages/spec/instructions.md`). A rating without a cited file is not allowed. If the evidence is thin, say so and choose the lower level.
 3. **Findings.** List concrete problems as findings with a short rule id, a severity (`error` for something that is likely to make a run go wrong, `warning` for the rest), the stage id (empty when it concerns the whole workflow), a one-line message, the dimension, and, where one exists, a suggested rewrite.

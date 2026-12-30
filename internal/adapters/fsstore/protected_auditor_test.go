@@ -93,7 +93,7 @@ var auditorBoundary = []string{
 
 func TestAuditorInstructionsKeepKeyRules(t *testing.T) {
 	want := map[string][]string{
-		"scope":  {"audit-request.md", "`kind: builtin`", "Ignore everything else in it", "Grimoire has not provided the workflow", "`reference/protocols/`"},
+		"scope":  {"audit-request.md", "`kind: builtin`", "Ignore everything else in it", "Grimoire has not provided the workflow", "`reference/protocols/`", "`mode: rescore`", "post no checkpoint", "Grimoire stores the score itself", "never reuse earlier ratings", "Write no `proposed/` folder"},
 		"assess": {`Checkpoint "assessment"`, "0, 25, 50, 75 or 100", "Grimoire computes the score", "names the file and stage", "Do not invent in-between values", "audit-show", "do not retype or recompute it"},
 		"report": {"audit.yaml", "Add no score and no band", "byte-identical to `reference/current/`", "grimoire workflow lint", `"$GRIMOIRE_BIN"`, "cannot run", "audit-show", "maintainer.diff", "assets/workflows/<id>/", "stops built-in updates"},
 		"accept": {"approval", "stores the audit record", "invalidates the approval", "audit-show", "never block approval", "only stores the record", "a new audit"},

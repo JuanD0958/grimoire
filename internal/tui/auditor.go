@@ -10,6 +10,7 @@ import (
 
 	"github.com/JuanD0958/grimoire/internal/app/workflows"
 	"github.com/JuanD0958/grimoire/internal/domain/environment"
+	"github.com/JuanD0958/grimoire/internal/domain/session"
 	"github.com/JuanD0958/grimoire/internal/domain/task"
 	"github.com/JuanD0958/grimoire/internal/domain/workflow"
 	"github.com/JuanD0958/grimoire/internal/tui/theme"
@@ -19,6 +20,8 @@ import (
 // the ticketless task and stages its files; the session is opened here.
 type Auditor interface {
 	Start(ctx context.Context, env environment.Environment, id string) (task.Task, error)
+	// Rescore starts an audit that only scores the installed workflow.
+	Rescore(ctx context.Context, env environment.Environment, id string) (task.Task, error)
 }
 
 // startAuditorCmd creates the audit task and opens its session (I/O in a Cmd).
@@ -32,6 +35,72 @@ func (m *Model) startAuditorCmd(id string) tea.Cmd {
 		sid, err := sess.StartNew(ctx, env, tk)
 		return openedMsg{id: sid, err: err}
 	})
+}
+
+// startRescoreCmd creates the re-score task, opens its session and arms the
+// automatic start of its first stage (see autoRunTick).
+func (m *Model) startRescoreCmd(id string) tea.Cmd {
+	au, sess, env := m.opts.Auditor, m.opts.Sessions, m.env
+	return m.runBusy("Starting the re-score…", false, func(ctx context.Context) tea.Msg {
+		tk, err := au.Rescore(ctx, env, id)
+		if err != nil {
+			return openedMsg{err: err}
+		}
+		sid, err := sess.StartNew(ctx, env, tk)
+		return openedMsg{id: sid, err: err, autoRunKey: tk.Key}
+	})
+}
+
+// autoRunMsg is the result of looking up the first stage of an armed task.
+type autoRunMsg struct {
+	key  string
+	send string
+	err  error
+}
+
+// autoRunTick types the first stage into every armed re-score session once it
+// is idle (its start hook has fired), so the re-score needs no key from the
+// developer. It runs on every poll and does I/O only inside a Cmd.
+func (m *Model) autoRunTick() tea.Cmd {
+	if len(m.autoRun) == 0 || m.opts.Workflows == nil {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for key := range m.autoRun {
+		ready := false
+		for _, v := range m.live {
+			if v.TaskKey == key && v.EnvID == m.env.ID && v.State.Live() && v.Activity == session.Idle {
+				ready = true
+			}
+		}
+		if !ready {
+			continue
+		}
+		delete(m.autoRun, key)
+		wf, ctx, env, k := m.opts.Workflows, m.ctx, m.env, key
+		cmds = append(cmds, func() tea.Msg {
+			st, ready, why, err := wf.Next(ctx, env, k)
+			switch {
+			case err != nil:
+				return autoRunMsg{key: k, err: err}
+			case st.ID == "" || !ready:
+				return autoRunMsg{key: k, err: fmt.Errorf("the re-score can't start: %s", why)}
+			}
+			return autoRunMsg{key: k, send: "/grimoire:" + st.Skill}
+		})
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m *Model) onAutoRunMsg(msg autoRunMsg) {
+	if msg.err != nil {
+		m.setNotice(msg.err.Error(), true)
+		return
+	}
+	if id, ok := m.liveFor(msg.key); ok {
+		m.opts.Sessions.TypeText(id, msg.send)
+		m.setNotice("Re-scoring: the result is stored automatically when the report is written", false)
+	}
 }
 
 // onAuditKey handles the audit key on the Workflows tab.
@@ -135,7 +204,14 @@ func auditLines(s workflows.Summary, w int, canAudit bool) []string {
 	if model == "" {
 		model = "unknown"
 	}
-	head := scoreText(a.Total, a.Band) + theme.Dim.Render(fmt.Sprintf(" · %s · %s · rubric v%d · model %s", a.Band, date, a.RubricVersion, model))
+	extra := ""
+	if a.Previous != nil {
+		extra += fmt.Sprintf(" · was %d", *a.Previous)
+	}
+	if a.Unreviewed {
+		extra += " · auto-scored"
+	}
+	head := scoreText(a.Total, a.Band) + theme.Dim.Render(fmt.Sprintf(" · %s%s · %s · rubric v%d · model %s", a.Band, extra, date, a.RubricVersion, model))
 	out := wrap(head, w)
 	if a.Due {
 		out = append(out, wrap(theme.Warning.Render("outdated: "+a.Why+" · audit again to rescore"), w)...)
@@ -229,6 +305,8 @@ func (m *Model) auditReviewLines(w int) []string {
 		}
 	}
 	switch {
+	case r.Mode == workflow.AuditModeRescore:
+		add(theme.Dim.Render("re-score Grimoire stores this score by itself once the report is written; nothing is installed"))
 	case !r.HasProposal:
 		add(theme.Dim.Render("edit     none proposed: approving only stores the audit record"))
 	case r.SameAsInstalled:

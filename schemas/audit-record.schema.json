@@ -13,6 +13,8 @@
     "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "total": { "type": "integer", "minimum": 0, "maximum": 100 },
     "band": { "enum": ["Pass", "Acceptable", "Needs work", "Poor"] },
+    "unreviewed": { "type": "boolean" },
+    "previous_total": { "type": "integer", "minimum": 0, "maximum": 100 },
     "levels": {
       "type": "array",
       "minItems": 1,

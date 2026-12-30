@@ -74,6 +74,8 @@ type AuditDimensionReview struct {
 type AuditReview struct {
 	ID   string
 	Kind string
+	// Mode is "audit" or "rescore" (see workflow.AuditModeRescore).
+	Mode string
 	// Hash is the content hash an approval must quote. It is empty when the
 	// audit can't be accepted (see Problems and LintErrors).
 	Hash  string
@@ -156,7 +158,7 @@ func (s *Service) readAudit(ctx context.Context, env environment.Environment, ke
 		return rd, nil
 	}
 	rd.req = req
-	r.ID, r.Kind = req.Workflow, req.Kind
+	r.ID, r.Kind, r.Mode = req.Workflow, req.Kind, req.Mode
 	dir, err := s.tasks.TaskDir(env.Path, key)
 	if err != nil {
 		return rd, err
@@ -186,6 +188,8 @@ func (s *Service) readAudit(ctx context.Context, env environment.Environment, ke
 	switch {
 	case perr != nil && errors.Is(perr, fs.ErrNotExist):
 		// no proposal: approving only stores the record
+	case req.Mode == workflow.AuditModeRescore:
+		r.Problems = append(r.Problems, "a re-score takes no proposal: remove proposed/")
 	case perr != nil:
 		r.Problems = append(r.Problems, "proposed/ can't be read: "+perr.Error())
 	case len(issues) > 0:
@@ -356,26 +360,38 @@ func auditHash(raw []byte, req workflow.AuditRequest, propHash string) string {
 // developer was shown. The install comes first: the record is stored only when
 // it succeeded or had nothing to change. acceptMD is accept.md, where the
 // optional change note is. It returns a one-line summary.
-func (s *Service) approveAudit(ctx context.Context, env environment.Environment, key, acceptMD, hash string) (string, error) {
+func (s *Service) approveAudit(ctx context.Context, env environment.Environment, key, acceptMD string, opts ApproveOptions) (notice, offer string, err error) {
+	hash := opts.DraftHash
 	// The base is checked and the install made under one lock, so an install
 	// that lands in between can't be overwritten.
 	s.installMu.Lock()
 	defer s.installMu.Unlock()
 	rd, err := s.readAudit(ctx, env, key)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if hash == "" {
-		if why := rd.review.Blockers(); len(why) > 0 {
-			return "", fmt.Errorf("%w: %s", ErrAuditNotReviewed, strings.Join(why, "; "))
+	if opts.Auto {
+		// Only a re-score is stored without a review: it proposes nothing and
+		// installs nothing, so no hash was shown or can be quoted.
+		if rd.req.Mode != workflow.AuditModeRescore {
+			return "", "", fmt.Errorf("%w: only a re-score is stored without a review", ErrAuditNotReviewed)
 		}
-		return "", ErrAuditNotReviewed
-	}
-	if rd.review.Hash == "" {
-		return "", fmt.Errorf("%w: %s", ErrAuditNotReviewed, strings.Join(rd.review.Blockers(), "; "))
-	}
-	if hash != rd.review.Hash {
-		return "", auditChangedError{cause: fmt.Errorf("%w: approved %s, now %s", ErrHashMismatch, hash, rd.review.Hash)}
+		if rd.review.Hash == "" {
+			return "", "", fmt.Errorf("%w: %s", ErrAuditNotReviewed, strings.Join(rd.review.Blockers(), "; "))
+		}
+	} else {
+		if hash == "" {
+			if why := rd.review.Blockers(); len(why) > 0 {
+				return "", "", fmt.Errorf("%w: %s", ErrAuditNotReviewed, strings.Join(why, "; "))
+			}
+			return "", "", ErrAuditNotReviewed
+		}
+		if rd.review.Hash == "" {
+			return "", "", fmt.Errorf("%w: %s", ErrAuditNotReviewed, strings.Join(rd.review.Blockers(), "; "))
+		}
+		if hash != rd.review.Hash {
+			return "", "", auditChangedError{cause: fmt.Errorf("%w: approved %s, now %s", ErrHashMismatch, hash, rd.review.Hash)}
+		}
 	}
 	id := rd.req.Workflow
 	summary := ""
@@ -386,22 +402,35 @@ func (s *Service) approveAudit(ctx context.Context, env environment.Environment,
 		}
 		note, err := workflow.CheckNote(note)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		fromBuiltin := rd.req.Kind == workflow.AuditBuiltin
 		res, err := s.installSnapshotAs(ctx, id, *rd.proposal, note, rd.propHash, fromBuiltin)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		summary = installSummary(res)
+		if !res.NoOp {
+			offer = id // the installed version has no score of its own yet
+		}
 	}
 	rec := workflow.NewAuditRecord(id, rd.req.Kind, s.now().UTC().Format(time.RFC3339), rd.refHash, rd.report)
+	rec.Unreviewed = opts.Auto
+	if prev, ok, err := s.audits.ReadAudit(id); err == nil && ok {
+		total := prev.Total
+		rec.Previous = &total
+	}
 	if err := s.audits.WriteAudit(rec); err != nil {
-		return "", fmt.Errorf("the edit was installed but the audit record could not be stored (approve again to retry): %w", err)
+		return "", "", fmt.Errorf("the edit was installed but the audit record could not be stored (approve again to retry): %w", err)
 	}
 	line := fmt.Sprintf("%s audited: %d (%s)", workflow.SafeText(id), rec.Total, workflow.Band(rec.Total))
-	if summary == "" {
-		return line + " · record stored, nothing installed", nil
+	if rec.Previous != nil {
+		line = fmt.Sprintf("%s %s: %d → %d (%s)", workflow.SafeText(id), map[bool]string{true: "re-scored", false: "audited"}[opts.Auto], *rec.Previous, rec.Total, workflow.Band(rec.Total))
+	} else if opts.Auto {
+		line = fmt.Sprintf("%s re-scored: %d (%s)", workflow.SafeText(id), rec.Total, workflow.Band(rec.Total))
 	}
-	return line + " · " + summary, nil
+	if summary == "" {
+		return line + " · record stored, nothing installed", "", nil
+	}
+	return line + " · " + summary, offer, nil
 }
