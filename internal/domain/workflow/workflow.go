@@ -421,7 +421,7 @@ var (
 	idPattern       = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	artifactPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*\.md$`)
 	// modelPattern is the shape of a model name: an alias such as "opus" or an
-	// id such as "claude-opus-5-5" or "opus[1m]". Only the shape is checked;
+	// id such as "opus-5-5" or "opus[1m]". Only the shape is checked;
 	// whether the model exists is the runtime's business.
 	modelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._\[\]-]{0,63}$`)
 )
